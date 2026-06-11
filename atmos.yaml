@@ -1,0 +1,34 @@
+# Atmos CLI configuration
+# https://atmos.tools/cli/configuration
+#
+# This config exists to develop and validate THIS catalog locally and in CI.
+# Consuming projects have their own atmos.yaml; this one is not vendored.
+
+base_path: "."
+
+components:
+  terraform:
+    # Where component root modules live in this repo.
+    base_path: "components/terraform"
+    # Catalog repos never apply, so keep automation conservative.
+    apply_auto_approve: false
+    deploy_run_init: true
+    init_run_reconfigure: true
+    # No backends are generated here — that is a consumer concern.
+    auto_generate_backend_file: false
+
+stacks:
+  base_path: "stacks"
+  # Catalog manifests under stacks/catalog/ are imported, not deployed directly,
+  # so they are intentionally excluded from the deployable stack search.
+  included_paths:
+    - "deploy/**/*"
+  excluded_paths:
+    - "**/_defaults.yaml"
+    - "catalog/**/*"
+  # Consumers override this to match their own naming convention.
+  name_pattern: "{tenant}-{environment}-{stage}"
+
+logs:
+  file: "/dev/stderr"
+  level: Info

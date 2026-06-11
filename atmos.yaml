@@ -28,10 +28,10 @@ components:
 
 stacks:
   base_path: "stacks"
-  # Top-level (deployable) stacks. stacks/deploy/ holds CI validation fixtures
-  # that instantiate catalog components, so `atmos validate stacks` exercises the
-  # full import chain. Reusable manifests under stacks/catalog/ are imported by
-  # these — they are never processed as top-level stacks themselves.
+  # Top-level (deployable) stacks live under stacks/deploy/ and compose the
+  # reusable stacks/catalog/ manifests into concrete tenant/environment/stage
+  # configs. Catalog manifests are imported by these, never processed as
+  # top-level stacks themselves. (None exist yet — this is a source catalog.)
   included_paths:
     - "deploy/**/*"
   excluded_paths:

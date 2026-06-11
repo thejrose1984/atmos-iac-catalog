@@ -14,6 +14,8 @@ metadata:
 
 spec:
   sources:
+    # Replace "example" with a real component once this catalog has one, and
+    # pin `version` to a tag that exists (see "Next steps" in the README).
     - component: "example"
       # `//` separates the repo from the subdirectory; `?ref=` pins the version.
       # `{{ .Version }}` is substituted with the `version` field below.

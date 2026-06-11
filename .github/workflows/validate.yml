@@ -65,7 +65,13 @@ jobs:
       - name: ${{ matrix.engine.command }} validate (per component)
         run: |
           set -euo pipefail
-          for dir in components/terraform/*/; do
+          shopt -s nullglob
+          dirs=(components/terraform/*/)
+          if [ ${#dirs[@]} -eq 0 ]; then
+            echo "No components to validate yet (scaffolding stage)."
+            exit 0
+          fi
+          for dir in "${dirs[@]}"; do
             echo "::group::${{ matrix.engine.command }} validate ${dir}"
             ${{ matrix.engine.command }} -chdir="${dir}" init -backend=false -input=false
             ${{ matrix.engine.command }} -chdir="${dir}" validate

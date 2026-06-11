@@ -1,0 +1,21 @@
+# CI / validation fixture — NOT a real deployment.
+#
+# A minimal top-level stack that instantiates the `example` component so that
+# `atmos validate stacks` exercises the full chain: stack discovery, the
+# catalog/example/defaults import, component mapping, and variable resolution.
+# There is no backend and no live state here.
+
+import:
+  - catalog/example/defaults
+
+# Context for name_pattern "{tenant}-{environment}-{stage}" -> "core-test-ci".
+vars:
+  tenant: core
+  environment: test
+  stage: ci
+
+components:
+  terraform:
+    example:
+      vars:
+        name: ci-example

@@ -20,7 +20,6 @@ terraform.rc
 # Atmos
 .atmos/
 vendor/
-**/*.terraform.tfstate*
 
 # Editors / OS
 .idea/

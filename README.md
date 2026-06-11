@@ -52,10 +52,20 @@ contract and bump versions accordingly. Until the first tag, vendoring against
 
 ## Local development
 
-```bash
-# Format check (works for both OpenTofu and Terraform)
-terraform fmt -recursive -check    # or: tofu fmt -recursive -check
+Components are validated against **both** OpenTofu and Terraform in CI (see
+[`.github/workflows/validate.yml`](.github/workflows/validate.yml)). Locally:
 
-# Validate stack manifests
+```bash
+# Format check (canonical and identical across engines)
+tofu fmt -recursive -check    # or: terraform fmt -recursive -check
+
+# Validate the Atmos stack/import layer (uses the stacks/deploy/ CI fixture)
 atmos validate stacks
+
+# Validate a component directly under either engine
+tofu      -chdir=components/terraform/example init -backend=false && tofu      -chdir=components/terraform/example validate
+terraform -chdir=components/terraform/example init -backend=false && terraform -chdir=components/terraform/example validate
 ```
+
+`atmos.yaml` defaults to `command: terraform`. Switch engine without editing the
+file via `ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos <cmd>`.

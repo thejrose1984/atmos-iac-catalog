@@ -8,8 +8,17 @@ base_path: "."
 
 components:
   terraform:
-    # Where component root modules live in this repo.
     base_path: "components/terraform"
+
+    # Engine selection. Components in this catalog are engine-agnostic and are
+    # validated against BOTH OpenTofu and Terraform in CI. This is the default
+    # binary Atmos invokes; switch it per run without editing this file via the
+    # standard env-var override:
+    #   ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu      atmos <cmd>   # OpenTofu
+    #   ATMOS_COMPONENTS_TERRAFORM_COMMAND=terraform atmos <cmd>   # Terraform
+    # Consuming projects pick their own engine in their own atmos.yaml.
+    command: terraform
+
     # Catalog repos never apply, so keep automation conservative.
     apply_auto_approve: false
     deploy_run_init: true
@@ -19,8 +28,10 @@ components:
 
 stacks:
   base_path: "stacks"
-  # Catalog manifests under stacks/catalog/ are imported, not deployed directly,
-  # so they are intentionally excluded from the deployable stack search.
+  # Top-level (deployable) stacks. stacks/deploy/ holds CI validation fixtures
+  # that instantiate catalog components, so `atmos validate stacks` exercises the
+  # full import chain. Reusable manifests under stacks/catalog/ are imported by
+  # these — they are never processed as top-level stacks themselves.
   included_paths:
     - "deploy/**/*"
   excluded_paths:

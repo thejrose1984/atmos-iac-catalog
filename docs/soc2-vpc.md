@@ -32,12 +32,16 @@ component (`//src` @ `v2.3.0`), paired with [`aws-vpc-flow-logs-bucket`](https:/
    customer-managed KMS key for the bucket; if so, set the bucket component's
    KMS inputs rather than relying on SSE-S3 defaults.
 
-## Verifying the JIT source
+## Vendoring & version governance
+
+These AWS components are JIT-vendored via `atmos vendor pull` (pinned in each
+`components/terraform/<name>/component.yaml`) and the catalog version overlay is
+applied on top — see [`versions.md`](versions.md). Pull and overlay with:
 
 ```bash
-atmos terraform source describe vpc                 -s core-use1-sandbox
-atmos terraform source describe vpc-flow-logs-bucket -s core-use1-sandbox
+make vendor   # atmos vendor pull -c <name>, then copy mixins/catalog-versions.tf
+make lint     # assert Terraform 1.14.x + AWS provider v5 policy
 ```
 
-Confirm the resolved `uri`/`ref` and that materialized code lands in a
-git-ignored path before running a plan.
+The vendored `.tf` is git-ignored; only the `component.yaml` manifests are
+committed.

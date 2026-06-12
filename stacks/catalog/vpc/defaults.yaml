@@ -14,12 +14,9 @@ components:
     vpc:
       metadata:
         component: vpc
-      source:
-        # Tags are v-prefixed (verified): ref resolves to v2.3.0.
-        uri: "github.com/cloudposse-terraform-components/aws-vpc.git//src?ref={{ .version }}"
-        version: "v2.3.0"
-        included_paths:
-          - "**/*.tf"
+      # Source/version + the version overlay are pinned in
+      # components/terraform/vpc/component.yaml and vendored via `make vendor`
+      # (see docs/versions.md). This file carries configuration only.
       vars:
         # --- Network isolation / defense-in-depth (CC6.1, CC6.6) ---
         # Egress via managed NAT gateways; workloads live in private subnets.

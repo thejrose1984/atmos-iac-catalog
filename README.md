@@ -9,10 +9,11 @@ location. What this repo ships is *stack-catalog config* — per component, a
 `source` declaration (where the code comes from, pinned by version) plus curated
 default variables.
 
-Components stay **engine-agnostic**: they plan and apply identically under either
-[OpenTofu](https://opentofu.org) or [Terraform](https://www.terraform.io). The
-engine (`command: tofu` vs `command: terraform`) is chosen by the consuming
-project, not here.
+AWS components are **version-governed**: standardized on **Terraform 1.14.x** and
+**AWS provider v5** (`~> 5.0`) via a constraints overlay + CI lint — see
+[`docs/versions.md`](docs/versions.md). (Terraform is the standardized engine for
+this requirement; the OpenTofu CI leg was dropped since 1.14 is Terraform-specific
+— easy to re-add as a compatibility check.)
 
 > **Status: first component landing.** Scaffolding is in place and the first
 > catalog entry — a SOC2-oriented AWS **vpc** (+ `vpc-flow-logs-bucket`) — is
@@ -24,12 +25,19 @@ project, not here.
 .
 ├── atmos.yaml                       # Atmos config for developing/validating THIS catalog
 ├── components/
-│   └── terraform/                   # JIT target — stays empty in git (code vendored at runtime)
+│   └── terraform/                   # JIT target — only component.yaml manifests committed
+│       ├── vpc/component.yaml        # pinned source @ v2.3.0 (code vendored at runtime)
+│       └── vpc-flow-logs-bucket/component.yaml
+├── mixins/
+│   └── catalog-versions.tf          # version overlay: Terraform ~> 1.14, AWS ~> 5.0
 ├── stacks/
-│   ├── catalog/                     # Curated config: per-component `source` + default vars
-│   │   ├── vpc/                      # SOC2-oriented AWS VPC (Cloud Posse aws-vpc, JIT)
-│   │   └── vpc-flow-logs-bucket/     # Encrypted, retained flow-logs S3 bucket
+│   ├── catalog/                     # Curated config (default vars) per component
+│   │   ├── vpc/
+│   │   └── vpc-flow-logs-bucket/
 │   └── deploy/example.yaml          # Non-prod example wiring vpc + flow-logs bucket
+├── scripts/check-versions.sh        # deterministic version-policy lint
+├── Makefile                         # `make vendor` / `make lint` / `make validate`
+├── .terraform-version               # 1.14.9
 ├── examples/
 │   └── consumer/
 │       └── vendor.yaml              # How a DOWNSTREAM repo vendors from this catalog

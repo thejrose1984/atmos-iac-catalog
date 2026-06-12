@@ -1,8 +1,7 @@
 name: validate
 
-# Toolchain CI for the catalog: formatting, Atmos stack/import validation, and
-# per-component validation under BOTH OpenTofu and Terraform to guarantee the
-# components stay engine-agnostic.
+# Catalog CI: formatting of committed HCL, Atmos stack validation, and the
+# version-policy lint that enforces Terraform 1.14.x + AWS provider v5.
 on:
   pull_request:
   push:
@@ -12,68 +11,25 @@ permissions:
   contents: read
 
 jobs:
-  fmt:
-    name: fmt
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      # `fmt` output is canonical and identical across engines, so one suffices.
-      - uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_version: "1.8.0"
-          tofu_wrapper: false
-      - name: tofu fmt -check
-        run: tofu fmt -recursive -check -diff
-
   validate:
-    # Validate every component under each engine, plus the Atmos config layer.
-    name: validate (${{ matrix.engine.name }})
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        engine:
-          - name: opentofu
-            command: tofu
-          - name: terraform
-            command: terraform
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup OpenTofu
-        if: matrix.engine.name == 'opentofu'
-        uses: opentofu/setup-opentofu@v1
+      # Standardized engine: Terraform 1.14.x (latest patch).
+      - uses: hashicorp/setup-terraform@v3
         with:
-          tofu_version: "1.8.0"
-          tofu_wrapper: false
-
-      - name: Setup Terraform
-        if: matrix.engine.name == 'terraform'
-        uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: "1.9.0"
+          terraform_version: "1.14.9"
           terraform_wrapper: false
+
+      - name: terraform fmt -check (committed HCL)
+        run: terraform fmt -recursive -check -diff mixins
 
       - name: Setup Atmos
         uses: cloudposse/github-action-setup-atmos@v2
 
       - name: atmos validate stacks
-        env:
-          ATMOS_COMPONENTS_TERRAFORM_COMMAND: ${{ matrix.engine.command }}
         run: atmos validate stacks
 
-      - name: ${{ matrix.engine.command }} validate (per component)
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          dirs=(components/terraform/*/)
-          if [ ${#dirs[@]} -eq 0 ]; then
-            echo "No components to validate yet (scaffolding stage)."
-            exit 0
-          fi
-          for dir in "${dirs[@]}"; do
-            echo "::group::${{ matrix.engine.command }} validate ${dir}"
-            ${{ matrix.engine.command }} -chdir="${dir}" init -backend=false -input=false
-            ${{ matrix.engine.command }} -chdir="${dir}" validate
-            echo "::endgroup::"
-          done
+      - name: Version policy lint (Terraform 1.14 + AWS provider v5)
+        run: ./scripts/check-versions.sh

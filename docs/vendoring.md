@@ -19,6 +19,13 @@ Two JIT mechanisms exist, in order of preference:
 > exact schema, template-variable casing, and materialization path against your
 > installed Atmos version with `atmos terraform source describe`.
 
+> **Version-governed AWS components use mechanism 2 deliberately.** To pin the
+> AWS provider to v5 and Terraform to 1.14 we overlay a constraints file
+> (`mixins/catalog-versions.tf`) onto each component, which needs a deterministic
+> vendored directory. So AWS components ship a `component.yaml` and are pulled
+> with `make vendor`. This is still JIT (git-ignored, pulled in the pipeline).
+> See [`versions.md`](versions.md).
+
 ---
 
 ## 1. Declare a component via inline `source` (preferred)

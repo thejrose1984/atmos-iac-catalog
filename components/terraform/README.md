@@ -1,15 +1,24 @@
 # Components
 
-Terraform / OpenTofu **root modules** live here — one directory per component
-(e.g. `components/terraform/vpc/`). Following the Single Responsibility
-Principle, each component is the smallest reusable unit of infrastructure.
+Terraform / OpenTofu **root modules** live here, one directory per component
+(e.g. `components/terraform/vpc/`), following the Single Responsibility Principle.
 
-This catalog currently has **no components** — it is scaffolding. Components are
-added either by:
+## This catalog is JIT-vendored
 
-- **Authoring** a new root module directly here, or
-- **Vendoring** a canonical upstream module via `atmos vendor pull`
-  (see [`../../docs/vendoring.md`](../../docs/vendoring.md)).
+Under [just-in-time vendoring](../../docs/vendoring.md) this directory stays
+**empty in git**. Component code is fetched on demand at `plan`/`apply` time (or
+in CI) from canonical upstream sources and materialized into a git-ignored
+location (`.workdir/` for the inline `source` provisioner, or a git-ignored
+`components/terraform/<name>/` for `atmos vendor pull`). The source of truth is
+the `source` declaration in `stacks/catalog/<name>/defaults.yaml`, not committed
+`.tf` files.
 
-Components are kept engine-agnostic. CI validates each one under **both**
-OpenTofu and Terraform automatically once it exists — no workflow changes needed.
+Two things *may* be committed under a component directory here:
+
+- a `README.md`, and
+- a `component.yaml` manifest (if you drive vendoring per-component).
+
+Everything else is git-ignored (see `.gitignore`). Authored (non-vendored)
+components are the exception — if you write one by hand, un-ignore it explicitly.
+
+CI validates each materialized component under **both** OpenTofu and Terraform.

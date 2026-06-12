@@ -1,17 +1,21 @@
 # atmos-iac-catalog
 
-A **vendorable catalog** of reusable [Atmos](https://atmos.tools) components and
-stack configurations. This repository is a *source* — it holds no live state and
-deploys nothing on its own. Downstream Atmos projects pull pieces of it in with
-`atmos vendor pull`.
+A **vendorable, JIT-first catalog** for [Atmos](https://atmos.tools). This
+repository is a *source* of curated configuration — it holds no live state, and
+crucially **no committed Terraform code**. Component code is vendored
+[just-in-time](docs/vendoring.md): fetched on demand from canonical upstream
+sources at `plan`/`apply` (or in CI) and materialized into a git-ignored
+location. What this repo ships is *stack-catalog config* — per component, a
+`source` declaration (where the code comes from, pinned by version) plus curated
+default variables.
 
-Components are intentionally **engine-agnostic**: they are written in plain HCL
-that plans and applies identically under either [OpenTofu](https://opentofu.org)
-or [Terraform](https://www.terraform.io). The choice of engine (`command: tofu`
-vs `command: terraform`) is made by the consuming project, not here.
+Components stay **engine-agnostic**: they plan and apply identically under either
+[OpenTofu](https://opentofu.org) or [Terraform](https://www.terraform.io). The
+engine (`command: tofu` vs `command: terraform`) is chosen by the consuming
+project, not here.
 
-> **Status: scaffolding.** The structure, config, and CI are in place but no
-> components have been added yet. See [Next steps](#next-steps).
+> **Status: scaffolding.** Structure, config, and CI are in place but no catalog
+> entries exist yet. See [Next steps](#next-steps).
 
 ## Layout
 
@@ -19,9 +23,9 @@ vs `command: terraform`) is made by the consuming project, not here.
 .
 ├── atmos.yaml                       # Atmos config for developing/validating THIS catalog
 ├── components/
-│   └── terraform/                   # Component root modules (the vendorable units) — empty
+│   └── terraform/                   # JIT target — stays empty in git (code vendored at runtime)
 ├── stacks/
-│   ├── catalog/                     # Reusable per-component default manifests — empty
+│   ├── catalog/                     # Curated config: per-component `source` + default vars
 │   └── deploy/                      # Top-level deployable/validation stacks — empty
 ├── examples/
 │   └── consumer/
@@ -31,30 +35,33 @@ vs `command: terraform`) is made by the consuming project, not here.
 └── .github/workflows/validate.yml   # fmt + atmos validate + dual-engine component validation
 ```
 
-> `components/terraform/` is the conventional Atmos path and holds the module
-> regardless of which engine (OpenTofu or Terraform) ultimately runs it. Each
-> directory mirrors a `stacks/catalog/<name>/` entry.
+> Each `stacks/catalog/<name>/` entry mirrors a `components/terraform/<name>/`
+> target, but under JIT the latter is populated only at runtime.
 
-## What "vendorable" means here
+## How JIT vendoring works here
 
-Other repositories declare a `vendor.yaml` that points at this catalog and run
-`atmos vendor pull` to copy components into their own `components/terraform/`
-directory at a pinned version (a git tag). They then import the matching stack
-catalog (e.g. `catalog/<component>/defaults`) to get sane defaults.
+A catalog entry (`stacks/catalog/<name>/defaults.yaml`) declares an inline
+`source` block — the upstream go-getter URI plus a pinned `version` — alongside
+its default vars. Running `atmos terraform plan <name> -s <stack>` auto-vendors
+the upstream module into a git-ignored working dir, then plans. Nothing is
+committed. `atmos vendor pull` remains available as an explicit fallback.
 
-See [`docs/vendoring.md`](docs/vendoring.md) for the full walkthrough and
-[`examples/consumer/vendor.yaml`](examples/consumer/vendor.yaml) for a concrete
-manifest.
+Downstream projects vendor the curated **catalog YAML** from here and let their
+own Atmos JIT-vendor the upstream Terraform at plan time. See
+[`docs/vendoring.md`](docs/vendoring.md) for the full model and
+[`examples/consumer/vendor.yaml`](examples/consumer/vendor.yaml) for a manifest.
 
 ## Next steps
 
 This is scaffolding; the next milestones are:
 
-1. **Add the first component** — author a root module under
-   `components/terraform/<name>/`, or vendor a canonical upstream one.
-2. **Add its catalog defaults** — `stacks/catalog/<name>/defaults.yaml`.
-3. **Add a validation stack** — a top-level `stacks/deploy/*.yaml` that imports
+1. **Add the first catalog entry** — `stacks/catalog/<name>/defaults.yaml` with
+   an inline `source` (e.g. a Cloud Posse component, pinned by `version`) and
+   curated default vars.
+2. **Add a validation stack** — a top-level `stacks/deploy/*.yaml` that imports
    the catalog, so `atmos validate stacks` and CI exercise the real import chain.
+3. **Verify JIT** — `atmos terraform source describe <name> -s <stack>` and
+   confirm the materialization path matches `.gitignore`.
 4. **Cut `v0.1.0`** — tag the catalog so consumers can pin to it.
 
 ## Versioning
@@ -66,19 +73,17 @@ contract and bump versions accordingly. Until the first tag, vendoring against
 
 ## Local development
 
-Components are validated against **both** OpenTofu and Terraform in CI (see
-[`.github/workflows/validate.yml`](.github/workflows/validate.yml)). Locally:
+Materialized components are validated against **both** OpenTofu and Terraform in
+CI (see [`.github/workflows/validate.yml`](.github/workflows/validate.yml)).
+Locally:
 
 ```bash
-# Format check (canonical and identical across engines)
-tofu fmt -recursive -check    # or: terraform fmt -recursive -check
-
-# Validate the Atmos stack/import layer (once stacks exist under stacks/deploy/)
+# Validate the Atmos stack/import layer, including inline `source` blocks
 atmos validate stacks
 
-# Validate a component directly under either engine (once components exist)
-tofu      -chdir=components/terraform/<name> init -backend=false && tofu      -chdir=components/terraform/<name> validate
-terraform -chdir=components/terraform/<name> init -backend=false && terraform -chdir=components/terraform/<name> validate
+# JIT-vendor a component, then validate it (once a catalog entry exists)
+atmos terraform source pull <name> -s <stack>
+atmos terraform validate     <name> -s <stack>
 ```
 
 `atmos.yaml` defaults to `command: terraform`. Switch engine without editing the

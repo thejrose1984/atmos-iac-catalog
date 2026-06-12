@@ -1,28 +1,28 @@
 # EXAMPLE — this file belongs in a CONSUMING Atmos repo, NOT in this catalog.
 #
-# Place it at the root of a downstream project and run `atmos vendor pull`
-# to copy components from this catalog into ./components/terraform at a pinned
-# version (a git tag of this repo).
+# Under the JIT model this catalog ships curated *config* (stack-catalog YAML),
+# not terraform code. Consumers vendor the catalog manifests and let Atmos
+# just-in-time vendor the upstream terraform at their own plan/apply.
 #
+# Place this at the root of a downstream project and run `atmos vendor pull`.
 # https://atmos.tools/core-concepts/vendor/
 
 apiVersion: atmos/v1
 kind: AtmosVendorConfig
 metadata:
   name: atmos-iac-catalog-consumer
-  description: Vendor components from the atmos-iac-catalog
+  description: Vendor curated stack-catalog config from the atmos-iac-catalog
 
 spec:
   sources:
-    # Replace "example" with a real component once this catalog has one, and
-    # pin `version` to a tag that exists (see "Next steps" in the README).
-    - component: "example"
-      # `//` separates the repo from the subdirectory; `?ref=` pins the version.
-      # `{{ .Version }}` is substituted with the `version` field below.
-      source: "github.com/thejrose1984/atmos-iac-catalog.git//components/terraform/example?ref={{ .Version }}"
+    # Replace "vpc" with a component this catalog actually publishes, and pin
+    # `version` to a tag that exists (see "Next steps" in the README).
+    - component: "vpc"
+      # Pulls the curated YAML defaults (which carry the inline `source` that
+      # JIT-vendors the upstream terraform), not committed terraform code.
+      source: "github.com/thejrose1984/atmos-iac-catalog.git//stacks/catalog/vpc?ref={{ .Version }}"
       version: "0.1.0"
       targets:
-        - "components/terraform/example"
+        - "stacks/catalog/vpc"
       included_paths:
-        - "**/*.tf"
-        - "**/*.md"
+        - "**/*.yaml"

@@ -14,8 +14,9 @@ Components stay **engine-agnostic**: they plan and apply identically under eithe
 engine (`command: tofu` vs `command: terraform`) is chosen by the consuming
 project, not here.
 
-> **Status: scaffolding.** Structure, config, and CI are in place but no catalog
-> entries exist yet. See [Next steps](#next-steps).
+> **Status: first component landing.** Scaffolding is in place and the first
+> catalog entry — a SOC2-oriented AWS **vpc** (+ `vpc-flow-logs-bucket`) — is
+> defined. See [`docs/soc2-vpc.md`](docs/soc2-vpc.md) and [Next steps](#next-steps).
 
 ## Layout
 
@@ -26,7 +27,9 @@ project, not here.
 │   └── terraform/                   # JIT target — stays empty in git (code vendored at runtime)
 ├── stacks/
 │   ├── catalog/                     # Curated config: per-component `source` + default vars
-│   └── deploy/                      # Top-level deployable/validation stacks — empty
+│   │   ├── vpc/                      # SOC2-oriented AWS VPC (Cloud Posse aws-vpc, JIT)
+│   │   └── vpc-flow-logs-bucket/     # Encrypted, retained flow-logs S3 bucket
+│   └── deploy/example.yaml          # Non-prod example wiring vpc + flow-logs bucket
 ├── examples/
 │   └── consumer/
 │       └── vendor.yaml              # How a DOWNSTREAM repo vendors from this catalog
@@ -53,15 +56,17 @@ own Atmos JIT-vendor the upstream Terraform at plan time. See
 
 ## Next steps
 
-This is scaffolding; the next milestones are:
+The VPC catalog entry is defined. To make it deployable (see
+[`docs/soc2-vpc.md`](docs/soc2-vpc.md) for the audit story):
 
-1. **Add the first catalog entry** — `stacks/catalog/<name>/defaults.yaml` with
-   an inline `source` (e.g. a Cloud Posse component, pinned by `version`) and
-   curated default vars.
-2. **Add a validation stack** — a top-level `stacks/deploy/*.yaml` that imports
-   the catalog, so `atmos validate stacks` and CI exercise the real import chain.
-3. **Verify JIT** — `atmos terraform source describe <name> -s <stack>` and
-   confirm the materialization path matches `.gitignore`.
+1. **Stand up the reference-architecture prerequisites** — the S3/DynamoDB
+   remote-state backend and the `account-map` component (provider assume-role +
+   flow-logs bucket lookup) the Cloud Posse VPC component depends on.
+2. **Close the default-SG gap** — lock the VPC's default security group to
+   deny-all (CIS AWS 5.4) via AWS Config remediation, an SCP, or a small
+   dedicated component.
+3. **Verify JIT** — `atmos terraform source describe vpc -s core-use1-sandbox`
+   and confirm materialized code lands in a git-ignored path.
 4. **Cut `v0.1.0`** — tag the catalog so consumers can pin to it.
 
 ## Versioning

@@ -1,0 +1,24 @@
+# Catalog: vpc-flow-logs-bucket
+#
+# SOC2 (CC7.1/CC7.2): an encrypted, versioned, retention-managed S3 bucket that
+# stores VPC Flow Logs. JIT-vendored whole from the Cloud Posse component — no
+# Terraform is committed here.
+#
+# The underlying module is secure-by-default: SSE enabled, bucket versioning on,
+# and public access blocked. We set retention explicitly below.
+
+components:
+  terraform:
+    vpc-flow-logs-bucket:
+      metadata:
+        component: vpc-flow-logs-bucket
+      source:
+        # Tags are v-prefixed (verified): ref resolves to v1.537.0.
+        uri: "github.com/cloudposse-terraform-components/aws-vpc-flow-logs-bucket.git//src?ref={{ .version }}"
+        version: "v1.537.0"
+        included_paths:
+          - "**/*.tf"
+      vars:
+        # Retain audit logs ~1 year; tune to your data-retention policy.
+        expiration_days: 365
+        noncurrent_version_expiration_days: 365

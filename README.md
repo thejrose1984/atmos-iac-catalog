@@ -15,9 +15,10 @@ AWS components are **version-governed**: standardized on **Terraform 1.14.x** an
 this requirement; the OpenTofu CI leg was dropped since 1.14 is Terraform-specific
 — easy to re-add as a compatibility check.)
 
-> **Status: first component landing.** Scaffolding is in place and the first
-> catalog entry — a SOC2-oriented AWS **vpc** (+ `vpc-flow-logs-bucket`) — is
-> defined. See [`docs/soc2-vpc.md`](docs/soc2-vpc.md) and [Next steps](#next-steps).
+> **Status: building the foundational layer.** The goal is a catalog that lets
+> people start projects **at any scale**, so we begin with the bootstrap layer —
+> remote state first. The earlier **vpc** entry is shelved (kept, deprioritized).
+> See [Foundational layer](#foundational-layer-start-here) and [`docs/bootstrap.md`](docs/bootstrap.md).
 
 ## Layout
 
@@ -26,56 +27,61 @@ this requirement; the OpenTofu CI leg was dropped since 1.14 is Terraform-specif
 ├── atmos.yaml                       # Atmos config for developing/validating THIS catalog
 ├── components/
 │   └── terraform/                   # JIT target — only component.yaml manifests committed
-│       ├── vpc/component.yaml        # pinned source @ v2.3.0 (code vendored at runtime)
-│       └── vpc-flow-logs-bucket/component.yaml
+│       ├── tfstate-backend/component.yaml   # Tier 0: remote state (S3+DynamoDB) @ v2.1.1
+│       ├── vpc/component.yaml                # workload (shelved) @ v2.3.0
+│       └── vpc-flow-logs-bucket/component.yaml   # (shelved)
 ├── mixins/
 │   └── catalog-versions.tf          # version overlay: Terraform ~> 1.14, AWS ~> 5.0
 ├── stacks/
 │   ├── catalog/                     # Curated config (default vars) per component
-│   │   ├── vpc/
-│   │   └── vpc-flow-logs-bucket/
-│   └── deploy/example.yaml          # Non-prod example wiring vpc + flow-logs bucket
+│   │   ├── tfstate-backend/
+│   │   ├── vpc/                       # (shelved)
+│   │   └── vpc-flow-logs-bucket/      # (shelved)
+│   └── deploy/example.yaml          # Non-prod example (vpc — shelved)
 ├── scripts/check-versions.sh        # deterministic version-policy lint
 ├── Makefile                         # `make vendor` / `make lint` / `make validate`
 ├── .terraform-version               # 1.14.9
-├── examples/
-│   └── consumer/
-│       └── vendor.yaml              # How a DOWNSTREAM repo vendors from this catalog
-├── docs/
-│   └── vendoring.md                 # Vendoring walkthrough
-└── .github/workflows/validate.yml   # fmt + atmos validate + dual-engine component validation
+├── examples/consumer/vendor.yaml    # How a downstream repo vendors from this catalog
+├── docs/                            # bootstrap.md, versions.md, vendoring.md, soc2-vpc.md
+└── .github/workflows/validate.yml   # fmt + atmos validate stacks + version-policy lint
 ```
 
 > Each `stacks/catalog/<name>/` entry mirrors a `components/terraform/<name>/`
-> target, but under JIT the latter is populated only at runtime.
+> target, but under JIT the latter holds only the `component.yaml` manifest in
+> git; the code is vendored at runtime.
 
-## How JIT vendoring works here
+## Foundational layer (start here)
 
-A catalog entry (`stacks/catalog/<name>/defaults.yaml`) declares an inline
-`source` block — the upstream go-getter URI plus a pinned `version` — alongside
-its default vars. Running `atmos terraform plan <name> -s <stack>` auto-vendors
-the upstream module into a git-ignored working dir, then plans. Nothing is
-committed. `atmos vendor pull` remains available as an explicit fallback.
+A catalog for starting projects *at any scale* is only as good as its bootstrap
+layer. Components are organized in dependency order so small projects take just
+the bottom tier and large orgs add the rest:
 
-Downstream projects vendor the curated **catalog YAML** from here and let their
-own Atmos JIT-vendor the upstream Terraform at plan time. See
-[`docs/vendoring.md`](docs/vendoring.md) for the full model and
-[`examples/consumer/vendor.yaml`](examples/consumer/vendor.yaml) for a manifest.
+| Tier | Components | Needed by |
+|---|---|---|
+| **0 — Remote state** | `tfstate-backend` ✅ | **everyone** — the S3/DynamoDB state backend all else depends on |
+| 1 — Org / accounts | `account`, `account-map`, `account-settings` | multi-account orgs |
+| 2 — Access | `aws-teams`, `aws-team-roles`, `iam-role` | cross-account role-based access |
+| 3 — Workloads | `vpc` (shelved), … | actual infrastructure |
+
+Tier 0 is in place. See [`docs/bootstrap.md`](docs/bootstrap.md) for the cold-start
+procedure (create the backend with local state, then migrate state into it).
+
+## How vendoring works here
+
+Each component ships a pinned `component.yaml` (source repo + version). `make
+vendor` runs `atmos vendor pull` to fetch the upstream Terraform into a
+git-ignored directory and overlays the version constraints — nothing is
+committed. Downstream projects vendor the curated **catalog YAML** from here and
+run the same flow. See [`docs/vendoring.md`](docs/vendoring.md) and
+[`docs/versions.md`](docs/versions.md).
 
 ## Next steps
 
-The VPC catalog entry is defined. To make it deployable (see
-[`docs/soc2-vpc.md`](docs/soc2-vpc.md) for the audit story):
-
-1. **Stand up the reference-architecture prerequisites** — the S3/DynamoDB
-   remote-state backend and the `account-map` component (provider assume-role +
-   flow-logs bucket lookup) the Cloud Posse VPC component depends on.
-2. **Close the default-SG gap** — lock the VPC's default security group to
-   deny-all (CIS AWS 5.4) via AWS Config remediation, an SCP, or a small
-   dedicated component.
-3. **Verify JIT** — `atmos terraform source describe vpc -s core-use1-sandbox`
-   and confirm materialized code lands in a git-ignored path.
-4. **Cut `v0.1.0`** — tag the catalog so consumers can pin to it.
+1. **Decide the scale model** — single-account vs multi-account org — which
+   determines whether Tier 1/2 components are scaffolded next.
+2. **Wire the backend into `atmos.yaml`** after bootstrapping (uncomment the S3
+   `backend` block) so every component uses remote state.
+3. **Cut `v0.1.0`** — tag the catalog so consumers can pin to it.
 
 ## Versioning
 
@@ -86,18 +92,10 @@ contract and bump versions accordingly. Until the first tag, vendoring against
 
 ## Local development
 
-Materialized components are validated against **both** OpenTofu and Terraform in
-CI (see [`.github/workflows/validate.yml`](.github/workflows/validate.yml)).
-Locally:
-
 ```bash
-# Validate the Atmos stack/import layer, including inline `source` blocks
-atmos validate stacks
-
-# JIT-vendor a component, then validate it (once a catalog entry exists)
-atmos terraform source pull <name> -s <stack>
-atmos terraform validate     <name> -s <stack>
+make vendor     # JIT-vendor every component + apply the version overlay
+make lint       # version-policy lint (Terraform 1.14.x + AWS provider v5)
+make validate   # atmos validate stacks
 ```
 
-`atmos.yaml` defaults to `command: terraform`. Switch engine without editing the
-file via `ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos <cmd>`.
+CI runs `atmos validate stacks` and the version-policy lint on Terraform 1.14.9.

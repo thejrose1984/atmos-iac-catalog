@@ -1,0 +1,27 @@
+# Catalog: tfstate-backend  (Tier 0 — the foundation)
+#
+# The S3 bucket + DynamoDB lock table that every other component stores its
+# Terraform state in. This is the FIRST thing deployed in a new project and the
+# one foundational component that works at ANY scale standalone (no account-map
+# dependency at cold start). Bootstrap procedure: docs/bootstrap.md.
+#
+# Secure-by-default: encryption at rest, unencrypted uploads rejected, and the
+# state bucket protected from accidental deletion.
+
+components:
+  terraform:
+    tfstate-backend:
+      metadata:
+        component: tfstate-backend
+      # Source/version pinned in components/terraform/tfstate-backend/component.yaml
+      # (vendored via `make vendor`; AWS provider ~> 5.0 / Terraform ~> 1.14).
+      vars:
+        # Terraform state can contain secrets — encrypt it and reject plaintext.
+        enable_server_side_encryption: true
+        prevent_unencrypted_uploads: true
+        # Never let `terraform destroy` delete the bucket holding all state.
+        force_destroy: false
+        # Cold start: keep false until account-map + team roles exist, then flip
+        # to true for full role-based access. Single-account projects can leave
+        # it false. See docs/bootstrap.md.
+        access_roles_enabled: false

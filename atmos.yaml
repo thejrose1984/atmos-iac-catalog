@@ -23,8 +23,21 @@ components:
     apply_auto_approve: false
     deploy_run_init: true
     init_run_reconfigure: true
-    # No backends are generated here — that is a consumer concern.
+    # Remote state backend (created by the tfstate-backend component; see
+    # docs/bootstrap.md). During cold start this stays false so the backend can
+    # be created with LOCAL state. AFTER bootstrapping, set it true and fill in
+    # the bucket/table below so every component stores state remotely.
     auto_generate_backend_file: false
+    # backend_type: s3
+    # backend:
+    #   s3:
+    #     bucket:         "<namespace>-<stage>-terraform-state"
+    #     dynamodb_table: "<namespace>-<stage>-terraform-state-lock"
+    #     key:            "terraform.tfstate"
+    #     encrypt:        true
+    #     acl:            "bucket-owner-full-control"
+    #     region:         "us-east-1"
+    #     role_arn:       null   # set for cross-account access (org scale)
 
 stacks:
   base_path: "stacks"

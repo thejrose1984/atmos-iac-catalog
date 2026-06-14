@@ -15,10 +15,11 @@ AWS components are **version-governed**: standardized on **Terraform 1.14.x** an
 this requirement; the OpenTofu CI leg was dropped since 1.14 is Terraform-specific
 — easy to re-add as a compatibility check.)
 
-> **Status: building the foundational layer.** The goal is a catalog that lets
-> people start projects **at any scale**, so we begin with the bootstrap layer —
-> remote state first. The earlier **vpc** entry is shelved (kept, deprioritized).
-> See [Foundational layer](#foundational-layer-start-here) and [`docs/bootstrap.md`](docs/bootstrap.md).
+> **Status: v0.1.0 released.** The catalog model and the foundational layer are
+> in place — Tier 0 remote state plus opt-in Tier 1 org components — so projects
+> can start at **any scale**. The **vpc** entry is shelved (kept, deprioritized).
+> Pin to `v0.1.0`; see [CHANGELOG](CHANGELOG.md),
+> [Foundational layer](#foundational-layer-start-here), and [`docs/bootstrap.md`](docs/bootstrap.md).
 
 ## Layout
 
@@ -81,11 +82,10 @@ run the same flow. See [`docs/vendoring.md`](docs/vendoring.md) and
 
 ## Next steps
 
-1. **Decide the scale model** — single-account vs multi-account org — which
-   determines whether Tier 1/2 components are scaffolded next.
-2. **Wire the backend into `atmos.yaml`** after bootstrapping (uncomment the S3
+1. **Wire the backend into `atmos.yaml`** after bootstrapping (uncomment the S3
    `backend` block) so every component uses remote state.
-3. **Cut `v0.1.0`** — tag the catalog so consumers can pin to it.
+2. **Tier 2 access** — `aws-teams` / `aws-team-roles` for cross-account roles.
+3. **`account-settings`** — per-account baseline (password policy, EBS encryption).
 
 ## Versioning
 

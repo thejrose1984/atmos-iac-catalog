@@ -1,0 +1,15 @@
+apiVersion: atmos/v1
+kind: ComponentVendorConfig
+metadata:
+  name: account
+  description: Provisions/imports a single AWS member account (Cloud Posse), version-governed
+spec:
+  source:
+    # JIT-vendored at pipeline/runtime; the pulled .tf is git-ignored.
+    uri: "github.com/cloudposse-terraform-components/aws-account.git//src?ref={{ .Version }}"
+    version: "v2.1.0"
+    included_paths:
+      - "**/*.tf"
+  # mixins/catalog-versions.tf is applied after vendoring (`make vendor`) to pin
+  # Terraform ~> 1.14 and AWS provider ~> 5.0. The upstream component allows
+  # Terraform >= 1.7 and AWS >= 4.9, < 6.0 — our overlay tightens within that.

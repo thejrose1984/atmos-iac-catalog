@@ -59,13 +59,15 @@ multi-account org opts into Tiers 1–2 on top.
 | Tier | Components | Needed by |
 |---|---|---|
 | **0 — Remote state** | `tfstate-backend` ✅ | **everyone** — the S3/DynamoDB state backend all else depends on |
-| 1 — Org / accounts | `account` ⬜, `account-map` ✅, `account-settings` ⬜ | multi-account orgs only |
+| 1 — Org / accounts | `account` ✅, `account-map` ✅, `organization` ⬜, `organizational-unit` ⬜, `account-settings` ⬜ | multi-account orgs only |
 | 2 — Access | `aws-teams`, `aws-team-roles`, `iam-role` | cross-account role-based access |
 | 3 — Workloads | `vpc` (shelved), … | actual infrastructure |
 
-Deploy in dependency order: `tfstate-backend → account → account-map`.
-`account-map` reads the `account` component's state, so **`account` is its
-prerequisite** (scaffold next). Lean projects skip Tier 1 entirely. See
+Deploy in dependency order:
+`tfstate-backend → organization → organizational-unit → account → account-map`.
+In the next-gen single-resource model the Org and OUs are separate components
+(`organization`, `organizational-unit`) — scaffold those to complete a full org.
+Lean single-account projects skip Tier 1 entirely. See
 [`docs/bootstrap.md`](docs/bootstrap.md) for the cold-start procedure.
 
 ## How vendoring works here

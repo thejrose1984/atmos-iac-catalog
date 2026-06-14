@@ -53,18 +53,20 @@ this requirement; the OpenTofu CI leg was dropped since 1.14 is Terraform-specif
 ## Foundational layer (start here)
 
 A catalog for starting projects *at any scale* is only as good as its bootstrap
-layer. Components are organized in dependency order so small projects take just
-the bottom tier and large orgs add the rest:
+layer. It is **layered**: a lean single-account project takes only Tier 0; a
+multi-account org opts into Tiers 1–2 on top.
 
 | Tier | Components | Needed by |
 |---|---|---|
 | **0 — Remote state** | `tfstate-backend` ✅ | **everyone** — the S3/DynamoDB state backend all else depends on |
-| 1 — Org / accounts | `account`, `account-map`, `account-settings` | multi-account orgs |
+| 1 — Org / accounts | `account` ⬜, `account-map` ✅, `account-settings` ⬜ | multi-account orgs only |
 | 2 — Access | `aws-teams`, `aws-team-roles`, `iam-role` | cross-account role-based access |
 | 3 — Workloads | `vpc` (shelved), … | actual infrastructure |
 
-Tier 0 is in place. See [`docs/bootstrap.md`](docs/bootstrap.md) for the cold-start
-procedure (create the backend with local state, then migrate state into it).
+Deploy in dependency order: `tfstate-backend → account → account-map`.
+`account-map` reads the `account` component's state, so **`account` is its
+prerequisite** (scaffold next). Lean projects skip Tier 1 entirely. See
+[`docs/bootstrap.md`](docs/bootstrap.md) for the cold-start procedure.
 
 ## How vendoring works here
 

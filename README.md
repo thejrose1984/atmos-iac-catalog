@@ -59,7 +59,7 @@ multi-account org opts into Tiers 1–2 on top.
 | Tier | Components | Needed by |
 |---|---|---|
 | **0 — Remote state** | `tfstate-backend` ✅ | **everyone** — the S3/DynamoDB state backend all else depends on |
-| 1 — Org / accounts | `account` ✅, `account-map` ✅, `organization` ⬜, `organizational-unit` ⬜, `account-settings` ⬜ | multi-account orgs only |
+| 1 — Org / accounts | `organization` ✅, `organizational-unit` ✅, `account` ✅, `account-map` ✅, `account-settings` ⬜ | multi-account orgs only |
 | 2 — Access | `aws-teams`, `aws-team-roles`, `iam-role` | cross-account role-based access |
 | 3 — Workloads | `vpc` (shelved), … | actual infrastructure |
 

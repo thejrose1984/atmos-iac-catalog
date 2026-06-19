@@ -1,0 +1,21 @@
+version: 2
+
+# Keep GitHub Actions up to date. We intentionally do NOT enable the `terraform`
+# ecosystem: mixins/catalog-versions.tf deliberately caps terraform ~> 1.14 and
+# aws ~> 5.0, enforced by scripts/check-versions.sh, so Dependabot bumps there
+# would just fight the version policy. Action versions have no such cap.
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Private repo: every Dependabot PR runs validate.yml and burns Actions
+    # minutes, so batch all action bumps into a single PR instead of one each.
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: chore  # conventional-commit prefix so release-please ignores it
+    labels:
+      - dependencies

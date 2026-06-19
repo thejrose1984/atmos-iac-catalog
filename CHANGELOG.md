@@ -6,6 +6,13 @@ tags; treat each component's variables/outputs as its public contract.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0](https://github.com/thejrose1984/atmos-iac-catalog/compare/v0.1.0...v0.2.0) (2026-06-19)
+
+
+### Features
+
+* foundational Atmos IaC catalog with JIT vendoring and version governance ([d69bacb](https://github.com/thejrose1984/atmos-iac-catalog/commit/d69bacbd09e5b12539d2cd193f882ae5bfc137b5))
+
 ## [0.1.0] - 2026-06-14
 
 First release. Establishes the catalog model and the foundational ("bootstrap")

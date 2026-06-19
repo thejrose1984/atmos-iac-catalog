@@ -89,10 +89,12 @@ run the same flow. See [`docs/vendoring.md`](docs/vendoring.md) and
 
 ## Versioning
 
-Consumers pin to **git tags**, so this catalog is released by tagging
-(`vMAJOR.MINOR.PATCH`). Treat a component's variables and outputs as its public
-contract and bump versions accordingly. Until the first tag, vendoring against
-`main` works but is unpinned and discouraged for anything but experimentation.
+Consumers pin to **git tags** (`vMAJOR.MINOR.PATCH`); a component's variables and
+outputs are its public contract. Releases are **automated** with
+[release-please](.github/workflows/release-please.yml): conventional-commit merges
+to `main` accumulate into a Release PR, and merging it tags the version, updates
+[CHANGELOG.md](CHANGELOG.md), and publishes the GitHub Release. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the commit convention.
 
 ## Local development
 

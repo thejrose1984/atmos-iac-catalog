@@ -1,0 +1,34 @@
+name: release-please
+
+# Release automation for the catalog. On every push to main, release-please
+# maintains a "Release PR" that accumulates conventional-commit changes and the
+# changelog. Merging that PR tags vX.Y.Z, updates CHANGELOG.md, and creates the
+# GitHub Release — no manual tagging. (The 403 we hit pushing a tag was the
+# sandbox git proxy; this Action runs on GitHub with the token, so it works.)
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write        # create tags + GitHub Releases, commit changelog
+  pull-requests: write   # open/maintain the Release PR
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # TODO: pin to a commit SHA (Renovate/Dependabot can manage this).
+      - uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          # The default GITHUB_TOKEN creates the Release PR, tag, and release.
+          # PRs opened by GITHUB_TOKEN do NOT trigger other workflows, so the
+          # `validate` checks won't run on the Release PR. To get checks there,
+          # create a PAT secret and pass it:
+          # token: ${{ secrets.RELEASE_PLEASE_TOKEN }}

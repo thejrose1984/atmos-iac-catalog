@@ -22,7 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # TODO: pin to a commit SHA (Renovate/Dependabot can manage this).
+      # Version tag managed by Dependabot (.github/dependabot.yml). SHA-pinning
+      # is a possible future hardening step; tracking the tag for now.
       - uses: googleapis/release-please-action@v4
         with:
           config-file: release-please-config.json

@@ -1,0 +1,14 @@
+apiVersion: atmos/v1
+kind: ComponentVendorConfig
+metadata:
+  name: account-map
+  description: Account/role/profile lookup data published to state (Cloud Posse), version-governed
+spec:
+  source:
+    # JIT-vendored at pipeline/runtime; the pulled .tf is git-ignored.
+    uri: "github.com/cloudposse-terraform-components/aws-account-map.git//src?ref={{ .Version }}"
+    version: "v1.537.2"
+    included_paths:
+      - "**/*.tf"
+  # mixins/catalog-versions.tf is applied after vendoring (`make vendor`) to pin
+  # Terraform ~> 1.14 and AWS provider ~> 5.0. See docs/versions.md.

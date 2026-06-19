@@ -1,0 +1,53 @@
+# Version policy
+
+All AWS Terraform components in this catalog are standardized on:
+
+| | Pinned to | Latest in line (mid-2026) | Why not newer |
+|---|---|---|---|
+| Terraform | **`~> 1.14.0`** (1.14.x) | 1.14.9 | 1.15.x is GA; we standardize on the 1.14 line |
+| AWS provider | **`~> 5.0`** (5.x) | 5.100.0 | **6.x is GA** — the cap is required, or `init` jumps to v6 |
+
+## The problem this solves
+
+Both Terraform 1.15 and AWS provider 6.x are generally available. The upstream
+Cloud Posse components constrain the AWS provider as `>= 5.0.0` (no upper
+bound), so a plain `terraform init -upgrade` would resolve to **6.50.0**. To keep
+every AWS component on provider v5 we must add an **upper bound**.
+
+Because components are JIT-vendored, we do not edit their `versions.tf`. Instead
+we **overlay** an extra constraints file; Terraform takes the *intersection* of
+all `required_version`/`required_providers` it finds in a module, so the overlay
+tightens the bound without clobbering the component's other providers.
+
+## How it's enforced (defense in depth)
+
+1. **Constraints overlay** — [`mixins/catalog-versions.tf`](../mixins/catalog-versions.tf)
+   declares `required_version = "~> 1.14.0"` and `aws = "~> 5.0"`. It is copied
+   into each vendored component by `make vendor` (and CI). At `init` time
+   Terraform intersects it with the component's own constraints → v5-latest,
+   1.14.x. This is the **preventive** control.
+2. **Toolchain pin** — [`.terraform-version`](../.terraform-version) (`1.14.9`)
+   for tfenv users, and CI runs Terraform `1.14.9`. The engine that executes is
+   1.14.
+3. **Policy lint** — [`scripts/check-versions.sh`](../scripts/check-versions.sh)
+   (run in CI and via `make lint`) asserts the pin, the overlay bounds, and that
+   every component declares a pinned `component.yaml`. This is the **detective**
+   control and needs no network or AWS access.
+
+## Vendoring path for AWS components
+
+To apply the overlay deterministically, AWS components use the **`atmos vendor
+pull`** path (a `component.yaml` per component) rather than the inline-`source`
+provisioner — the pull lands in a known directory we can overlay. It is still
+JIT: the vendored `.tf` is git-ignored and pulled in the pipeline, never
+committed. `make vendor` performs the pull-and-overlay; once the catalog is
+tagged, the overlay can move to a native Atmos `mixins:` entry (see the commented
+block in `components/terraform/vpc/component.yaml`).
+
+## Upgrading
+
+- **AWS provider within v5:** automatic — `~> 5.0` selects the latest 5.x on the
+  next `init -upgrade`.
+- **To AWS provider v6 / Terraform 1.15:** a deliberate change — bump the bounds
+  in `mixins/catalog-versions.tf` and `.terraform-version`, then re-vendor and
+  review.

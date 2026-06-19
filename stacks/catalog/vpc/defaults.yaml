@@ -1,0 +1,34 @@
+# Catalog: vpc
+#
+# SOC2-oriented AWS VPC, JIT-vendored whole from the Cloud Posse aws-vpc
+# component (no committed Terraform). Environment-specific values (CIDR, AZs,
+# region, flow-logs bucket location) are intentionally left to the deploy stack.
+#
+# Prerequisites (Cloud Posse reference architecture): the component's provider
+# assumes a role and reads the flow-logs bucket via remote state, both supplied
+# by the `account-map` component + the S3/DynamoDB remote-state backend. Deploy
+# those (and vpc-flow-logs-bucket) before this. See docs/soc2-vpc.md.
+
+components:
+  terraform:
+    vpc:
+      metadata:
+        component: vpc
+      # Source/version + the version overlay are pinned in
+      # components/terraform/vpc/component.yaml and vendored via `make vendor`
+      # (see docs/versions.md). This file carries configuration only.
+      vars:
+        # --- Network isolation / defense-in-depth (CC6.1, CC6.6) ---
+        # Egress via managed NAT gateways; workloads live in private subnets.
+        nat_gateway_enabled: true
+        nat_instance_enabled: false
+
+        # --- VPC Flow Logs (CC7.1, CC7.2) ---
+        # Capture ALL (accept + reject) traffic to the encrypted S3 bucket.
+        vpc_flow_logs_enabled: true
+        vpc_flow_logs_traffic_type: "ALL"
+        vpc_flow_logs_log_destination_type: "s3"
+        # Where the vpc-flow-logs-bucket component is deployed (remote-state
+        # lookup). Set per environment in the deploy stack.
+        # vpc_flow_logs_bucket_environment_name: ""
+        # vpc_flow_logs_bucket_stage_name: ""

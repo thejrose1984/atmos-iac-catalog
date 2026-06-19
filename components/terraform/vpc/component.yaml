@@ -1,0 +1,20 @@
+apiVersion: atmos/v1
+kind: ComponentVendorConfig
+metadata:
+  name: vpc
+  description: SOC2-oriented AWS VPC (Cloud Posse aws-vpc), version-governed
+spec:
+  source:
+    # JIT-vendored at pipeline/runtime; the pulled .tf is git-ignored.
+    uri: "github.com/cloudposse-terraform-components/aws-vpc.git//src?ref={{ .Version }}"
+    version: "v2.3.0"
+    included_paths:
+      - "**/*.tf"
+  # The catalog-wide version overlay (mixins/catalog-versions.tf) is applied
+  # after vendoring to pin Terraform ~> 1.14 and AWS provider ~> 5.0. `make
+  # vendor` (and CI) copy it into the vendored dir deterministically. Once this
+  # catalog is tagged, it can instead be a native Atmos mixin:
+  #
+  #   mixins:
+  #     - uri: "github.com/thejrose1984/atmos-iac-catalog.git//mixins/catalog-versions.tf?ref=v0.1.0"
+  #       filename: "catalog-versions.tf"

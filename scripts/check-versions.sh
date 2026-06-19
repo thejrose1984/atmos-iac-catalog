@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Deterministic version-policy lint (no network / no reference-architecture
+# needed). Asserts the catalog enforces Terraform 1.14.x and AWS provider v5.
+set -euo pipefail
+
+fail=0
+note() { echo "  - $1"; }
+
+echo "== Version policy lint =="
+
+# 1. Toolchain pinned to Terraform 1.14.x
+if [[ -f .terraform-version ]] && grep -Eq '^1\.14\.[0-9]+$' .terraform-version; then
+  note "OK   .terraform-version pins Terraform 1.14.x ($(cat .terraform-version))"
+else
+  note "FAIL .terraform-version must pin Terraform 1.14.x"; fail=1
+fi
+
+# 2. Overlay declares the required bounds
+overlay=mixins/catalog-versions.tf
+if grep -Eq 'version[[:space:]]*=[[:space:]]*"~>[[:space:]]*5\.0"' "$overlay"; then
+  note "OK   overlay caps AWS provider at ~> 5.0 (excludes 6.x)"
+else
+  note "FAIL overlay must constrain aws to ~> 5.0"; fail=1
+fi
+if grep -Eq 'required_version[[:space:]]*=[[:space:]]*"~>[[:space:]]*1\.14' "$overlay"; then
+  note "OK   overlay requires Terraform ~> 1.14"
+else
+  note "FAIL overlay must set required_version ~> 1.14"; fail=1
+fi
+
+# 3. Every component declares a pinned, vendored source (component.yaml)
+shopt -s nullglob
+for d in components/terraform/*/; do
+  if [[ -f "$d/component.yaml" ]]; then
+    note "OK   ${d} has component.yaml (pinned source)"
+  else
+    note "FAIL ${d} missing component.yaml (pinned source)"; fail=1
+  fi
+done
+
+if [[ $fail -ne 0 ]]; then
+  echo "Version policy lint FAILED"
+  exit 1
+fi
+echo "Version policy lint passed"

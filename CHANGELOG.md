@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to this catalog are documented here. Consumers pin to git
+tags; treat each component's variables/outputs as its public contract.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-06-14
+
+First release. Establishes the catalog model and the foundational ("bootstrap")
+layer so projects can be started at any scale.
+
+### Catalog model
+- JIT vendoring: no Terraform code is committed; components are pulled at
+  pipeline/runtime from pinned upstream sources (`docs/vendoring.md`).
+- Version governance: all AWS components standardized on **Terraform 1.14.x**
+  and **AWS provider v5** (`~> 5.0`) via a constraints overlay
+  (`mixins/catalog-versions.tf`), `.terraform-version`, and a CI policy lint
+  (`docs/versions.md`).
+- CI: `atmos validate stacks` + version-policy lint on Terraform 1.14.9.
+
+### Components
+- **Tier 0 — remote state:** `tfstate-backend` (S3 + DynamoDB) with cold-start
+  bootstrap (`docs/bootstrap.md`). Works standalone at any scale.
+- **Tier 1 — org/accounts (opt-in):** `organization`, `organizational-unit`,
+  `account`, `account-map`. Deploy order:
+  `tfstate-backend → organization → organizational-unit → account → account-map`.
+- **Tier 3 — workloads (shelved/experimental):** `vpc` + `vpc-flow-logs-bucket`
+  (SOC2-oriented; see `docs/soc2-vpc.md`). Present but deprioritized; not yet
+  deployable standalone (needs the reference-architecture prerequisites).
+
+### Known limitations
+- Components are schema-valid and lint-clean but have not been applied against a
+  live AWS account in this repo.
+- The Tier-1 `organization`/`organizational-unit` upstreams are early versions
+  (`v0.2.0` / `v0.1.0`).
+
+[0.1.0]: https://github.com/thejrose1984/atmos-iac-catalog/releases/tag/v0.1.0

@@ -1,0 +1,14 @@
+apiVersion: atmos/v1
+kind: ComponentVendorConfig
+metadata:
+  name: vpc-flow-logs-bucket
+  description: Encrypted, retained S3 bucket for VPC Flow Logs (Cloud Posse), version-governed
+spec:
+  source:
+    # JIT-vendored at pipeline/runtime; the pulled .tf is git-ignored.
+    uri: "github.com/cloudposse-terraform-components/aws-vpc-flow-logs-bucket.git//src?ref={{ .Version }}"
+    version: "v1.537.0"
+    included_paths:
+      - "**/*.tf"
+  # See components/terraform/vpc/component.yaml — the same mixins/catalog-versions.tf
+  # overlay is applied after vendoring to pin Terraform ~> 1.14 / AWS ~> 5.0.

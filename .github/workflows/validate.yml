@@ -1,28 +1,35 @@
 name: validate
 
-# Lean, fundamental CI for the catalog: formatting + Atmos stack validation.
+# Catalog CI: formatting of committed HCL, Atmos stack validation, and the
+# version-policy lint that enforces Terraform 1.14.x + AWS provider v5.
 on:
   pull_request:
   push:
     branches: [main]
 
-jobs:
-  fmt:
-    name: terraform fmt
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_version: "1.8.0"
-      - name: tofu fmt -check
-        run: tofu fmt -recursive -check -diff
+permissions:
+  contents: read
 
-  validate-stacks:
-    name: atmos validate stacks
+jobs:
+  validate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: cloudposse/github-action-setup-atmos@v2
+
+      # Standardized engine: Terraform 1.14.x (latest patch).
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.9"
+          terraform_wrapper: false
+
+      - name: terraform fmt -check (committed HCL)
+        run: terraform fmt -recursive -check -diff mixins
+
+      - name: Setup Atmos
+        uses: cloudposse/github-action-setup-atmos@v2
+
       - name: atmos validate stacks
         run: atmos validate stacks
+
+      - name: Version policy lint (Terraform 1.14 + AWS provider v5)
+        run: ./scripts/check-versions.sh

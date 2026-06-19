@@ -14,10 +14,10 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Standardized engine: Terraform 1.14.x (latest patch).
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.14.9"
           terraform_wrapper: false
@@ -26,7 +26,7 @@ jobs:
         run: terraform fmt -recursive -check -diff mixins
 
       - name: Setup Atmos
-        uses: cloudposse/github-action-setup-atmos@v2
+        uses: cloudposse/github-action-setup-atmos@v3
 
       - name: atmos validate stacks
         run: atmos validate stacks

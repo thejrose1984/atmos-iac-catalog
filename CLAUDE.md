@@ -55,8 +55,10 @@ with **no upper bound**, so a plain `terraform init -upgrade` would jump to
 provider 6.x. The cap is enforced three ways (`docs/versions.md`):
 
 1. **Overlay** — `overlays/catalog-versions.tf` is *copied into each vendored
-   component* by `make vendor`. Terraform intersects all `required_*` constraints
-   in a module, so the overlay tightens the bound without editing upstream
+   component* by `make vendor` **as a Terraform override file**
+   (`catalog-versions_override.tf`). A module may declare `required_providers`
+   only once, so a plain second file would fail `init`; the override instead
+   merges per-provider, replacing the `aws` constraint without editing upstream
    `versions.tf`. (Preventive.)
 2. **Toolchain pin** — `.terraform-version` = `1.14.9`; CI runs the same.
 3. **`scripts/check-versions.sh`** — asserts the pin, the overlay bounds, and that

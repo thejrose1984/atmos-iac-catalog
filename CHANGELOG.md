@@ -6,6 +6,13 @@ tags; treat each component's variables/outputs as its public contract.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1](https://github.com/thejrose1984/atmos-iac-catalog/compare/v0.3.0...v0.3.1) (2026-06-20)
+
+
+### Bug Fixes
+
+* apply version overlay as a Terraform override file ([#10](https://github.com/thejrose1984/atmos-iac-catalog/issues/10)) ([393fd92](https://github.com/thejrose1984/atmos-iac-catalog/commit/393fd92c9fb1c7698e5c17e229845af93e80967b))
+
 ## [0.3.0](https://github.com/thejrose1984/atmos-iac-catalog/compare/v0.2.0...v0.3.0) (2026-06-20)
 
 

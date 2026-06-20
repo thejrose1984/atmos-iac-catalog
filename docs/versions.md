@@ -15,17 +15,22 @@ bound), so a plain `terraform init -upgrade` would resolve to **6.50.0**. To kee
 every AWS component on provider v5 we must add an **upper bound**.
 
 Because components are JIT-vendored, we do not edit their `versions.tf`. Instead
-we **overlay** an extra constraints file; Terraform takes the *intersection* of
-all `required_version`/`required_providers` it finds in a module, so the overlay
-tightens the bound without clobbering the component's other providers.
+we add a Terraform **override file** — `make vendor` copies the overlay in as
+`catalog-versions_override.tf`. This matters: a module may declare
+`required_providers` only **once**, so a plain second `.tf` would fail `init`
+with *"A module may have only one required_providers configuration."* An override
+file instead **merges per-provider** into the component's existing block —
+replacing the `aws` version constraint with our cap while leaving its other
+providers untouched. (`required_version` is likewise overridden to the 1.14 line.)
 
 ## How it's enforced (defense in depth)
 
 1. **Constraints overlay** — [`overlays/catalog-versions.tf`](../overlays/catalog-versions.tf)
    declares `required_version = "~> 1.14.0"` and `aws = "~> 5.0"`. It is copied
-   into each vendored component by `make vendor` (and CI). At `init` time
-   Terraform intersects it with the component's own constraints → v5-latest,
-   1.14.x. This is the **preventive** control.
+   into each vendored component by `make vendor` (and CI) as a
+   `catalog-versions_override.tf` override file. At `init` time it overrides the
+   component's `aws` constraint → v5-latest, 1.14.x. This is the **preventive**
+   control.
 2. **Toolchain pin** — [`.terraform-version`](../.terraform-version) (`1.14.9`)
    for tfenv users, and CI runs Terraform `1.14.9`. The engine that executes is
    1.14.

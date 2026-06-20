@@ -23,7 +23,7 @@ jobs:
           terraform_wrapper: false
 
       - name: terraform fmt -check (committed HCL)
-        run: terraform fmt -recursive -check -diff mixins
+        run: terraform fmt -recursive -check -diff overlays
 
       - name: Setup Atmos
         uses: cloudposse/github-action-setup-atmos@v3

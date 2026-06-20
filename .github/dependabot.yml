@@ -1,7 +1,7 @@
 version: 2
 
 # Keep GitHub Actions up to date. We intentionally do NOT enable the `terraform`
-# ecosystem: mixins/catalog-versions.tf deliberately caps terraform ~> 1.14 and
+# ecosystem: overlays/catalog-versions.tf deliberately caps terraform ~> 1.14 and
 # aws ~> 5.0, enforced by scripts/check-versions.sh, so Dependabot bumps there
 # would just fight the version policy. Action versions have no such cap.
 updates:

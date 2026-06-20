@@ -31,8 +31,10 @@ this requirement; the OpenTofu CI leg was dropped since 1.14 is Terraform-specif
 │       ├── tfstate-backend/component.yaml   # Tier 0: remote state (S3+DynamoDB) @ v2.1.1
 │       ├── vpc/component.yaml                # workload (shelved) @ v2.3.0
 │       └── vpc-flow-logs-bucket/component.yaml   # (shelved)
-├── mixins/
-│   └── catalog-versions.tf          # version overlay: Terraform ~> 1.14, AWS ~> 5.0
+├── overlays/                        # HCL files copied into vendored components
+│   ├── catalog-versions.tf          # version overlay: Terraform ~> 1.14, AWS ~> 5.0
+│   └── floci-provider.tf            # local-dev: point a component at Floci (make floci-plan)
+├── mixins/                          # reserved for YAML Atmos mixins (stack imports)
 ├── stacks/
 │   ├── catalog/                     # Curated config (default vars) per component
 │   │   ├── tfstate-backend/
@@ -43,7 +45,7 @@ this requirement; the OpenTofu CI leg was dropped since 1.14 is Terraform-specif
 ├── Makefile                         # `make vendor` / `make lint` / `make validate`
 ├── .terraform-version               # 1.14.9
 ├── examples/consumer/vendor.yaml    # How a downstream repo vendors from this catalog
-├── docs/                            # bootstrap.md, versions.md, vendoring.md, soc2-vpc.md
+├── docs/                            # bootstrap.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md
 └── .github/workflows/validate.yml   # fmt + atmos validate stacks + version-policy lint
 ```
 

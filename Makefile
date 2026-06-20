@@ -1,10 +1,17 @@
 # Catalog developer tasks. Components are JIT-vendored (never committed) and the
 # catalog-wide version overlay is applied after each pull.
 
-OVERLAY     := mixins/catalog-versions.tf
+OVERLAY     := overlays/catalog-versions.tf
 COMPONENTS  := $(notdir $(patsubst %/,%,$(wildcard components/terraform/*/)))
 
-.PHONY: help vendor lint validate
+# Floci local-emulator dev loop (see docs/floci-local.md). COMPONENT/STACK are
+# overridable: `make floci-plan COMPONENT=vpc STACK=core-use1-sandbox`.
+FLOCI_OVERLAY := overlays/floci-provider.tf
+FLOCI_IMAGE   := floci/floci:latest
+COMPONENT     ?= vpc-flow-logs-bucket
+STACK         ?= core-use1-sandbox
+
+.PHONY: help vendor lint validate floci-up floci-down floci-plan
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -22,3 +29,22 @@ lint: ## Run the deterministic version-policy lint
 
 validate: ## Validate Atmos stacks
 	@atmos validate stacks
+
+floci-up: ## Start the Floci local AWS emulator on http://localhost:4566
+	@docker run -d --rm --name floci -p 4566:4566 $(FLOCI_IMAGE) >/dev/null
+	@echo "floci listening on http://localhost:4566 (make floci-down to stop)"
+
+floci-down: ## Stop the Floci emulator
+	@docker stop floci >/dev/null 2>&1 || true
+
+floci-plan: ## Vendor COMPONENT, swap in the Floci provider, and plan against Floci
+	@echo "==> vendoring $(COMPONENT)"
+	@atmos vendor pull -c $(COMPONENT)
+	@cp $(OVERLAY) components/terraform/$(COMPONENT)/catalog-versions.tf
+	@echo "==> replacing the Cloud Posse assume-role provider with the Floci provider"
+	@rm -f components/terraform/$(COMPONENT)/provider.tf \
+	       components/terraform/$(COMPONENT)/providers.tf
+	@cp $(FLOCI_OVERLAY) components/terraform/$(COMPONENT)/floci-provider.tf
+	@echo "==> planning $(COMPONENT) in $(STACK) against Floci"
+	@AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1 \
+	  atmos terraform plan $(COMPONENT) -s $(STACK)

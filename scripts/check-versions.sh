@@ -16,7 +16,7 @@ else
 fi
 
 # 2. Overlay declares the required bounds
-overlay=mixins/catalog-versions.tf
+overlay=overlays/catalog-versions.tf
 if grep -Eq 'version[[:space:]]*=[[:space:]]*"~>[[:space:]]*5\.0"' "$overlay"; then
   note "OK   overlay caps AWS provider at ~> 5.0 (excludes 6.x)"
 else

@@ -10,5 +10,5 @@ spec:
     version: "v1.537.0"
     included_paths:
       - "**/*.tf"
-  # See components/terraform/vpc/component.yaml — the same mixins/catalog-versions.tf
+  # See components/terraform/vpc/component.yaml — the same overlays/catalog-versions.tf
   # overlay is applied after vendoring to pin Terraform ~> 1.14 / AWS ~> 5.0.

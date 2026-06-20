@@ -21,7 +21,7 @@ Two JIT mechanisms exist, in order of preference:
 
 > **Version-governed AWS components use mechanism 2 deliberately.** To pin the
 > AWS provider to v5 and Terraform to 1.14 we overlay a constraints file
-> (`mixins/catalog-versions.tf`) onto each component, which needs a deterministic
+> (`overlays/catalog-versions.tf`) onto each component, which needs a deterministic
 > vendored directory. So AWS components ship a `component.yaml` and are pulled
 > with `make vendor`. This is still JIT (git-ignored, pulled in the pipeline).
 > See [`versions.md`](versions.md).

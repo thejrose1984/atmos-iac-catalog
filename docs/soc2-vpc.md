@@ -39,7 +39,7 @@ These AWS components are JIT-vendored via `atmos vendor pull` (pinned in each
 applied on top — see [`versions.md`](versions.md). Pull and overlay with:
 
 ```bash
-make vendor   # atmos vendor pull -c <name>, then copy mixins/catalog-versions.tf
+make vendor   # atmos vendor pull -c <name>, then copy overlays/catalog-versions.tf
 make lint     # assert Terraform 1.14.x + AWS provider v5 policy
 ```
 

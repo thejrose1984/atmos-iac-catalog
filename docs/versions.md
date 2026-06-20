@@ -21,7 +21,7 @@ tightens the bound without clobbering the component's other providers.
 
 ## How it's enforced (defense in depth)
 
-1. **Constraints overlay** — [`mixins/catalog-versions.tf`](../mixins/catalog-versions.tf)
+1. **Constraints overlay** — [`overlays/catalog-versions.tf`](../overlays/catalog-versions.tf)
    declares `required_version = "~> 1.14.0"` and `aws = "~> 5.0"`. It is copied
    into each vendored component by `make vendor` (and CI). At `init` time
    Terraform intersects it with the component's own constraints → v5-latest,
@@ -49,5 +49,5 @@ block in `components/terraform/vpc/component.yaml`).
 - **AWS provider within v5:** automatic — `~> 5.0` selects the latest 5.x on the
   next `init -upgrade`.
 - **To AWS provider v6 / Terraform 1.15:** a deliberate change — bump the bounds
-  in `mixins/catalog-versions.tf` and `.terraform-version`, then re-vendor and
+  in `overlays/catalog-versions.tf` and `.terraform-version`, then re-vendor and
   review.

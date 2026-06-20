@@ -21,7 +21,7 @@ vendor: ## JIT-vendor every component and apply the version overlay
 	@for c in $(COMPONENTS); do \
 	  echo "==> vendoring $$c"; \
 	  atmos vendor pull -c $$c; \
-	  cp $(OVERLAY) components/terraform/$$c/catalog-versions.tf; \
+	  cp $(OVERLAY) components/terraform/$$c/catalog-versions_override.tf; \
 	done
 
 lint: ## Run the deterministic version-policy lint
@@ -40,7 +40,7 @@ floci-down: ## Stop the Floci emulator
 floci-plan: ## Vendor COMPONENT, swap in the Floci provider, and plan against Floci
 	@echo "==> vendoring $(COMPONENT)"
 	@atmos vendor pull -c $(COMPONENT)
-	@cp $(OVERLAY) components/terraform/$(COMPONENT)/catalog-versions.tf
+	@cp $(OVERLAY) components/terraform/$(COMPONENT)/catalog-versions_override.tf
 	@echo "==> replacing the Cloud Posse assume-role provider with the Floci provider"
 	@rm -f components/terraform/$(COMPONENT)/provider.tf \
 	       components/terraform/$(COMPONENT)/providers.tf

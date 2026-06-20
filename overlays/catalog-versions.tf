@@ -1,8 +1,12 @@
 # Catalog-wide version policy — overlaid onto every AWS component before init.
 #
-# Terraform INTERSECTS required_version and required_providers across all .tf
-# files in a module, so this file ADDS bounds without replacing the upstream
-# component's own versions.tf (we keep its other providers and constraints).
+# Applied as a Terraform OVERRIDE file: `make vendor` copies this in as
+# `catalog-versions_override.tf`. A module may declare `required_providers` only
+# ONCE, so a plain second file conflicts with the component's versions.tf
+# ("A module may have only one required_providers configuration"). An override
+# file instead MERGES into that block per-provider — replacing the aws version
+# constraint with the cap below while keeping the component's other providers.
+# (required_version is likewise overridden to the 1.14 line.)
 #
 # Why upper bounds: Terraform 1.15 and AWS provider 6.x are already GA, so
 # without these caps `terraform init -upgrade` would jump off the supported

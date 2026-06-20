@@ -17,4 +17,4 @@ spec:
   #
   #   mixins:
   #     - uri: "github.com/thejrose1984/atmos-iac-catalog.git//overlays/catalog-versions.tf?ref=v0.1.0"
-  #       filename: "catalog-versions.tf"
+  #       filename: "catalog-versions_override.tf"   # Terraform override file (see docs/versions.md)

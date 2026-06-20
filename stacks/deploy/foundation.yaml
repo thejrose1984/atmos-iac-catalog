@@ -1,0 +1,53 @@
+# Foundation deploy stack — the management/root account bootstrap.
+#
+# Composes the Tier 0 + Tier 1 foundation into a concrete stack so
+# `atmos validate stacks` (and CI) exercise the path the catalog actually
+# promotes — not just the shelved vpc workload in example.yaml.
+#
+# Stack name resolves via name_pattern "{tenant}-{environment}-{stage}" ->
+# core-gbl-root (gbl = global / not region-scoped; root = the management account).
+#
+# NON-PRODUCTION reference fixture: this is a source catalog, not a live
+# deployment. Cold-start procedure: ../../docs/bootstrap.md.
+
+import:
+  - catalog/tfstate-backend/defaults
+  - catalog/organization/defaults
+
+vars:
+  namespace: acme
+  tenant: core
+  environment: gbl       # global — org/management resources are not region-scoped
+  stage: root            # the management/root account
+  region: us-east-1      # provider region (state bucket + Organizations API)
+
+components:
+  terraform:
+    # Tier 0 — the state backend every project needs, at any scale. At cold
+    # start this applies with LOCAL state, then migrates into itself
+    # (docs/bootstrap.md). Lean single-account projects stop here.
+    tfstate-backend: {}
+
+    # Tier 1 — the Organization root (multi-account orgs only). Safe to
+    # validate: the catalog defaults carry no per-instance inputs.
+    organization: {}
+
+    # Extend the org tree by importing and instantiating the remaining Tier 1
+    # entries (each needs org-specific inputs, hence not pre-wired here):
+    #
+    #   import:
+    #     - catalog/organizational-unit/defaults
+    #     - catalog/account/defaults
+    #     - catalog/account-map/defaults
+    #
+    #   organizational-unit:
+    #     vars:
+    #       name: "core"
+    #       parent_id: !terraform.output organization organization_root_id
+    #   account:
+    #     vars:
+    #       account_email: "aws+dev@example.com"   # unique per account
+    #       parent_id: !terraform.output organizational-unit core_ou_id
+    #   account-map:
+    #     vars:
+    #       root_account_aws_name: "acme-root"

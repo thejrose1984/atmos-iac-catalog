@@ -1,0 +1,70 @@
+name: floci-smoke
+
+# Opt-in, NON-BLOCKING smoke test: run a real `terraform plan` for a leaf
+# component against the Floci local AWS emulator — no AWS account or credentials.
+# Deliberately separate from validate.yml: it's heavier and still maturing
+# (see docs/floci-local.md), so it must not gate merges. It runs only when
+# manually dispatched, or on a PR explicitly labeled `floci-smoke`.
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: "Component to plan against Floci"
+        default: "vpc-flow-logs-bucket"
+      stack:
+        description: "Atmos stack"
+        default: "core-use1-sandbox"
+  pull_request:
+    types: [labeled, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: floci-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    # Opt-in gate: manual dispatch, or a PR carrying the `floci-smoke` label.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'floci-smoke')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # workflow_dispatch supplies these; on a labeled PR they fall back here.
+      COMPONENT: ${{ github.event.inputs.component || 'vpc-flow-logs-bucket' }}
+      STACK: ${{ github.event.inputs.stack || 'core-use1-sandbox' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same pinned engine as validate.yml (Terraform 1.14.x policy).
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.9"
+          terraform_wrapper: false
+
+      - uses: cloudposse/github-action-setup-atmos@v3
+
+      - name: Start Floci
+        run: make floci-up
+
+      - name: Wait for Floci (:4566)
+        run: |
+          for i in $(seq 1 30); do
+            # Any HTTP response means the gateway is listening (curl exits 0 on
+            # 4xx; non-zero only on connection refused).
+            if curl -s -o /dev/null http://localhost:4566; then
+              echo "Floci is up"; exit 0
+            fi
+            sleep 2
+          done
+          echo "Floci did not become ready within ~60s"; exit 1
+
+      - name: Plan ${{ env.COMPONENT }} against Floci
+        run: make floci-plan COMPONENT="$COMPONENT" STACK="$STACK"
+
+      - name: Stop Floci
+        if: always()
+        run: make floci-down

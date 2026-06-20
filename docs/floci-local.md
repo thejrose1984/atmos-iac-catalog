@@ -66,6 +66,15 @@ and is why `vpc-flow-logs-bucket` (no inbound remote state) is the first target.
 
 ## CI
 
-Not wired into CI yet. The plan is a **separate** `floci-smoke.yml` workflow
-(opt-in / non-blocking at first) so the fast offline `validate.yml` stays clean
-and the emulated plan can mature without gating merges.
+A **separate, opt-in** workflow runs this plan in CI:
+[`.github/workflows/floci-smoke.yml`](../.github/workflows/floci-smoke.yml). It
+is deliberately not part of `validate.yml` (which stays fast and offline) and is
+**non-blocking** — it runs only when:
+
+- **manually dispatched** (Actions → `floci-smoke` → Run workflow, with optional
+  `component` / `stack` inputs), or
+- a pull request is **labeled `floci-smoke`**.
+
+It mirrors the `make floci-*` targets: start Floci, wait for `:4566`, then
+`make floci-plan`. Because it only triggers on dispatch or an explicit label, it
+never gates ordinary merges while the emulated plan matures.

@@ -26,6 +26,30 @@ Two JIT mechanisms exist, in order of preference:
 > with `make vendor`. This is still JIT (git-ignored, pulled in the pipeline).
 > See [`versions.md`](versions.md).
 
+### A note on `overlays/` — it's a local convention, not an Atmos feature
+
+`overlays/` holds HCL files we copy into each vendored component. **There is no
+Atmos feature called "overlays."** The copy is plain shell — `make vendor` runs
+`atmos vendor pull` and then `cp overlays/<file> components/terraform/<c>/` — so
+Atmos is unaware of the directory; it works because it's just file copying.
+
+Atmos *does* natively support the same capability, under the name
+[**`mixins`**](https://atmos.tools/vendor/component-manifest/mixins/): a
+`spec.mixins` list in `component.yaml` downloads files and overlays them onto the
+vendored component (later entries override same-named files; each takes `uri`,
+optional `version`, `filename`).
+
+- **`catalog-versions.tf` is `mixins:`-migratable.** It only *adds* a file, which
+  is exactly what a mixin does. Once this catalog is tagged, the `cp` can become
+  the native `mixins:` entry already sketched in
+  [`components/terraform/vpc/component.yaml`](../components/terraform/vpc/component.yaml)
+  (remote Git `uri` — fully supported; local/relative `uri` paths need Atmos
+  ≥ v1.4.27).
+- **`floci-provider.tf` is *not* `mixins:`-migratable.** `make floci-plan` must
+  first **delete** the Cloud Posse `provider.tf`, and `mixins` can only add or
+  override files, never delete one. So the Floci provider swap stays a Makefile
+  (`cp` + `rm`) step by necessity. See [`floci-local.md`](floci-local.md).
+
 ---
 
 ## 1. Declare a component via inline `source` (preferred)

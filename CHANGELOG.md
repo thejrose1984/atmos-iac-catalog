@@ -6,6 +6,13 @@ tags; treat each component's variables/outputs as its public contract.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0](https://github.com/thejrose1984/atmos-iac-catalog/compare/v0.2.0...v0.3.0) (2026-06-20)
+
+
+### Features
+
+* local-dev Floci emulator support + overlays/ for HCL file overlays ([#5](https://github.com/thejrose1984/atmos-iac-catalog/issues/5)) ([b885d2b](https://github.com/thejrose1984/atmos-iac-catalog/commit/b885d2bf4c21b479ad459bf027c5e6ffee8baa16))
+
 ## [0.2.0](https://github.com/thejrose1984/atmos-iac-catalog/compare/v0.1.0...v0.2.0) (2026-06-19)
 
 

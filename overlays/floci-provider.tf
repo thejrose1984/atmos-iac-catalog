@@ -8,9 +8,12 @@
 # its place so the component talks straight to Floci (http://localhost:4566)
 # with throwaway credentials and no role assumption.
 #
-# Endpoints are listed per service (works on AWS provider v5, our pinned cap).
-# Floci is LocalStack-compatible, so a single AWS_ENDPOINT_URL env var also
-# works on newer providers; the explicit block avoids relying on that.
+# The emulator endpoint comes from the AWS_ENDPOINT_URL env var, which the AWS
+# provider honors globally (>= 5.21, within our `~> 5.0` cap) for every service.
+# `make floci-plan` and the floci-smoke workflow both export it
+# (AWS_ENDPOINT_URL=http://localhost:4566). This beats a per-service `endpoints`
+# block: that block only covered a handful of services, so any component using
+# an unlisted one would silently hit real AWS instead of Floci.
 
 provider "aws" {
   region     = "us-east-1"
@@ -23,14 +26,4 @@ provider "aws" {
   skip_metadata_api_check     = true
   skip_region_validation      = true
   skip_requesting_account_id  = true
-
-  endpoints {
-    s3       = "http://localhost:4566"
-    dynamodb = "http://localhost:4566"
-    ec2      = "http://localhost:4566"
-    iam      = "http://localhost:4566"
-    sts      = "http://localhost:4566"
-    kms      = "http://localhost:4566"
-    logs     = "http://localhost:4566"
-  }
 }

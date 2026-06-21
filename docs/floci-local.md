@@ -37,7 +37,7 @@ target rewrites the JIT-vendored component before planning:
 
 1. `atmos vendor pull -c <COMPONENT>` — pull the component's `.tf` (git-ignored).
 2. Copy [`overlays/catalog-versions.tf`](../overlays/catalog-versions.tf) in (the normal version overlay).
-3. **Delete `provider.tf`/`providers.tf`** and copy [`overlays/floci-provider.tf`](../overlays/floci-provider.tf) in — a plain `aws` provider pointed at `localhost:4566` with throwaway creds and no role assumption.
+3. **Delete `provider.tf`/`providers.tf`** and copy [`overlays/floci-provider.tf`](../overlays/floci-provider.tf) in — a plain `aws` provider with throwaway creds and no role assumption. The emulator endpoint comes from `AWS_ENDPOINT_URL=http://localhost:4566` (exported by the target), which the provider applies to every service.
 4. `atmos terraform plan <COMPONENT> -s <STACK>`.
 
 State is local: `auto_generate_backend_file` is `false` in
@@ -75,6 +75,9 @@ is deliberately not part of `validate.yml` (which stays fast and offline) and is
   `component` / `stack` inputs), or
 - a pull request is **labeled `floci-smoke`**.
 
-It mirrors the `make floci-*` targets: start Floci, wait for `:4566`, then
-`make floci-plan`. Because it only triggers on dispatch or an explicit label, it
-never gates ordinary merges while the emulated plan matures.
+It runs the same steps as the `make floci-*` targets — start Floci, wait until
+its `/_floci/init` readiness endpoint answers, then vendor + provider-swap +
+`atmos terraform plan` — but **inlines them** rather than calling `make`, so the
+smoke test stays self-contained and doesn't drift with local dev tooling.
+Because it only triggers on dispatch or an explicit label, it never gates
+ordinary merges while the emulated plan matures.

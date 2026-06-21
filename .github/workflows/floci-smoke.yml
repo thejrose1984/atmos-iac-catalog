@@ -36,6 +36,13 @@ jobs:
       # workflow_dispatch supplies these; on a labeled PR they fall back here.
       COMPONENT: ${{ github.event.inputs.component || 'vpc-flow-logs-bucket' }}
       STACK: ${{ github.event.inputs.stack || 'core-use1-sandbox' }}
+      # Throwaway creds + the single Floci endpoint. AWS_ENDPOINT_URL is honored
+      # globally by the AWS provider (>= 5.21) across every service, so it covers
+      # any component without a per-service endpoints allowlist to maintain.
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://localhost:4566
     steps:
       - uses: actions/checkout@v4
 
@@ -48,23 +55,42 @@ jobs:
       - uses: cloudposse/github-action-setup-atmos@v3
 
       - name: Start Floci
-        run: make floci-up
+        run: docker run -d --rm --name floci -p 4566:4566 floci/floci:latest
 
-      - name: Wait for Floci (:4566)
+      - name: Wait for Floci to be ready
         run: |
           for i in $(seq 1 30); do
-            # Any HTTP response means the gateway is listening (curl exits 0 on
-            # 4xx; non-zero only on connection refused).
-            if curl -s -o /dev/null http://localhost:4566; then
-              echo "Floci is up"; exit 0
+            # Floci's init status endpoint only answers once the app has
+            # initialized, and it prints a LocalStack-style "Ready." line when
+            # services are up. Either signal means it's safe to plan; a bare
+            # socket check on :4566 can pass before services finish loading.
+            if curl -fsS http://localhost:4566/_floci/init >/dev/null 2>&1 \
+               || docker logs floci 2>&1 | grep -q 'Ready\.'; then
+              echo "Floci is ready"; exit 0
             fi
             sleep 2
           done
-          echo "Floci did not become ready within ~60s"; exit 1
+          echo "Floci did not become ready within ~60s"; docker logs floci; exit 1
 
+      # Inlined from the `floci-plan` Make target so the smoke test is
+      # self-contained and does not drift with local dev tooling. Mirrors
+      # docs/floci-local.md: vendor, apply the version overlay, swap the Cloud
+      # Posse assume-role provider for the Floci provider, then plan.
       - name: Plan ${{ env.COMPONENT }} against Floci
-        run: make floci-plan COMPONENT="$COMPONENT" STACK="$STACK"
+        run: |
+          DIR="components/terraform/$COMPONENT"
+
+          echo "==> vendoring $COMPONENT"
+          atmos vendor pull -c "$COMPONENT"
+          cp overlays/catalog-versions.tf "$DIR/catalog-versions_override.tf"
+
+          echo "==> replacing the Cloud Posse assume-role provider with the Floci provider"
+          rm -f "$DIR/provider.tf" "$DIR/providers.tf"
+          cp overlays/floci-provider.tf "$DIR/floci-provider.tf"
+
+          echo "==> planning $COMPONENT in $STACK against Floci"
+          atmos terraform plan "$COMPONENT" -s "$STACK"
 
       - name: Stop Floci
         if: always()
-        run: make floci-down
+        run: docker stop floci >/dev/null 2>&1 || true

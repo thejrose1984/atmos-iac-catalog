@@ -47,4 +47,5 @@ floci-plan: ## Vendor COMPONENT, swap in the Floci provider, and plan against Fl
 	@cp $(FLOCI_OVERLAY) components/terraform/$(COMPONENT)/floci-provider.tf
 	@echo "==> planning $(COMPONENT) in $(STACK) against Floci"
 	@AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1 \
+	  AWS_ENDPOINT_URL=http://localhost:4566 \
 	  atmos terraform plan $(COMPONENT) -s $(STACK)

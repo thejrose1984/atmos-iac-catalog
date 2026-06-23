@@ -26,10 +26,31 @@ jobs:
 
       # `toolchain exec` auto-installs the pinned terraform if absent, then runs it.
       - name: terraform fmt -check (committed HCL)
+        id: fmt
         run: atmos toolchain exec terraform -- fmt -recursive -check -diff overlays
 
       - name: atmos validate stacks
+        id: validate
         run: atmos validate stacks
 
       - name: Version policy lint (Terraform 1.14 + AWS provider v5)
+        id: lint
         run: ./scripts/check-versions.sh
+
+      # `atmos validate` runs no plan, so it emits no native CI summary. Write
+      # our own job summary so the always-on check isn't blank in the GitHub UI.
+      - name: Job summary
+        if: always()
+        run: |
+          icon() { [ "$1" = "success" ] && echo "✅ pass" || echo "❌ fail"; }
+          {
+            echo "## Atmos catalog validation"
+            echo
+            echo "| Check | Result |"
+            echo "|---|---|"
+            echo "| terraform fmt (overlays) | $(icon '${{ steps.fmt.outcome }}') |"
+            echo "| atmos validate stacks | $(icon '${{ steps.validate.outcome }}') |"
+            echo "| version-policy lint | $(icon '${{ steps.lint.outcome }}') |"
+            echo
+            echo "Engine pins (\`.tool-versions\`): \`$(grep '^terraform ' .tool-versions)\`, \`$(grep '^opentofu ' .tool-versions)\` · Atmos \`1.221.1\`."
+          } >> "$GITHUB_STEP_SUMMARY"

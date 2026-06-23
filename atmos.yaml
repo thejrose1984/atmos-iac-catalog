@@ -37,6 +37,18 @@ settings:
     mask:
       enabled: true
 
+# Native CI integration (Atmos >= 1.210.0): when running in GitHub Actions,
+# `atmos terraform plan`/`apply` write a rich plan summary (resource badges,
+# collapsible diff) to $GITHUB_STEP_SUMMARY — no extra action needed. Auto-
+# detected from GITHUB_ACTIONS=true; enabled explicitly here so it's intentional.
+# In this catalog a plan only runs in the opt-in floci-smoke workflow, so that
+# is the job whose Summary tab shows the Atmos plan output.
+# https://atmos.tools/changelog/native-ci-integration
+ci:
+  enabled: true
+  summary:
+    enabled: true
+
 components:
   terraform:
     base_path: "components/terraform"

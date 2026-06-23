@@ -15,6 +15,14 @@ vars:
   stage: sandbox
   region: us-east-1
 
+# Declares the engines this stack's components need so Atmos's managed toolchain
+# auto-installs them before `atmos terraform plan` (no terraform on PATH / no
+# setup-terraform). Versions MUST match the canonical pin in ../../.tool-versions.
+dependencies:
+  tools:
+    terraform: "1.14.9"
+    opentofu: "1.12.3"
+
 components:
   terraform:
     # Deploy the flow-logs bucket first; the VPC reads it via remote state.

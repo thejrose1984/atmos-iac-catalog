@@ -37,8 +37,12 @@ ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos <cmd>   # run a single command on 
 The Terraform/OpenTofu engines are managed by **Atmos's toolchain** (`toolchain:`
 in `atmos.yaml`), pinned in `.tool-versions` (`terraform 1.14.9`, `opentofu
 1.12.3`) — not tfenv. Atmos **auto-installs** the pinned engine into `.tools/`
-(git-ignored) on first use (`atmos terraform ...`, `atmos toolchain exec ...`);
-`make tools` only pre-warms it. CI (`.github/workflows/validate.yml`) runs
+(git-ignored), but a component run only knows it needs the engine when the stack
+declares a **`dependencies.tools`** block — the deploy stacks
+(`stacks/deploy/*.yaml`) pin `terraform`/`opentofu` there (must match
+`.tool-versions`; `check-versions.sh` asserts it). Without that, `atmos terraform
+plan` falls back to a bare `$PATH` lookup and fails. `atmos toolchain exec`
+auto-installs without the declaration; `make tools` only pre-warms. CI (`.github/workflows/validate.yml`) runs
 `terraform fmt -check` over `overlays/` via `atmos toolchain exec` (which
 auto-installs terraform), `atmos validate stacks`, then
 `scripts/check-versions.sh`. Run `make lint && make validate` before pushing.

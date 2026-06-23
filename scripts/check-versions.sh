@@ -43,6 +43,16 @@ for d in components/terraform/*/; do
   fi
 done
 
+# 4. Deploy stacks declare the toolchain dependency on Terraform 1.14.x so the
+#    managed toolchain auto-installs the engine (must match .tool-versions).
+for s in stacks/deploy/*.yaml; do
+  if grep -Eq '^[[:space:]]+terraform: "1\.14\.[0-9]+"' "$s"; then
+    note "OK   ${s} declares Terraform 1.14.x in dependencies.tools"
+  else
+    note "FAIL ${s} must declare 'terraform: \"1.14.x\"' under dependencies.tools"; fail=1
+  fi
+done
+
 if [[ $fail -ne 0 ]]; then
   echo "Version policy lint FAILED"
   exit 1

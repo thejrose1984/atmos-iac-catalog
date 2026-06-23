@@ -16,20 +16,41 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Standardized engine: Terraform 1.14.x (latest patch).
-      - uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: "1.14.9"
-          terraform_wrapper: false
-
-      - name: terraform fmt -check (committed HCL)
-        run: terraform fmt -recursive -check -diff overlays
-
+      # Atmos owns the engine now (no setup-terraform): the managed toolchain
+      # auto-installs the pinned Terraform 1.14.x / OpenTofu binaries from
+      # .tool-versions on first use, so no explicit `toolchain install` step.
       - name: Setup Atmos
         uses: cloudposse/github-action-setup-atmos@v3
+        with:
+          atmos-version: "1.221.1"
+
+      # `toolchain exec` auto-installs the pinned terraform if absent, then runs it.
+      - name: terraform fmt -check (committed HCL)
+        id: fmt
+        run: atmos toolchain exec terraform -- fmt -recursive -check -diff overlays
 
       - name: atmos validate stacks
+        id: validate
         run: atmos validate stacks
 
       - name: Version policy lint (Terraform 1.14 + AWS provider v5)
+        id: lint
         run: ./scripts/check-versions.sh
+
+      # `atmos validate` runs no plan, so it emits no native CI summary. Write
+      # our own job summary so the always-on check isn't blank in the GitHub UI.
+      - name: Job summary
+        if: always()
+        run: |
+          icon() { [ "$1" = "success" ] && echo "✅ pass" || echo "❌ fail"; }
+          {
+            echo "## Atmos catalog validation"
+            echo
+            echo "| Check | Result |"
+            echo "|---|---|"
+            echo "| terraform fmt (overlays) | $(icon '${{ steps.fmt.outcome }}') |"
+            echo "| atmos validate stacks | $(icon '${{ steps.validate.outcome }}') |"
+            echo "| version-policy lint | $(icon '${{ steps.lint.outcome }}') |"
+            echo
+            echo "Engine pins (\`.tool-versions\`): \`$(grep '^terraform ' .tool-versions)\`, \`$(grep '^opentofu ' .tool-versions)\` · Atmos \`1.221.1\`."
+          } >> "$GITHUB_STEP_SUMMARY"

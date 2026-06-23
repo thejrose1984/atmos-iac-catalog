@@ -21,6 +21,13 @@ vars:
   stage: root            # the management/root account
   region: us-east-1      # provider region (state bucket + Organizations API)
 
+# Declares the engines this stack's components need so Atmos's managed toolchain
+# auto-installs them on `atmos terraform plan` (no terraform on PATH / no
+# setup-terraform). Versions MUST match the canonical pin in ../../.tool-versions.
+dependencies:
+  tools:
+    terraform: "1.14.9"
+
 components:
   terraform:
     # Tier 0 — the state backend every project needs, at any scale. At cold

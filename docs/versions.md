@@ -31,9 +31,11 @@ providers untouched. (`required_version` is likewise overridden to the 1.14 line
    `catalog-versions_override.tf` override file. At `init` time it overrides the
    component's `aws` constraint → v5-latest, 1.14.x. This is the **preventive**
    control.
-2. **Toolchain pin** — [`.terraform-version`](../.terraform-version) (`1.14.9`)
-   for tfenv users, and CI runs Terraform `1.14.9`. The engine that executes is
-   1.14.
+2. **Toolchain pin** — [`.tool-versions`](../.tool-versions) pins both engines
+   (`terraform 1.14.9`, `opentofu 1.12.3`). Atmos's managed toolchain (`toolchain:`
+   in [`atmos.yaml`](../atmos.yaml)) **auto-installs** and runs them on first use,
+   so local dev and CI execute the same 1.14 engine — no tfenv/`setup-terraform`
+   required. (`make tools` only pre-warms the install.)
 3. **Policy lint** — [`scripts/check-versions.sh`](../scripts/check-versions.sh)
    (run in CI and via `make lint`) asserts the pin, the overlay bounds, and that
    every component declares a pinned `component.yaml`. This is the **detective**
@@ -54,5 +56,5 @@ block in `components/terraform/vpc/component.yaml`).
 - **AWS provider within v5:** automatic — `~> 5.0` selects the latest 5.x on the
   next `init -upgrade`.
 - **To AWS provider v6 / Terraform 1.15:** a deliberate change — bump the bounds
-  in `overlays/catalog-versions.tf` and `.terraform-version`, then re-vendor and
+  in `overlays/catalog-versions.tf` and `.tool-versions`, then re-vendor and
   review.

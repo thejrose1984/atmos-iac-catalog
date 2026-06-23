@@ -24,6 +24,7 @@ committed module code.
 ## Common commands
 
 ```bash
+make tools      # optional: pre-install the pinned engines (Atmos otherwise auto-installs)
 make vendor     # JIT-vendor every component + copy the version overlay in
 make lint       # version-policy lint (offline; no AWS/network needed)
 make validate   # atmos validate stacks
@@ -33,8 +34,17 @@ atmos vendor pull -c <name>          # vendor a single component
 ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos <cmd>   # run a single command on OpenTofu instead of terraform
 ```
 
-CI (`.github/workflows/validate.yml`) runs, on Terraform **1.14.9**: `terraform
-fmt -check` over `overlays/`, `atmos validate stacks`, then
+The Terraform/OpenTofu engines are managed by **Atmos's toolchain** (`toolchain:`
+in `atmos.yaml`), pinned in `.tool-versions` (`terraform 1.14.9`, `opentofu
+1.12.3`) — not tfenv. Atmos **auto-installs** the pinned engine into `.tools/`
+(git-ignored), but a component run only knows it needs the engine when the stack
+declares a **`dependencies.tools`** block — the deploy stacks
+(`stacks/deploy/*.yaml`) pin `terraform`/`opentofu` there (must match
+`.tool-versions`; `check-versions.sh` asserts it). Without that, `atmos terraform
+plan` falls back to a bare `$PATH` lookup and fails. `atmos toolchain exec`
+auto-installs without the declaration; `make tools` only pre-warms. CI (`.github/workflows/validate.yml`) runs
+`terraform fmt -check` over `overlays/` via `atmos toolchain exec` (which
+auto-installs terraform), `atmos validate stacks`, then
 `scripts/check-versions.sh`. Run `make lint && make validate` before pushing.
 
 Local Floci emulator loop (run a real `terraform plan` with no AWS account — see
@@ -60,12 +70,13 @@ provider 6.x. The cap is enforced three ways (`docs/versions.md`):
    only once, so a plain second file would fail `init`; the override instead
    merges per-provider, replacing the `aws` constraint without editing upstream
    `versions.tf`. (Preventive.)
-2. **Toolchain pin** — `.terraform-version` = `1.14.9`; CI runs the same.
+2. **Toolchain pin** — `.tool-versions` pins `terraform 1.14.9` (and `opentofu
+   1.12.3`); Atmos's managed toolchain runs them, and CI installs the same.
 3. **`scripts/check-versions.sh`** — asserts the pin, the overlay bounds, and that
    every component has a `component.yaml`. Offline. (Detective.)
 
 To intentionally move off these bounds, edit `overlays/catalog-versions.tf` **and**
-`.terraform-version` together — the lint checks both.
+`.tool-versions` together — the lint checks both.
 
 ## `overlays/` vs `mixins/` (don't confuse them)
 

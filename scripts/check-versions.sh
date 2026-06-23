@@ -8,11 +8,16 @@ note() { echo "  - $1"; }
 
 echo "== Version policy lint =="
 
-# 1. Toolchain pinned to Terraform 1.14.x
-if [[ -f .terraform-version ]] && grep -Eq '^1\.14\.[0-9]+$' .terraform-version; then
-  note "OK   .terraform-version pins Terraform 1.14.x ($(cat .terraform-version))"
+# 1. Toolchain (.tool-versions) pins Terraform 1.14.x and pins OpenTofu
+if [[ -f .tool-versions ]] && grep -Eq '^terraform 1\.14\.[0-9]+$' .tool-versions; then
+  note "OK   .tool-versions pins Terraform 1.14.x ($(grep '^terraform ' .tool-versions))"
 else
-  note "FAIL .terraform-version must pin Terraform 1.14.x"; fail=1
+  note "FAIL .tool-versions must pin 'terraform 1.14.x'"; fail=1
+fi
+if [[ -f .tool-versions ]] && grep -Eq '^opentofu [0-9]+\.[0-9]+\.[0-9]+$' .tool-versions; then
+  note "OK   .tool-versions pins OpenTofu ($(grep '^opentofu ' .tool-versions))"
+else
+  note "FAIL .tool-versions must pin 'opentofu <x.y.z>'"; fail=1
 fi
 
 # 2. Overlay declares the required bounds
@@ -35,6 +40,16 @@ for d in components/terraform/*/; do
     note "OK   ${d} has component.yaml (pinned source)"
   else
     note "FAIL ${d} missing component.yaml (pinned source)"; fail=1
+  fi
+done
+
+# 4. Deploy stacks declare the toolchain dependency on Terraform 1.14.x so the
+#    managed toolchain auto-installs the engine (must match .tool-versions).
+for s in stacks/deploy/*.yaml; do
+  if grep -Eq '^[[:space:]]+terraform: "1\.14\.[0-9]+"' "$s"; then
+    note "OK   ${s} declares Terraform 1.14.x in dependencies.tools"
+  else
+    note "FAIL ${s} must declare 'terraform: \"1.14.x\"' under dependencies.tools"; fail=1
   fi
 done
 

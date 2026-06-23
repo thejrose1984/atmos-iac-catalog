@@ -11,11 +11,14 @@ FLOCI_IMAGE   := floci/floci:latest
 COMPONENT     ?= vpc-flow-logs-bucket
 STACK         ?= core-use1-sandbox
 
-.PHONY: help vendor lint validate floci-up floci-down floci-plan
+.PHONY: help tools vendor lint validate floci-up floci-down floci-plan
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
 	  awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
+
+tools: ## Optional: pre-install the pinned engines (Atmos otherwise auto-installs on first use)
+	@atmos toolchain install
 
 vendor: ## JIT-vendor every component and apply the version overlay
 	@for c in $(COMPONENTS); do \

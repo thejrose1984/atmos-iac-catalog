@@ -21,9 +21,10 @@ version:
 
 # Atmos-managed toolchain: `.tool-versions` (asdf-format) is the single source
 # of truth for the Terraform/OpenTofu binaries, replacing tfenv's
-# `.terraform-version`. `make tools` / `atmos toolchain install` materializes
-# both pinned engines into install_path (git-ignored). Atmos then runs them
-# automatically for `atmos terraform ...`. https://atmos.tools/cli/configuration/toolchain
+# `.terraform-version`. Atmos auto-installs the pinned engine into install_path
+# (git-ignored) on first use — `atmos terraform ...` and `atmos toolchain exec`
+# install-if-missing, so no explicit `atmos toolchain install` is required
+# (`make tools` only pre-warms it). https://atmos.tools/cli/configuration/toolchain
 toolchain:
   file_path: ".tool-versions"
   install_path: ".tools"

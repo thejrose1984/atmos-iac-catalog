@@ -15,7 +15,7 @@ can't store its own state there until it exists. So the backend is created with
 ## Prerequisites
 
 - AWS credentials with admin rights (Cloud Posse calls this `SuperAdmin`).
-- `terraform` 1.14.x (pinned in [`../.tool-versions`](../.tool-versions); `make tools` installs it) and `atmos`.
+- `atmos` (the `terraform` 1.14.x pin in [`../.tool-versions`](../.tool-versions) is auto-installed on first run).
 - The component vendored locally: `make vendor`.
 
 ## Step 1 — Create the backend with local state

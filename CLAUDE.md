@@ -24,8 +24,8 @@ committed module code.
 ## Common commands
 
 ```bash
-make tools      # install the pinned engines (atmos toolchain install) from .tool-versions
-make vendor     # JIT-vendor every component + copy the version overlay in (runs `tools` first)
+make tools      # optional: pre-install the pinned engines (Atmos otherwise auto-installs)
+make vendor     # JIT-vendor every component + copy the version overlay in
 make lint       # version-policy lint (offline; no AWS/network needed)
 make validate   # atmos validate stacks
 make help       # list targets
@@ -36,10 +36,11 @@ ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos <cmd>   # run a single command on 
 
 The Terraform/OpenTofu engines are managed by **Atmos's toolchain** (`toolchain:`
 in `atmos.yaml`), pinned in `.tool-versions` (`terraform 1.14.9`, `opentofu
-1.12.3`) — not tfenv. `make tools` / `atmos toolchain install` materializes them
-into `.tools/` (git-ignored). CI (`.github/workflows/validate.yml`) does the same
-via `atmos toolchain install`, then runs `terraform fmt -check` over `overlays/`
-(through `atmos toolchain exec`), `atmos validate stacks`, then
+1.12.3`) — not tfenv. Atmos **auto-installs** the pinned engine into `.tools/`
+(git-ignored) on first use (`atmos terraform ...`, `atmos toolchain exec ...`);
+`make tools` only pre-warms it. CI (`.github/workflows/validate.yml`) runs
+`terraform fmt -check` over `overlays/` via `atmos toolchain exec` (which
+auto-installs terraform), `atmos validate stacks`, then
 `scripts/check-versions.sh`. Run `make lint && make validate` before pushing.
 
 Local Floci emulator loop (run a real `terraform plan` with no AWS account — see

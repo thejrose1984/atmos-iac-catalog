@@ -32,10 +32,10 @@ providers untouched. (`required_version` is likewise overridden to the 1.14 line
    component's `aws` constraint → v5-latest, 1.14.x. This is the **preventive**
    control.
 2. **Toolchain pin** — [`.tool-versions`](../.tool-versions) pins both engines
-   (`terraform 1.14.9`, `opentofu 1.12.3`). Atmos's managed toolchain installs
-   and runs them (`make tools` / `atmos toolchain install`; configured under
-   `toolchain:` in [`atmos.yaml`](../atmos.yaml)), so local dev and CI execute
-   the same 1.14 engine — no tfenv/`setup-terraform` required.
+   (`terraform 1.14.9`, `opentofu 1.12.3`). Atmos's managed toolchain (`toolchain:`
+   in [`atmos.yaml`](../atmos.yaml)) **auto-installs** and runs them on first use,
+   so local dev and CI execute the same 1.14 engine — no tfenv/`setup-terraform`
+   required. (`make tools` only pre-warms the install.)
 3. **Policy lint** — [`scripts/check-versions.sh`](../scripts/check-versions.sh)
    (run in CI and via `make lint`) asserts the pin, the overlay bounds, and that
    every component declares a pinned `component.yaml`. This is the **detective**

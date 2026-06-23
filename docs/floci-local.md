@@ -13,7 +13,7 @@ account, credentials, or spend.
 ## Prerequisites
 
 - Docker (Floci runs as the `floci/floci:latest` container)
-- `atmos` and the pinned engine from `.tool-versions` (`make tools` / `atmos toolchain install`)
+- `atmos` (the pinned engine from `.tool-versions` is auto-installed on first run; `make tools` pre-warms it)
 
 ## Quick start
 

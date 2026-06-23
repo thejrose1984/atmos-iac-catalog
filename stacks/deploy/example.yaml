@@ -21,7 +21,6 @@ vars:
 dependencies:
   tools:
     terraform: "1.14.9"
-    opentofu: "1.12.3"
 
 components:
   terraform:

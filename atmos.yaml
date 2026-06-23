@@ -6,14 +6,45 @@
 
 base_path: "."
 
+# Pin the Atmos CLI itself so local dev and CI agree. The managed toolchain
+# below requires Atmos >= 1.203.0; `use` tracks the version we develop against.
+# https://atmos.tools/cli/configuration/version
+version:
+  use: "1.221.1"
+  check:
+    # No update-check network call / banner — this repo runs offline in CI.
+    enabled: false
+  constraint:
+    require: ">= 1.203.0"   # first release shipping `atmos toolchain`
+    enforcement: fatal
+    message: "This catalog requires Atmos >= 1.203.0 for the managed toolchain (see .tool-versions)."
+
+# Atmos-managed toolchain: `.tool-versions` (asdf-format) is the single source
+# of truth for the Terraform/OpenTofu binaries, replacing tfenv's
+# `.terraform-version`. `make tools` / `atmos toolchain install` materializes
+# both pinned engines into install_path (git-ignored). Atmos then runs them
+# automatically for `atmos terraform ...`. https://atmos.tools/cli/configuration/toolchain
+toolchain:
+  file_path: ".tool-versions"
+  install_path: ".tools"
+
+# Redact secrets from all Atmos output (terminal, files, pipes). Defense in
+# depth for consumers that wire the `stores` block below.
+# https://atmos.tools/cli/configuration/settings/mask
+settings:
+  terminal:
+    mask:
+      enabled: true
+
 components:
   terraform:
     base_path: "components/terraform"
 
     # Engine selection. Components in this catalog are engine-agnostic and are
-    # validated against BOTH OpenTofu and Terraform in CI. This is the default
-    # binary Atmos invokes; switch it per run without editing this file via the
-    # standard env-var override:
+    # validated against BOTH OpenTofu and Terraform in CI (both are pinned in
+    # `.tool-versions` and installed by the toolchain above). This is the
+    # default binary Atmos invokes; switch it per run without editing this file
+    # via the standard env-var override:
     #   ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu      atmos <cmd>   # OpenTofu
     #   ATMOS_COMPONENTS_TERRAFORM_COMMAND=terraform atmos <cmd>   # Terraform
     # Consuming projects pick their own engine in their own atmos.yaml.
@@ -56,3 +87,25 @@ stacks:
 logs:
   file: "/dev/stderr"
   level: Info
+
+# Secrets / cross-component value passing. CONSUMER-FACING ONLY — nothing in
+# this catalog reads it, because the catalog never runs `apply` and has no
+# cloud credentials in CI. A deploying project uncomments this (filling in its
+# region/prefix and, for cross-account, read_role_arn/write_role_arn) and then
+# reads secrets in stack configs with the `!store.get` YAML function, e.g.
+#   vars:
+#     db_password: !store.get ssm /rds/master_password
+# https://atmos.tools/core-concepts/projects/configuration/stores/
+# stores:
+#   ssm:
+#     kind: aws/ssm
+#     options:
+#       region: us-east-1
+#       prefix: "/<namespace>"
+#       # read_role_arn: arn:aws:iam::<account>:role/SSMReader
+#       # write_role_arn: arn:aws:iam::<account>:role/SSMWriter
+#   asm:
+#     kind: aws/asm
+#     options:
+#       region: us-east-1
+#       prefix: "<namespace>"

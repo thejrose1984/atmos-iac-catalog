@@ -21,6 +21,10 @@ terraform.rc
 .atmos/
 vendor/
 
+# Atmos-managed toolchain binaries (install_path in atmos.yaml). Materialized
+# by `atmos toolchain install` / `make tools`, never committed.
+.tools/
+
 # --- JIT (just-in-time) vendoring ----------------------------------------
 # Components are vendored at plan/apply time (or in CI), never committed.
 # Ignore everything Atmos materializes; keep only the manifests/config that

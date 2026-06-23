@@ -43,7 +43,7 @@ this requirement; the OpenTofu CI leg was dropped since 1.14 is Terraform-specif
 │   └── deploy/example.yaml          # Non-prod example (vpc — shelved)
 ├── scripts/check-versions.sh        # deterministic version-policy lint
 ├── Makefile                         # `make vendor` / `make lint` / `make validate`
-├── .terraform-version               # 1.14.9
+├── .tool-versions                   # toolchain pin: terraform 1.14.9, opentofu 1.12.3
 ├── examples/consumer/vendor.yaml    # How a downstream repo vendors from this catalog
 ├── docs/                            # bootstrap.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md
 └── .github/workflows/validate.yml   # fmt + atmos validate stacks + version-policy lint

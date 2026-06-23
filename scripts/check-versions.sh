@@ -8,11 +8,16 @@ note() { echo "  - $1"; }
 
 echo "== Version policy lint =="
 
-# 1. Toolchain pinned to Terraform 1.14.x
-if [[ -f .terraform-version ]] && grep -Eq '^1\.14\.[0-9]+$' .terraform-version; then
-  note "OK   .terraform-version pins Terraform 1.14.x ($(cat .terraform-version))"
+# 1. Toolchain (.tool-versions) pins Terraform 1.14.x and pins OpenTofu
+if [[ -f .tool-versions ]] && grep -Eq '^terraform 1\.14\.[0-9]+$' .tool-versions; then
+  note "OK   .tool-versions pins Terraform 1.14.x ($(grep '^terraform ' .tool-versions))"
 else
-  note "FAIL .terraform-version must pin Terraform 1.14.x"; fail=1
+  note "FAIL .tool-versions must pin 'terraform 1.14.x'"; fail=1
+fi
+if [[ -f .tool-versions ]] && grep -Eq '^opentofu [0-9]+\.[0-9]+\.[0-9]+$' .tool-versions; then
+  note "OK   .tool-versions pins OpenTofu ($(grep '^opentofu ' .tool-versions))"
+else
+  note "FAIL .tool-versions must pin 'opentofu <x.y.z>'"; fail=1
 fi
 
 # 2. Overlay declares the required bounds

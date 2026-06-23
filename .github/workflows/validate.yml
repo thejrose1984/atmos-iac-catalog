@@ -16,17 +16,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Standardized engine: Terraform 1.14.x (latest patch).
-      - uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: "1.14.9"
-          terraform_wrapper: false
-
-      - name: terraform fmt -check (committed HCL)
-        run: terraform fmt -recursive -check -diff overlays
-
+      # Atmos owns the engine now: pinned >= the release that ships the managed
+      # toolchain, then `atmos toolchain install` materializes the Terraform
+      # 1.14.x + OpenTofu binaries from .tool-versions (no setup-terraform).
       - name: Setup Atmos
         uses: cloudposse/github-action-setup-atmos@v3
+        with:
+          atmos-version: "1.221.1"
+
+      - name: Install pinned toolchain (Terraform 1.14.x + OpenTofu)
+        run: atmos toolchain install
+
+      - name: terraform fmt -check (committed HCL)
+        run: atmos toolchain exec terraform -- fmt -recursive -check -diff overlays
 
       - name: atmos validate stacks
         run: atmos validate stacks

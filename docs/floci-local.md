@@ -13,7 +13,7 @@ account, credentials, or spend.
 ## Prerequisites
 
 - Docker (Floci runs as the `floci/floci:latest` container)
-- `atmos` and the pinned Terraform engine (`.terraform-version`)
+- `atmos` and the pinned engine from `.tool-versions` (`make tools` / `atmos toolchain install`)
 
 ## Quick start
 

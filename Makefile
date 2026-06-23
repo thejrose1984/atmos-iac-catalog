@@ -11,13 +11,16 @@ FLOCI_IMAGE   := floci/floci:latest
 COMPONENT     ?= vpc-flow-logs-bucket
 STACK         ?= core-use1-sandbox
 
-.PHONY: help vendor lint validate floci-up floci-down floci-plan
+.PHONY: help tools vendor lint validate floci-up floci-down floci-plan
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
 	  awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
 
-vendor: ## JIT-vendor every component and apply the version overlay
+tools: ## Install the pinned toolchain (Terraform + OpenTofu) from .tool-versions
+	@atmos toolchain install
+
+vendor: tools ## JIT-vendor every component and apply the version overlay
 	@for c in $(COMPONENTS); do \
 	  echo "==> vendoring $$c"; \
 	  atmos vendor pull -c $$c; \
@@ -27,7 +30,7 @@ vendor: ## JIT-vendor every component and apply the version overlay
 lint: ## Run the deterministic version-policy lint
 	@./scripts/check-versions.sh
 
-validate: ## Validate Atmos stacks
+validate: tools ## Validate Atmos stacks
 	@atmos validate stacks
 
 floci-up: ## Start the Floci local AWS emulator on http://localhost:4566
@@ -37,7 +40,7 @@ floci-up: ## Start the Floci local AWS emulator on http://localhost:4566
 floci-down: ## Stop the Floci emulator
 	@docker stop floci >/dev/null 2>&1 || true
 
-floci-plan: ## Vendor COMPONENT, swap in the Floci provider, and plan against Floci
+floci-plan: tools ## Vendor COMPONENT, swap in the Floci provider, and plan against Floci
 	@echo "==> vendoring $(COMPONENT)"
 	@atmos vendor pull -c $(COMPONENT)
 	@cp $(OVERLAY) components/terraform/$(COMPONENT)/catalog-versions_override.tf

@@ -6,6 +6,13 @@ tags; treat each component's variables/outputs as its public contract.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0](https://github.com/thejrose1984/atmos-iac-catalog/compare/v0.3.1...v0.4.0) (2026-06-23)
+
+
+### Features
+
+* modernize atmos.yaml (toolchain, version pin, masking, stores) ([#13](https://github.com/thejrose1984/atmos-iac-catalog/issues/13)) ([d6f70dc](https://github.com/thejrose1984/atmos-iac-catalog/commit/d6f70dc4a95566acc6c7023d0da10355645af08f))
+
 ## [0.3.1](https://github.com/thejrose1984/atmos-iac-catalog/compare/v0.3.0...v0.3.1) (2026-06-20)
 
 

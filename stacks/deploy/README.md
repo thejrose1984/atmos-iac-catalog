@@ -6,10 +6,13 @@ tenant/environment/stage configurations (per `name_pattern` in `atmos.yaml`).
 
 | Stack file | Resolves to | Composes |
 |---|---|---|
-| [`foundation.yaml`](foundation.yaml) | `core-gbl-root` | Tier 0 `tfstate-backend` + Tier 1 `organization` — the foundation the catalog promotes |
-| [`example.yaml`](example.yaml) | `core-use1-sandbox` | Tier 3 `vpc` + `vpc-flow-logs-bucket` — shelved workload reference |
+| [`sandbox.yaml`](sandbox.yaml) | `plat-use1-sandbox` | **Start here** — single-account on-ramp: `tfstate-backend` + `vpc-flow-logs-bucket` + `vpc`, no Organization/role assumption ([quickstart](../../docs/sandbox.md)) |
+| [`foundation.yaml`](foundation.yaml) | `core-gbl-root` | Tier 0 `tfstate-backend` + Tier 1 `organization` — the multi-account foundation the catalog promotes |
+| [`example.yaml`](example.yaml) | `core-use1-sandbox` | Tier 3 `vpc` + `vpc-flow-logs-bucket` — org-coupled workload reference |
 
-Both are **NON-PRODUCTION reference fixtures** — this is a source catalog, not a
-live deployment. They exist so the foundational *and* workload paths are both
-validated in CI, and as copy-paste starting points for a consuming repo. See
-[`../../docs/bootstrap.md`](../../docs/bootstrap.md) for the cold-start procedure.
+These are **NON-PRODUCTION reference fixtures** — this is a source catalog, not a
+live deployment. They exist so the single-account, foundational, *and* workload
+paths are all validated in CI, and as copy-paste starting points for a consuming
+repo. New users should start with [`sandbox.yaml`](sandbox.yaml) and its
+[quickstart](../../docs/sandbox.md); for the multi-account cold start see
+[`../../docs/bootstrap.md`](../../docs/bootstrap.md).

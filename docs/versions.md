@@ -40,6 +40,19 @@ providers untouched. (`required_version` is likewise overridden to the 1.14 line
    (run in CI and via `make lint`) asserts the pin, the overlay bounds, and that
    every component declares a pinned `component.yaml`. This is the **detective**
    control and needs no network or AWS access.
+4. **Executed-merge check** — [`scripts/check-override-merge.sh`](../scripts/check-override-merge.sh)
+   (`make govcheck`, and the [`governance`](../.github/workflows/governance.yml)
+   workflow) actually *runs* the merge: it vendors a leaf component, copies the
+   overlay in, `init`/`validate`s under the pinned engine, and asserts the AWS
+   provider resolved to **5.x, not 6.x**. Where the lint greps the overlay text,
+   this proves the override holds against the real upstream module. Needs network
+   but no AWS account (it swaps in the credential-free sandbox provider).
+5. **Upstream drift detection** — [`scripts/check-upstream-versions.sh`](../scripts/check-upstream-versions.sh)
+   (`make drift`, and the scheduled [`upstream-drift`](../.github/workflows/upstream-drift.yml)
+   workflow) compares each component's pinned tag to the latest upstream tag and
+   opens a tracking issue when a pin falls behind. The provider cap floats within
+   v5, but the component pins are exact and Dependabot's `terraform` ecosystem is
+   off — so this is what keeps the pins from rotting silently.
 
 ## Vendoring path for AWS components
 

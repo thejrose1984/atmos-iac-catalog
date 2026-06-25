@@ -15,7 +15,7 @@ FLOCI_IMAGE   := floci/floci:latest
 COMPONENT     ?= vpc-flow-logs-bucket
 STACK         ?= core-use1-sandbox
 
-.PHONY: help tools vendor lint validate sandbox-plan floci-up floci-down floci-plan
+.PHONY: help tools vendor lint govcheck drift validate sandbox-plan floci-up floci-down floci-plan
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -31,8 +31,14 @@ vendor: ## JIT-vendor every component and apply the version overlay
 	  cp $(OVERLAY) components/terraform/$$c/catalog-versions_override.tf; \
 	done
 
-lint: ## Run the deterministic version-policy lint
+lint: ## Run the deterministic version-policy lint (offline)
 	@./scripts/check-versions.sh
+
+govcheck: ## EXECUTE the version override merge and assert AWS resolves under ~> 5.0 (needs network, no AWS account)
+	@./scripts/check-override-merge.sh
+
+drift: ## Report whether any pinned upstream component version is behind latest (needs network)
+	@./scripts/check-upstream-versions.sh
 
 validate: ## Validate Atmos stacks
 	@atmos validate stacks

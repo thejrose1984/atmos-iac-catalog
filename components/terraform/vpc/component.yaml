@@ -12,9 +12,9 @@ spec:
       - "**/*.tf"
   # The catalog-wide version overlay (overlays/catalog-versions.tf) is applied
   # after vendoring to pin Terraform ~> 1.14 and AWS provider ~> 5.0. `make
-  # vendor` (and CI) copy it into the vendored dir deterministically. Once this
-  # catalog is tagged, it can instead be a native Atmos mixin:
+  # vendor` (and CI) copy it into the vendored dir deterministically. The catalog
+  # is tagged, so this could instead be a native Atmos mixin (pin to the latest tag):
   #
   #   mixins:
-  #     - uri: "github.com/thejrose1984/atmos-iac-catalog.git//overlays/catalog-versions.tf?ref=v0.1.0"
+  #     - uri: "github.com/thejrose1984/atmos-iac-catalog.git//overlays/catalog-versions.tf?ref=v0.4.0"
   #       filename: "catalog-versions_override.tf"   # Terraform override file (see docs/versions.md)

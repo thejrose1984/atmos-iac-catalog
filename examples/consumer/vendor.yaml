@@ -21,7 +21,7 @@ spec:
       # Pulls the curated YAML defaults (which carry the pinned source +
       # version overlay), not committed terraform code.
       source: "github.com/thejrose1984/atmos-iac-catalog.git//stacks/catalog/tfstate-backend?ref={{ .Version }}"
-      version: "v0.1.0"
+      version: "v0.4.0"   # pin to the latest catalog tag (see the repo's Releases)
       targets:
         - "stacks/catalog/tfstate-backend"
       included_paths:

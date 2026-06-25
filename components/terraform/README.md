@@ -21,4 +21,7 @@ Two things *may* be committed under a component directory here:
 Everything else is git-ignored (see `.gitignore`). Authored (non-vendored)
 components are the exception — if you write one by hand, un-ignore it explicitly.
 
-CI validates each materialized component under **both** OpenTofu and Terraform.
+CI materializes and validates a representative component under the pinned
+**Terraform** 1.14.x engine (the `governance` workflow executes the version
+override merge end-to-end). OpenTofu is pinned in `.tool-versions` but is not
+currently run in CI — see the repo README.

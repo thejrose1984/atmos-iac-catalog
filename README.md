@@ -15,11 +15,14 @@ AWS components are **version-governed**: standardized on **Terraform 1.14.x** an
 this requirement; the OpenTofu CI leg was dropped since 1.14 is Terraform-specific
 — easy to re-add as a compatibility check.)
 
-> **Status: v0.1.0 released.** The catalog model and the foundational layer are
-> in place — Tier 0 remote state plus opt-in Tier 1 org components — so projects
-> can start at **any scale**. The **vpc** entry is shelved (kept, deprioritized).
-> Pin to `v0.1.0`; see [CHANGELOG](CHANGELOG.md),
-> [Foundational layer](#foundational-layer-start-here), and [`docs/bootstrap.md`](docs/bootstrap.md).
+> **Status: actively developed (current release `v0.4.0`).** The catalog model
+> and the foundational layer are in place — Tier 0 remote state plus opt-in Tier 1
+> org components — and a single-account **[sandbox on-ramp](docs/sandbox.md)** lets
+> you deploy into one AWS account with no Organization or role assumption. **Pin to
+> the latest tag** ([Releases](https://github.com/thejrose1984/atmos-iac-catalog/releases)
+> · [CHANGELOG](CHANGELOG.md)). Start at the
+> [sandbox quickstart](docs/sandbox.md) (single account) or the
+> [Foundational layer](#foundational-layer-start-here) (multi-account org).
 
 ## Layout
 
@@ -28,25 +31,30 @@ this requirement; the OpenTofu CI leg was dropped since 1.14 is Terraform-specif
 ├── atmos.yaml                       # Atmos config for developing/validating THIS catalog
 ├── components/
 │   └── terraform/                   # JIT target — only component.yaml manifests committed
-│       ├── tfstate-backend/component.yaml   # Tier 0: remote state (S3+DynamoDB) @ v2.1.1
-│       ├── vpc/component.yaml                # workload (shelved) @ v2.3.0
-│       └── vpc-flow-logs-bucket/component.yaml   # (shelved)
+│       ├── tfstate-backend/         # Tier 0: remote state (S3+DynamoDB) @ v2.1.1
+│       ├── organization/            # Tier 1: AWS Organization @ v0.2.0
+│       ├── organizational-unit/     # Tier 1: an OU @ v0.1.0
+│       ├── account/                 # Tier 1: a member account @ v2.1.0
+│       ├── account-map/             # Tier 1: account/role lookup @ v1.537.2
+│       ├── vpc/                     # Tier 3 workload @ v2.3.0
+│       └── vpc-flow-logs-bucket/    # Tier 3 workload @ v1.537.0
 ├── overlays/                        # HCL files copied into vendored components
 │   ├── catalog-versions.tf          # version overlay: Terraform ~> 1.14, AWS ~> 5.0
+│   ├── sandbox-provider.tf          # single-account provider, no role assumption (make sandbox-plan)
 │   └── floci-provider.tf            # local-dev: point a component at Floci (make floci-plan)
 ├── mixins/                          # reserved for YAML Atmos mixins (stack imports)
 ├── stacks/
 │   ├── catalog/                     # Curated config (default vars) per component
-│   │   ├── tfstate-backend/
-│   │   ├── vpc/                       # (shelved)
-│   │   └── vpc-flow-logs-bucket/      # (shelved)
-│   └── deploy/example.yaml          # Non-prod example (vpc — shelved)
-├── scripts/check-versions.sh        # deterministic version-policy lint
-├── Makefile                         # `make vendor` / `make lint` / `make validate`
+│   └── deploy/                      # Deployable stacks (validated in CI)
+│       ├── sandbox.yaml             # single-account on-ramp (start here)
+│       ├── foundation.yaml          # Tier 0 + Tier 1 multi-account foundation
+│       └── example.yaml             # org-coupled vpc workload reference
+├── scripts/                         # version lint + executed override-merge + upstream-drift checks
+├── Makefile                         # make vendor / lint / govcheck / drift / validate / sandbox-plan
 ├── .tool-versions                   # toolchain pin: terraform 1.14.9, opentofu 1.12.3
 ├── examples/consumer/vendor.yaml    # How a downstream repo vendors from this catalog
-├── docs/                            # bootstrap.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md
-└── .github/workflows/validate.yml   # fmt + atmos validate stacks + version-policy lint
+├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md
+└── .github/workflows/              # validate, governance, upstream-drift, floci-smoke, release-please
 ```
 
 > Each `stacks/catalog/<name>/` entry mirrors a `components/terraform/<name>/`
@@ -64,7 +72,7 @@ multi-account org opts into Tiers 1–2 on top.
 | **0 — Remote state** | `tfstate-backend` ✅ | **everyone** — the S3/DynamoDB state backend all else depends on |
 | 1 — Org / accounts | `organization` ✅, `organizational-unit` ✅, `account` ✅, `account-map` ✅, `account-settings` ⬜ | multi-account orgs only |
 | 2 — Access | `aws-teams`, `aws-team-roles`, `iam-role` | cross-account role-based access |
-| 3 — Workloads | `vpc` (shelved), … | actual infrastructure |
+| 3 — Workloads | `vpc` ✅, `vpc-flow-logs-bucket` ✅, … | actual infrastructure (see the [sandbox quickstart](docs/sandbox.md)) |
 
 Deploy in dependency order:
 `tfstate-backend → organization → organizational-unit → account → account-map`.
@@ -101,9 +109,18 @@ to `main` accumulate into a Release PR, and merging it tags the version, updates
 ## Local development
 
 ```bash
-make vendor     # JIT-vendor every component + apply the version overlay
-make lint       # version-policy lint (Terraform 1.14.x + AWS provider v5)
-make validate   # atmos validate stacks
+make vendor       # JIT-vendor every component + apply the version overlay
+make lint         # version-policy lint, offline (Terraform 1.14.x + AWS provider v5)
+make validate     # atmos validate stacks
+make govcheck     # EXECUTE the override merge: assert AWS resolves under ~> 5.0
+make drift        # report whether any upstream component pin is behind latest
+make sandbox-plan # single-account plan against your own AWS account (see docs/sandbox.md)
 ```
 
-CI runs `atmos validate stacks` and the version-policy lint on Terraform 1.14.9.
+CI runs the offline `validate` (fmt + `atmos validate stacks` + version lint) on
+every PR, the `governance` workflow that executes the version override merge, and
+a weekly `upstream-drift` check — all on Terraform 1.14.9.
+
+## License
+
+[Apache-2.0](LICENSE). Vendored upstream components keep their own licenses.

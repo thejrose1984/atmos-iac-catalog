@@ -14,7 +14,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
 
       # Atmos owns the engine now (no setup-terraform): the managed toolchain
       # auto-installs the pinned Terraform 1.14.x / OpenTofu binaries from

@@ -53,10 +53,11 @@ components:
   terraform:
     base_path: "components/terraform"
 
-    # Engine selection. Components in this catalog are engine-agnostic and are
-    # validated against BOTH OpenTofu and Terraform in CI (both are pinned in
-    # `.tool-versions` and installed by the toolchain above). This is the
-    # default binary Atmos invokes; switch it per run without editing this file
+    # Engine selection. Components are engine-agnostic — both Terraform and
+    # OpenTofu are pinned in `.tool-versions` and installable by the toolchain
+    # above — but CI currently exercises Terraform only (the OpenTofu leg was
+    # dropped; see the README). This is the default binary Atmos invokes; switch
+    # it per run without editing this file
     # via the standard env-var override:
     #   ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu      atmos <cmd>   # OpenTofu
     #   ATMOS_COMPONENTS_TERRAFORM_COMMAND=terraform atmos <cmd>   # Terraform

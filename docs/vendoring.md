@@ -139,7 +139,7 @@ spec:
   sources:
     - component: "vpc"
       source: "github.com/thejrose1984/atmos-iac-catalog.git//stacks/catalog/vpc?ref={{ .Version }}"
-      version: "0.1.0"        # a tag of THIS catalog
+      version: "v0.4.0"       # a tag of THIS catalog (pin to the latest)
       targets:
         - "stacks/catalog/vpc"
       included_paths:

@@ -1,0 +1,56 @@
+name: upstream-drift
+
+# Scheduled drift detection for the pinned upstream component versions. The
+# catalog's job is curating versions, so it must notice when its exact tag pins
+# fall behind upstream — and Dependabot's `terraform` ecosystem is intentionally
+# off (it would fight the AWS-provider cap), so nothing else watches these.
+#
+# Runs weekly (and on demand). When anything is behind, it opens or updates a
+# single tracking issue so drift surfaces as a notification rather than failing
+# silently in the cron tab.
+on:
+  schedule:
+    - cron: "0 13 * * 1" # Mondays 13:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check upstream component versions
+        id: drift
+        run: |
+          set +e
+          out=$(./scripts/check-upstream-versions.sh)
+          code=$?
+          echo "$out"
+          echo "$out" > drift.txt
+          {
+            echo "## Upstream component drift"
+            echo
+            echo '```'
+            echo "$out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update tracking issue on drift
+        if: steps.drift.outputs.code != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Upstream component drift detected"
+          body=$(printf 'One or more pinned upstream components are behind latest.\n\n```\n%s\n```\n\nBump the pin in the relevant `components/terraform/<name>/component.yaml`, then re-run `make govcheck`.' "$(cat drift.txt)")
+          existing=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

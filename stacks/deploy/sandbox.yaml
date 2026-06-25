@@ -1,0 +1,76 @@
+# Sandbox deploy stack — the SINGLE-ACCOUNT on-ramp (start here).
+#
+# This is the flagship "don't start from zero" path: a remote-state backend plus
+# an encrypted network baseline, deployable into ONE AWS account with no AWS
+# Organization, no account-map, and no cross-account role assumption. It is the
+# fastest way to a real `apply`, and it graduates cleanly to the multi-account
+# org tier (stacks/deploy/foundation.yaml) later.
+#
+# How the single-account path works: the Cloud Posse components ship a provider
+# that assumes a role from account-map remote state (the org model). `make
+# sandbox-plan` swaps that for a plain provider using your ambient credentials
+# (overlays/sandbox-provider.tf). See docs/sandbox.md for the full quickstart.
+#
+# Stack name resolves via name_pattern "{tenant}-{environment}-{stage}" ->
+# plat-use1-sandbox. Distinct from example.yaml (core-use1-sandbox), which is the
+# org-coupled workload reference.
+#
+# NON-PRODUCTION reference fixture — a copy-paste starting point for a consuming
+# repo, also validated by `atmos validate stacks` in CI.
+
+import:
+  - catalog/tfstate-backend/defaults
+  - catalog/vpc-flow-logs-bucket/defaults
+  - catalog/vpc/defaults
+
+vars:
+  namespace: acme
+  tenant: plat
+  environment: use1      # Cloud Posse convention: region abbreviation (us-east-1)
+  stage: sandbox
+  region: us-east-1
+
+# Declares the engine this stack's components need so Atmos's managed toolchain
+# auto-installs it before `atmos terraform plan` (no terraform on PATH / no
+# setup-terraform). MUST match the canonical pin in ../../.tool-versions.
+dependencies:
+  tools:
+    terraform: "1.14.9"
+
+components:
+  terraform:
+    # ----------------------------------------------------------------------
+    # Step 1 — Remote state. Apply FIRST with local state, then migrate it into
+    # itself and enable the S3 backend in atmos.yaml (docs/bootstrap.md). A lean
+    # single-account project that only needs state management can stop here.
+    # No inbound remote-state reads, so it plans/applies standalone.
+    # ----------------------------------------------------------------------
+    tfstate-backend: {}
+
+    # ----------------------------------------------------------------------
+    # Step 2 — Flow-logs bucket. Encrypted, versioned S3 bucket the VPC writes
+    # flow logs to. Also a leaf (no inbound remote state), so it is runnable
+    # against a single account immediately after the backend exists.
+    # ----------------------------------------------------------------------
+    vpc-flow-logs-bucket: {}
+
+    # ----------------------------------------------------------------------
+    # Step 3 — Network. Apply LAST: the VPC reads the flow-logs bucket via
+    # terraform_remote_state, so it requires the S3 backend to be enabled
+    # (Step 1 migrated) and Step 2 applied first. With the sandbox provider
+    # overlay there is no account-map dependency.
+    # ----------------------------------------------------------------------
+    vpc:
+      vars:
+        # Environment-specific network sizing.
+        ipv4_primary_cidr_block: "10.20.0.0/16"
+        availability_zones:
+          - "us-east-1a"
+          - "us-east-1b"
+          - "us-east-1c"
+        max_subnet_count: 3
+        # Point flow logs at the bucket deployed in THIS stack (Step 2). These
+        # are the environment/stage of this stack so the remote-state lookup
+        # resolves to the bucket above.
+        vpc_flow_logs_bucket_environment_name: "use1"
+        vpc_flow_logs_bucket_stage_name: "sandbox"

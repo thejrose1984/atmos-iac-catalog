@@ -44,7 +44,7 @@ jobs:
       AWS_REGION: us-east-1
       AWS_ENDPOINT_URL: http://localhost:4566
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Same Atmos-managed engine as validate.yml: the toolchain auto-installs
       # the Terraform 1.14.x pin from .tool-versions when `atmos terraform plan`

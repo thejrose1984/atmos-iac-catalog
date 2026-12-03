@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The managed toolchain auto-installs the pinned Terraform 1.14.x from
       # .tool-versions when `atmos terraform validate` runs in the script.

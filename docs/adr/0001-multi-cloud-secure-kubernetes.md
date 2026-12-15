@@ -1,4 +1,4 @@
-# ADR 0001: Multi-cloud secure Kubernetes on catalog-owned IaC, Atmos-driven, with OPA-enforced SOC 2
+# ADR 0001: Multi-cloud secure Kubernetes on catalog-owned IaC, Atmos-driven, with OPA-enforced SOC 2 and CIS Level 1
 
 - **Status:** Proposed
 - **Date:** 2026-12-14 (updated 2026-12-15)
@@ -22,7 +22,9 @@ requirements are:
 1. **Atmos-driven and DRY.** Shared intent is declared once.
 2. **Catalog-owned IaC.** The catalog ships its own Terraform/OpenTofu
    components rather than vendoring third-party ones (see the findings below).
-3. **OPA enforces SOC 2 adherence** for a given cluster.
+3. **OPA enforces SOC 2 adherence and CIS Level 1** for a given cluster:
+   the CIS Amazon EKS, Azure Kubernetes Service (AKS) and Google
+   Kubernetes Engine (GKE) Benchmarks, Level 1 profile (D13).
 4. **Engine-neutral.** Everything works on **both Terraform and OpenTofu**, and
    CI tests that.
 5. **Providers pinned at their latest stable release.**
@@ -82,6 +84,32 @@ engines. Today's overlay pins nothing for OpenTofu.
 registries. Latest stable on 2026-12-14: `hashicorp/aws` 6.75.0,
 `hashicorp/azurerm` 5.16.0, `hashicorp/google` and `google-beta` 8.12.0.
 
+**CIS benchmarks (checked 2026-12-15):**
+
+- CIS's site lists the EKS, AKS and GKE Benchmarks at **2.1.0**. EKS Auto
+  Mode, AKS Automatic and GKE Autopilot have benchmarks of their own.
+- The benchmark documents need a free CIS account, and their item text isn't
+  published elsewhere. kube-bench (v0.17.0, released 2026-11-30), the common
+  open-source scanner, supports at most CIS EKS 1.8.0, AKS 1.8 and GKE 1.9.0.
+- The three benchmarks share one structure: control plane logging, worker
+  node (kubelet) configuration, Kubernetes policies (RBAC and service
+  accounts, Pod Security, network policies, secrets, namespaces), and the
+  cloud's managed services (registries and image scanning, cloud identity,
+  secrets encryption, cluster networking, authentication). Item numbers
+  differ per cloud and per version.
+- The cloud provider manages the control plane, and on GKE the node OS, so
+  their items can't be configured or scanned by the customer (Google's CIS
+  page). GKE enables the unauthenticated kubelet read-only port by default.
+- Level 1 is narrower than this catalog's defaults. In the GKE 2.0.0
+  benchmark (Tenable's published Level 1 and Level 2 audit files), network
+  policy enforcement, Pod Security baseline or stricter, the RBAC items,
+  release channels, Shielded Nodes with integrity monitoring,
+  Container-Optimized OS, private nodes, VPC-native networking, logging and
+  disabling client certificates and ABAC are Level 1. Default-deny network
+  policies, Cloud KMS secrets encryption, a private or DNS-based control
+  plane endpoint, authorized networks, Workload Identity, the GKE metadata
+  server, Secure Boot and node auto-upgrade are Level 2.
+
 **Emulators:** Floci (AWS), floci-az and floci-gcp back EKS, AKS and GKE with
 real k3s clusters in Docker. CI can therefore plan and apply clusters, and run
 in-cluster policy checks, without cloud credentials. Coverage still has gaps
@@ -98,6 +126,9 @@ exceptions that expire. This ADR adopts that pattern.
 - One statement of cluster security intent, not three hand-maintained copies.
 - Evidence an auditor can follow from a SOC 2 criterion to the code and the
   rule enforcing it.
+- Every CIS Level 1 item accounted for: met by the cloud provider, enforced
+  by the catalog, or left to the adopter with guidance. None is silently
+  skipped.
 - No live cloud accounts, credentials or cloud cost anywhere in CI/CD.
 - Adopters can fork or vendor, deploy to any subset of the three clouds, and
   take later releases without fighting merge conflicts.
@@ -147,7 +178,7 @@ resources:
 | Cloud | State | Network | Cluster |
 |---|---|---|---|
 | AWS | `aws/tfstate-backend` (S3) | `aws/network`: VPC, private subnets per zone, NAT per zone, VPC endpoints, flow logs to an encrypted bucket, default SG locked to deny-all | `aws/eks`: cluster, managed node groups, KMS secrets encryption, control-plane logs, access entries |
-| Azure | `azure/tfstate-backend` (Storage) | `azure/network`: VNet, subnets, zone-redundant StandardV2 NAT gateway, private endpoints, NSG flow logs | `azure/aks` (`azurerm`, typed): private API, Entra RBAC, local accounts off, Key Vault KMS, diagnostic logs |
+| Azure | `azure/tfstate-backend` (Storage) | `azure/network`: VNet, subnets, zone-redundant StandardV2 NAT gateway, private endpoints, NSG flow logs | `azure/aks` (`azurerm`, typed): private API, Entra RBAC, local accounts off, OIDC issuer and workload identity, Key Vault KMS, diagnostic logs |
 | GCP | `gcp/tfstate-backend` (GCS) | `gcp/network`: VPC, regional subnets with secondary ranges, Cloud NAT, Private Google Access, flow logs | `gcp/gke`: regional private cluster, Workload Identity, Shielded Nodes, Cloud KMS database encryption, logging |
 
 Each cloud also gets a `<cloud>/backup-storage` component for cluster backups
@@ -212,6 +243,9 @@ components:
         secrets_encryption: true
         audit_logs: true
         local_accounts: false
+        audit_log_retention_days: 365   # D13
+        operator_groups: []    # D13: namespace-scoped access
+        break_glass_group: ""  # D13: cluster-admin, alerted on use
         zone_count: 3          # D12
         backup:
           enabled: true        # D12
@@ -244,15 +278,17 @@ components/terraform/{aws,azure,gcp}/<component>/   # catalog-owned HCL
   versions.tf  opentofu.tofu                        # providers + engine pins (D4)
   tests/*.tftest.hcl                                # mocked-provider tests (D7)
 components/terraform/<legacy>/component.yaml        # vendored, legacy (D2)
-components/helmfile/k8s/{gatekeeper,velero}/       # D6, D12
+components/helmfile/k8s/{gatekeeper,velero,namespaces,external-secrets}/  # D6, D12, D13
 stacks/catalog/{aws,azure,gcp}/<component>.yaml
 stacks/catalog/k8s/{baseline,eks,aks,gke,gatekeeper,velero}.yaml
-stacks/mixins/compliance/soc2.yaml                  # sets settings.compliance
+stacks/mixins/compliance/{cis-level1,soc2}.yaml     # sets settings.compliance; soc2 imports cis-level1
 stacks/mixins/availability/{standard,minimal}.yaml  # D12
 stacks/schemas/opa/{stack,plan,ci}/                 # Rego + tests
 stacks/deploy/examples/{aws,azure,gcp}/...          # catalog-owned (D1)
 stacks/deploy/<adopter>/...                         # adopter-owned (D1)
 compliance/controls.yaml  compliance/exceptions.yaml
+compliance/cis/{eks,aks,gke}-2.1.0.yaml             # every Level 1 item's status (D13)
+compliance/k8s-support.yaml                         # D5
 compliance/exceptions.d/<adopter>.yaml              # adopter-owned (D1)
 ```
 
@@ -316,15 +352,17 @@ resolve under `stacks/`.
   - each minor bump is its own PR, tested on the emulators like a provider
     major.
 
-### D6. OPA enforces SOC 2 at three layers
+### D6. OPA enforces SOC 2 and CIS Level 1 at three layers
 
-SOC 2 is a set of criteria, not a technical benchmark. Each rule therefore cites
-the **SOC 2 criterion** (CC6.x, CC7.x, and so on) and, where one exists, the
-**CIS benchmark item** for EKS, AKS or GKE it implements. Citations are written
-in `# METADATA` `custom.controls`. Every ID cited must exist in
-`compliance/controls.yaml`, and a generated matrix in `docs/compliance.md`
-shows coverage per cloud. The mapping is the catalog's own reading of the
-criteria. An auditor confirms it for a real assessment.
+SOC 2 is a set of criteria, not a technical benchmark; CIS Level 1 is a
+technical benchmark (D13). Each rule cites the **SOC 2 criterion** (CC6.x,
+CC7.x, and so on) and the **catalog control** it implements, and
+`compliance/controls.yaml` maps each catalog control to the CIS items it
+covers on each cloud (D13). Citations are written in `# METADATA`
+`custom.controls`. Every ID cited must exist in `compliance/controls.yaml`,
+and a generated matrix in `docs/compliance.md` shows coverage per cloud for
+both SOC 2 and CIS Level 1. The SOC 2 mapping is the catalog's own reading
+of the criteria. An auditor confirms it for a real assessment.
 
 | Layer | Tool | Checks | Runs |
 |---|---|---|---|
@@ -338,7 +376,10 @@ Choices inside D6:
   all three clouds. We don't use the AKS Azure Policy add-on or GKE Policy
   Controller: each brings its own Gatekeeper, which would split the policy
   library per cloud. Enforcement is `deny` on stacks with a compliance
-  profile and `warn` elsewhere.
+  profile and `warn` elsewhere. Rules that need other objects (a namespace's
+  network policies, role bindings) use Gatekeeper's replicated data and run
+  in audit, because admission can't see an object that doesn't exist yet;
+  their audit results are the evidence (D13).
 - **Plan rules match typed resources** (`aws_eks_cluster`,
   `azurerm_kubernetes_cluster`, `google_container_cluster`). Owning the code
   means the resource shapes are known and stable.
@@ -350,9 +391,15 @@ Choices inside D6:
   Azure CNI powered by Cilium on AKS, and Dataplane V2 on GKE. A Gatekeeper
   constraint requires every namespace outside the system namespaces to hold
   a default-deny `NetworkPolicy` for ingress and egress, so traffic is
-  allowed only by explicit policies. Because egress is denied too, every
-  namespace also needs an explicit DNS egress rule to kube-dns; the
-  constraint's message and the adopter guide say so.
+  allowed only by explicit policies. The policies are created with the
+  namespace by the `k8s/namespaces` component (D13), together with a DNS
+  egress rule to kube-dns, since egress is denied too; the constraint runs
+  in audit and reports any namespace created another way. The catalog's own
+  namespaces (`gatekeeper-system`, `velero`, `external-secrets`) get
+  allow rules for what they need (the API server, and object storage or the
+  cloud secret store). In the GKE 2.0.0 benchmark this is a Level 2 item,
+  and Level 1 asks only that the CNI enforces network policies; the
+  mapping files record its level on each cloud (D13).
   - **Enforced on the emulators (checked 2026-12-15).** None of Floci,
     floci-az or floci-gcp starts k3s (1.37) with `--disable-network-policy`,
     and on all three a default-deny policy blocked pod-to-pod traffic, by
@@ -519,7 +566,7 @@ a scanner (below) is what detects that a fix is needed.
 | `github-actions` | workflow actions (already configured) | yes |
 | `terraform` | `required_providers` in every catalog-owned component's `versions.tf` | no: version updates |
 | `docker-compose` | emulator images, pinned in `ci/emulators.compose.yaml` instead of inline `docker run` tags | no: version updates |
-| `helm` | Gatekeeper, as a local wrapper `Chart.yaml` that depends on the upstream chart and that the helmfile component deploys. Dependabot also bumps the images the chart references | no: version updates |
+| `helm` | Gatekeeper, Velero and External Secrets Operator, each as a local wrapper `Chart.yaml` that depends on the upstream chart and that its helmfile component deploys. Dependabot also bumps the images the charts reference, including Velero's plugin images | no: version updates |
 | any tooling ecosystem we add (for example `gomod` for test helpers, `pip` for scripts) | | yes |
 
 Rules:
@@ -539,7 +586,8 @@ cooldown.
 
 **Detection.** Because the advisory database is blind to these ecosystems, a
 Trivy job scans on every PR and daily on `main`:
-- the emulator and Gatekeeper images, for CVEs;
+- the emulator, Gatekeeper, Velero (server, plugins, node agent), External
+  Secrets Operator and kube-bench images, for CVEs;
 - the catalog-owned HCL, for misconfiguration.
 
 A CVE rated HIGH or CRITICAL with a fixed version available fails the job.
@@ -654,7 +702,14 @@ cut a cluster off.
   procedure on every cloud, instead of AWS Backup, Azure Backup for AKS and
   Backup for GKE, which each work differently.
   - Velero authenticates through workload identity (EKS Pod Identity, AKS
-    Workload Identity, GKE Workload Identity). No static keys.
+    Workload Identity, GKE Workload Identity). No static keys. The cloud
+    side is Terraform in `<cloud>/backup-storage`, next to the bucket it
+    grants access to: on AWS the IAM role and its Pod Identity association;
+    on Azure the user-assigned identity, its federated credential for
+    `velero/velero` and the `Storage Blob Data Contributor` assignment; on
+    GCP the bucket grant for the cluster's Kubernetes principal. The
+    cluster components enable what this needs (the Pod Identity agent, the
+    AKS OIDC issuer and workload identity, the GKE workload pool).
   - Persistent volumes are backed up with Velero's data mover, which copies
     volume data into the backup bucket. A plain CSI snapshot stays in its
     own region and wouldn't survive losing it. Where a cluster has no CSI
@@ -670,7 +725,8 @@ cut a cluster off.
     lost cluster, the DR cluster can't read the backups. The Velero
     component therefore requires a generated password kept in AWS Secrets
     Manager, Key Vault or Secret Manager, replicated to the DR region, and
-    synced into `velero-repo-credentials` before Velero starts. A
+    synced into `velero-repo-credentials` by External Secrets Operator
+    (D13) before Velero starts. A
     stack-layer rule fails a SOC 2 stack that doesn't name it. The 2026-12-15
     spikes restored across clusters only because both used the default.
 - **Backup storage** (`<cloud>/backup-storage`):
@@ -1021,6 +1077,133 @@ cluster on Floci, floci-az and floci-gcp.
   has one local store), and snapshot behavior. The plan-layer rules (D6)
   still check those settings; they are proven only in adopters' clouds.
 
+### D13. CIS Level 1 baseline
+
+**The target.** Every cluster the catalog builds meets the **Level 1**
+profile of the CIS Amazon EKS, Azure Kubernetes Service (AKS) and Google
+Kubernetes Engine (GKE) Benchmarks, **version 2.1.0** (current on
+2026-12-15). The `cis-level1` compliance mixin turns it on, and the `soc2`
+mixin imports it, so every SOC 2 stack is also a CIS Level 1 stack.
+
+- **Scope.** The catalog builds EKS with managed node groups, AKS with
+  standard node pools and GKE Standard. EKS Auto Mode, AKS Automatic and
+  GKE Autopilot have their own benchmarks and are out of scope.
+- **Level 1 is the floor, not the ceiling.** Where a catalog default is
+  stricter than Level 1 (in the GKE 2.0.0 benchmark, default-deny network
+  policies, KMS secrets encryption, a private API endpoint and workload
+  identity are Level 2 items), the default stays, and the mapping records
+  the item as met beyond Level 1.
+  Adopters can't lower a default below Level 1 on a `cis-level1` stack.
+- **New benchmark versions** are adopted in their own PR, like a provider
+  major (D5): the mapping files are updated from the new document, and the
+  checks below must pass.
+
+**Every Level 1 item has a recorded status.**
+`compliance/cis/<cloud>-2.1.0.yaml` lists every Level 1 item of that
+cloud's benchmark by number, with the catalog's own one-line summary (the
+catalog doesn't copy CIS text, which is published only to CIS account
+holders) and one status:
+
+- `provider`: the cloud manages it (the control plane, and the node OS on
+  GKE), with a link to the provider's statement;
+- `catalog`: a catalog control enforces it, naming the control and the
+  layer (stack, plan or runtime) whose rule checks it;
+- `adopter`: it depends on the adopter's own workloads or processes, with
+  guidance in the adopter guide;
+- `not-applicable`: with the reason.
+
+A CI check fails if a Level 1 item has no status, if a `catalog` item
+names no rule, or if a rule cites an item that isn't in the file. The
+mapping is built in PR 2 from the CIS documents, which a maintainer
+downloads with a CIS account; until then this section is the design and the
+file is the proof.
+
+**Controls, by benchmark section.** The table names the decisions; item
+numbers live only in the mapping files, because they differ per cloud and
+version.
+
+| Area (benchmark section) | EKS | AKS | GKE | Checked by |
+|---|---|---|---|---|
+| Control plane audit logs (2) | all control plane log types, including `audit` and `authenticator`, to a CloudWatch log group the component creates with its retention | diagnostic setting sending `kube-audit` and `kube-audit-admin` to a Log Analytics workspace with its retention | Cloud Logging for system components and workloads; Admin Activity audit logs go to the `_Required` bucket (400 days); the project's `_Default` bucket gets the profile's retention | plan |
+| Worker nodes, kubelet (3) | EKS-optimized Amazon Linux 2023 or Bottlerocket AMIs; IMDSv2 required with a hop limit of 1, so pods can't use the node role | AKS default node image (Azure Linux) | Container-Optimized OS (`COS_CONTAINERD`); the kubelet read-only port disabled, since GKE enables it by default; Shielded Nodes with integrity monitoring and Secure Boot | plan, and kube-bench in the adopter's cloud |
+| Node patching | node groups track the latest EKS-optimized AMI release, read at plan time, so each apply rolls nodes onto patched images; the adopter applies at least monthly | cluster auto-upgrade channel `patch` and node OS upgrade channel `NodeImage`, inside the maintenance window | a release channel, with node auto-upgrade and auto-repair | plan |
+| RBAC and service accounts (4.1) | access entries only (`authentication_mode = API`), no `aws-auth` ConfigMap | Entra ID with Azure RBAC for Kubernetes authorization; local accounts off | Google Groups for RBAC; client certificates and legacy ABAC off | plan, and Gatekeeper |
+| Pod Security (4.2) | Pod Security Admission `restricted` (Level 1 asks for `baseline` or stricter) | same | same | Gatekeeper |
+| Network policies (4.3) | VPC CNI network policy agent | Azure CNI powered by Cilium | Dataplane V2 | plan, and Gatekeeper audit (D6) |
+| Secrets (4.4) | secrets from AWS Secrets Manager through External Secrets Operator; KMS encryption of Kubernetes Secrets with a customer-managed key | Key Vault; KMS etcd encryption with a Key Vault key | Secret Manager; application-layer Secrets encryption with a Cloud KMS key | plan, and Gatekeeper |
+| Namespaces and general policies (4.5, 4.6) | workloads in their own namespaces, never `default`; seccomp `RuntimeDefault`, required by `restricted` | same | same | Gatekeeper |
+| Registries and image scanning (5.1) | node role limited to read-only ECR access; allowed registries from stack config (D6); scanning turned on for the pull-through cache's repositories when D9 is on | kubelet identity limited to `AcrPull`; same | node service account limited to Artifact Registry reader; same | plan, and Gatekeeper |
+| Cloud identity (5.2) | Pod Identity per workload, never the node role | workload identity per workload | Workload Identity Federation for GKE with the GKE metadata server; a dedicated node service account with minimal roles, never the Compute Engine default | plan |
+| Cluster networking (5.4, 5.6) | private endpoint, public access off by default; private nodes; network policy on | private API server; private nodes; network policy on | private nodes, VPC-native; private or DNS-based endpoint, with authorized networks when the public endpoint is on; VPC flow logs and intranode visibility | plan |
+| Authentication (5.5, 5.8) | IAM through access entries | Entra ID | Google identities; no client certificates | plan |
+| Other (5.10) | | | no alpha clusters; Kubernetes dashboard off; GKE security posture on | plan |
+
+**What the runtime controls need.**
+
+- **Namespaces come from one component.** Admission can't require a
+  namespace to hold objects created after it, so the catalog doesn't rely
+  on it. A `k8s/namespaces` helmfile component creates each workload
+  namespace with:
+  - the Pod Security labels: `enforce: restricted`, plus `warn` and `audit`
+    at the same level;
+  - the default-deny network policies and the DNS egress rule (D6);
+  - the `default` service account with `automountServiceAccountToken:
+    false`.
+
+  Namespaces are declared in stack config, so they are DRY across clouds
+  like everything else. Gatekeeper denies a namespace whose `enforce` label
+  is missing or below `restricted`, unless it is listed in
+  `compliance/exceptions.yaml` (only `velero`, D6). Its audit reports any
+  namespace that lacks the network policies.
+- **RBAC rules.** Gatekeeper denies bindings to `system:anonymous`,
+  `system:unauthenticated` and `system:authenticated`, and to
+  `system:masters`. Bindings to `cluster-admin` are allowed only for the
+  break-glass group and the cloud's own system bindings. Audit reports
+  roles with wildcards, access to Secrets, and the `bind`, `escalate` and
+  `impersonate` verbs outside system roles; those Level 1 items are
+  judgment calls that the audit report supports, not ones a rule can
+  decide.
+- **Pods.** Besides Pod Security, Gatekeeper requires pods that mount a
+  service-account token to use a named service account, not `default`, and
+  warns on Secrets passed as environment variables.
+- **Human access.** Each cloud's cluster component takes two group inputs:
+  operators (namespace-scoped roles) and break-glass (`cluster-admin`). An
+  alert on the audit log fires whenever the break-glass group is used.
+  Membership of both groups is the adopter's, and access reviews are an
+  adopter process (SOC 2 CC6.2, CC6.3).
+- **Reaching a private API.** With the endpoint private, the adopter's
+  pipeline runs the helmfile components from inside the network (a
+  self-hosted runner in the VPC or VNet), or through the cloud's managed
+  path where one exists (GKE's DNS-based endpoint, `az aks command invoke`).
+  The adopter guide covers the options; the catalog doesn't pick one.
+- **External Secrets Operator** is installed by its own helmfile component
+  and reads the cloud secret store through workload identity. It is how
+  Kopia's repository password reaches Velero (D12), and how adopters are
+  expected to deliver secrets.
+
+**Log retention.** Audit logs are kept for `audit_log_retention_days`, a
+shared input (D3) that defaults to 365. The `soc2` profile requires at least
+365, and the plan layer checks the CloudWatch log group, the Log Analytics
+workspace and the GCP `_Default` bucket.
+
+**Measuring compliance.**
+
+- **On every PR, on the emulators:** the stack and plan rules cover the
+  cloud-side items (sections 2 and 5, and the node settings in the plan);
+  Gatekeeper's deny tests and audit cover section 4 in the k3s clusters.
+- **In the adopter's cloud only:** the worker node items (section 3) can
+  only be measured on real EKS, AKS and GKE nodes. The emulators' k3s
+  nodes are configured differently, so a scan there would prove nothing.
+  The catalog ships a kube-bench Job, run with the newest profile kube-bench
+  supports (today EKS 1.8.0, AKS 1.8 and GKE 1.9.0), and the mapping files
+  record which 2.1.0 items that profile doesn't cover. Adopters with a CIS
+  SecureSuite membership can run CIS-CAT Pro against 2.1.0 instead. The
+  results, together with Gatekeeper's audit report, are the adopter's CIS
+  evidence.
+- The cloud providers' own tools (GKE security posture and compliance
+  dashboard, Microsoft Defender for Cloud, AWS Security Hub) are optional
+  extras for adopters; the catalog doesn't depend on them.
+
 ## Consequences
 
 **Positive**
@@ -1039,6 +1222,8 @@ cluster on Floci, floci-az and floci-gcp.
 - Adopters take only the clouds they use, and their CI tests only those.
 - A zone failure is survivable by default, and regional recovery is a tested
   apply plus restore, the same on every cloud.
+- CIS Level 1 is accounted for item by item on each cloud, and a CI check
+  keeps the mapping complete.
 
 **Negative / risks**
 
@@ -1076,6 +1261,15 @@ cluster on Floci, floci-az and floci-gcp.
   conflict-free only while adopters stay out of upstream-owned files.
 - **Recovery with `backup-restore` takes hours.** Adopters with tighter RTOs
   need `warm-standby` and its second running cluster.
+- **CIS content isn't public.** Building and updating the mapping needs a
+  CIS account, and the catalog can publish only item numbers and its own
+  summaries. kube-bench trails the current benchmarks (it supports at most
+  EKS 1.8.0, AKS 1.8 and GKE 1.9.0), so node-level evidence comes from an
+  older profile plus a recorded difference, or from CIS-CAT Pro.
+- **Node-level CIS items are proven only in adopters' clouds.** The
+  emulators can't stand in for EKS, AKS or GKE nodes.
+- **Some Level 1 items are judgment calls** (minimizing access to Secrets,
+  wildcard roles). The catalog reports them; the adopter decides.
 - Without the opt-in cache, clusters pull straight from upstream registries.
   They are exposed to upstream rate limits and outages, and private clusters
   need egress to those registries.
@@ -1130,28 +1324,34 @@ cluster on Floci, floci-az and floci-gcp.
    - the `account-map` `included_paths` fix.
 2. **Policy scaffolding:** `schemas.opa` in `atmos.yaml`, the control catalog,
    the exceptions file, stack-layer Rego with `opa test`, the shared-interface
-   lint, and the matrix generator.
+   lint, and the matrix generator. Also the CIS 2.1.0 mapping files for all
+   three benchmarks, built from the CIS documents, the `cis-level1` mixin,
+   and the mapping completeness check (D13).
 3. **AWS:** `aws/tfstate-backend`, `aws/network` (D11) and `aws/eks`, with
    tests, plan rules, the `standard`/`minimal` profiles and a Floci
    plan/apply on both engines. `aws/eks` creates the cluster's IAM OIDC
    provider and the Pod Identity agent add-on, and enables network policy
    (D6). Also the Kubernetes version rule and `compliance/k8s-support.yaml`
-   (D5).
-4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and `gcp/gke` on floci-gcp.
+   (D5), and the D13 cluster settings and plan rules for EKS.
+4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and `gcp/gke` on floci-gcp,
+   with the D13 settings and plan rules for GKE.
 5. **Azure:** `azure/tfstate-backend`, `azure/network` and `azure/aks` on
    floci-az. floci-az doesn't emulate `natGateways` today
    ([floci-io/floci-az#985](https://github.com/floci-io/floci-az/issues/985)),
    so either the
    emulator gains it first or the NAT gateway is an expiring exception in
-   the Azure emulator leg.
-6. **Gatekeeper:** the helmfile component, the constraint library
-   (including default-deny network policy and the `velero` exemption), and
-   in-cluster deny tests on all three emulators.
+   the Azure emulator leg. The D13 settings and plan rules for AKS.
+6. **Gatekeeper and namespaces:** the Gatekeeper helmfile component, the
+   constraint library (Pod Security labels, RBAC, pods, default-deny network
+   policy and the `velero` exemption), the `k8s/namespaces` and External
+   Secrets Operator components, in-cluster deny tests on all three
+   emulators, and the kube-bench Job for adopters (D13).
 7. **Opt-in pull-through cache** (D9) on all three clouds, with its validation,
    stack rules and the plan-only CI fixture.
 8. **DR:** `<cloud>/backup-storage` (protection, lifecycle and replica
-   settings, the GCP lien), the Velero helmfile component (workload
-   identity, the repository-password secret, alert rules), the HA/DR policy
+   settings, the GCP lien, Velero's cloud identity and grant), the Velero
+   helmfile component (workload identity, the repository-password secret
+   through External Secrets Operator, alert rules), the HA/DR policy
    rules, the restore runbooks and their recovery scripts, and the emulator
    test (D12): backup, restore, delete, Kopia maintenance and recovery, with
    the emulator settings D12 lists (TLS, IAM enforcement, DNS overrides,
@@ -1161,7 +1361,7 @@ cluster on Floci, floci-az and floci-gcp.
 10. **Adoption:** the fork/vendor path split and its lint, the
     `live-deploy-workflows.yaml` allowance, and an adopter guide covering both
     modes and how to pick clouds (D1).
-11. **Docs:** `docs/compliance.md` matrix, the README and `CLAUDE.md` rewrite
+11. **Docs:** `docs/compliance.md` matrix (SOC 2 and CIS Level 1), the README and `CLAUDE.md` rewrite
    for the new model, and the migration guide.
 
 ## Open questions
@@ -1169,9 +1369,11 @@ cluster on Floci, floci-az and floci-gcp.
 - **Cluster tenancy:** one shared cluster per environment, or one per
   workload? This affects node-pool defaults and the Gatekeeper namespace
   policies.
-- **Customer-managed keys:** must secrets encryption use customer-managed
-  keys on all three clouds (AWS KMS, Key Vault, Cloud KMS), or are
-  provider-managed keys acceptable?
+- **Customer-managed keys beyond Secrets:** Kubernetes Secrets are
+  encrypted with customer-managed keys on all three clouds (D13). Should
+  node boot disks and persistent volumes use them too (GKE Level 2 items;
+  EBS and managed-disk equivalents), at the cost of key management in every
+  region?
 - **Engine pins:** should the engines follow the same latest-stable rule as the
   providers? The pins are Terraform 1.14.9 and OpenTofu 1.12.3, while
   Terraform 1.15 and OpenTofu 1.13 are GA.

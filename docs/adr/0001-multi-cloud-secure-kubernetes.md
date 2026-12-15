@@ -667,6 +667,26 @@ components:
     copy those platforms' documented restrictions, with the same
     exemptions the catalog configures in production (the `velero`
     allowlist), so CI fails where the real platform would.
+  - **The clusters have no internet access.** The job first pulls every
+    image it pins (the emulators, k3s, the k3s system images for each
+    pinned k3s release, and the test workloads), saves them to one
+    tarball, and adds a `DOCKER-USER` rule on the runner that rejects
+    container traffic to anything outside the private address ranges.
+    Then it starts the emulators and, as each cluster comes up, imports
+    the tarball into its node (`ctr -n k8s.io images import`); k3s retries
+    the system pods by itself once their images are there. So a wiring
+    mistake fails instead of reaching a real cloud, and an image the
+    stacks forgot to pin fails to pull. The rule, not a Docker `--internal`
+    network, is what cuts access: k3s exits on a network with no default
+    route, and Floci and floci-gcp also attach their k3s containers to
+    `bridge` and to networks they create themselves (Floci's VPC networks).
+    The rule covers every network, and doesn't touch the runner's own
+    traffic, so `terraform init` and the host's `docker pull` still work.
+    Each emulator's pods reach it by IP; Floci's also by container name.
+    The image list per k3s release is part of the pinned set, so a k3s
+    bump that needs a new system image fails the job until the list is
+    updated. Checked on all three emulators on 2026-12-15
+    ([evidence](0001-evidence.md#no-internet-access-for-emulator-clusters-2026-12-15)).
   - Each cloud's leg starts non-blocking, like today's `floci-smoke`, and
     becomes required once it is stable on both engines. Emulators are the only
     integration signal, so every leg is expected to become required.
@@ -1076,10 +1096,8 @@ runs Kopia maintenance, recovers the deleted backup with the restore
 runbook's script, and restores it again, on every emulator that supports
 the cloud's protection (today Floci and floci-gcp). The roll-back below is
 too fiddly for prose alone, so each runbook calls a script that the CI test
-runs. A local spike on 2026-12-15 ran exactly this on all three
-emulators (Velero 1.19.0, plugins 1.14.5, the emulators' `latest` images):
-volume data written before the backup came back identical in the second
-cluster on Floci, floci-az and floci-gcp.
+runs. The runs behind
+this design are in [0001-evidence.md](0001-evidence.md).
 
 - **File-system backup, not the data mover.** No emulator offers CSI volume
   snapshots: their k3s clusters provision volumes with the local-path
@@ -1098,183 +1116,58 @@ cluster on Floci, floci-az and floci-gcp.
   | Immutability control enforced by the emulator | yes: Object Lock compliance mode refused a version delete, and Velero and Kopia ran on a locked bucket | no: blob immutability policies return 501 Not Implemented ([#988](https://github.com/floci-io/floci-az/issues/988)) | objects: yes, soft delete behaves as GCS documents (no early purge; policy changes don't shorten it). Buckets: no, a deleted bucket is gone for good ([#971](https://github.com/floci-io/floci-gcp/issues/971)). A retention policy is enforced too, but breaks Velero (below) |
   | Default storage class | off, as on EKS; CI sets `FLOCI_SERVICES_EKS_DEFAULT_STORAGE_CLASS=true` | local-path | local-path |
 
-- **Workload identity on Floci (2026-12-15).** Velero ran keyless on Floci
-  through both EKS mechanisms. In one cluster, Pod Identity (the
-  `eks-pod-identity-agent` add-on plus an association for `velero/velero`)
-  backed up a namespace. In a second cluster, IRSA (the service-account
-  `eks.amazonaws.com/role-arn` annotation) restored it with identical volume
-  data. Floci's webhook gave credentials to both the Velero server and its
-  node agent, so Kopia used them too. Floci enforced the IRSA trust policy:
-  a token for another service account was refused. What the emulator stacks
-  need:
-  - `FLOCI_TLS_ENABLED=true`. Without TLS, Floci doesn't install the
-    mutating webhook, and pods get no credentials.
-  - An IAM OIDC provider for the cluster's issuer, created explicitly as on
-    real AWS. `aws/eks` creates it, so CI exercises that code.
-  - `FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED=true`. It is off by default, and
-    without it Floci doesn't evaluate role permission policies, so a role
-    with too few permissions would still pass. Floci doesn't check the
-    `test` key that CI's own calls use, so only the roles the pods assume
-    are checked.
-- **IAM enforcement on Floci (2026-12-15).** With enforcement on, the same
-  backup (Pod Identity) and restore (IRSA) passed with identical volume
-  data. Velero's role had only these S3 permissions, no `s3:*`:
-  `GetObject`, `PutObject`, `DeleteObject`, `AbortMultipartUpload` and
-  `ListMultipartUploadParts` on the bucket's objects, and `ListBucket` on
-  the bucket. These are the S3 actions from the Velero AWS plugin's docs;
-  the EC2 snapshot actions are left out, because Velero uses file-system
-  backup. Floci evaluated the policy for both pods:
-  - Without `s3:PutObject`, the backup failed with `AccessDenied` for the
-    assumed Pod Identity session, in the Velero server and in Kopia.
-  - Without `s3:ListBucket`, the IRSA cluster's backup storage location
-    became `Unavailable` with `AccessDenied`.
-
-  The run shows these permissions are enough, not that each is needed:
-  `DeleteObject` and the two multipart actions are used only to delete a
-  backup, for Kopia maintenance and for large uploads, which the spike
-  didn't do. The CI test for D12 also deletes a backup and runs Kopia
-  maintenance, so a missing permission there fails too.
-- **Workload identity on floci-az (2026-12-15).** Velero ran keyless on
-  floci-az: one AKS cluster backed up a namespace and a second restored it
-  with identical volume data, Kopia included. Velero's workload identity
-  credential exchanged a projected service-account token at floci-az's
-  Entra, and Blob, with strict storage access on, accepted the resulting
-  token and refused a request with no token or a forged one. What floci-az
-  doesn't emulate, tracked in
-  [floci-io/floci-az#990](https://github.com/floci-io/floci-az/issues/990):
-  - **The trust check.** Entra issues a token for any client assertion
-    (even a string that isn't a JWT); federated identity credentials are
-    stored but never checked. A wrong issuer, subject or audience can't be
-    caught on floci-az, unlike IRSA on Floci. The plan-layer rules (D6)
-    check the federated credential's subject and audience instead.
-  - **The AKS settings.** floci-az drops `oidcIssuerProfile` and
-    `securityProfile.workloadIdentity` from a cluster, so it has no issuer
-    URL.
-  - **The webhook.** The emulator stacks add what the Azure workload
-    identity webhook would inject (client ID, tenant, authority host and a
-    projected token) to the Velero server and node agent.
-  - **Role assignments (checked 2026-12-15).** floci-az stores role
-    assignments but never evaluates them, as its RBAC docs say
-    ([floci-io/floci-az#993](https://github.com/floci-io/floci-az/issues/993)). With strict
-    storage access on, a token for a service principal with no role
-    assignment created a container and wrote, read and deleted a blob;
-    only a request with no token was refused (`401`). So the test that
-    fails Velero for a missing permission, which passes on Floci
-    (`AccessDenied`) and floci-gcp (`403`), can't fail on floci-az: a wrong
-    or missing `Storage Blob Data Contributor` assignment is caught only by
-    the plan-layer rules (D6) and in an adopter's subscription.
-
-  What the floci-az emulator stacks need:
-  - `FLOCI_AZ_TLS_ENABLED=true`, `FLOCI_AZ_TLS_PUBLIC_HOSTS=true` and
-    `FLOCI_AZ_PARITY_OVERRIDES_STRICT_STORAGE_ACCESS=true`, the last so Blob
-    checks the token.
-  - A CoreDNS override (k3s `coredns-custom`) resolving
-    `login.microsoftonline.com` and `<account>.blob.core.windows.net` to
-    floci-az. Velero can't skip Microsoft's authority check, so with any
-    other authority host the token request first goes to the real
-    `login.microsoftonline.com` and is refused. Per-pod `hostAliases` aren't
-    enough: the pods Velero 1.19 starts for each volume backup don't copy
-    them.
-  - Velero's location set to `useAAD=true`,
-    `storageAccountURI=https://<account>.blob.core.windows.net` and floci-az's
-    CA as `caCert`. The certificate doesn't cover
-    `<account>.blob.localhost.floci.io`.
-  - No outbound route from the clusters to the internet, so a wiring
-    mistake fails instead of reaching real Azure. The spike's first
-    attempts, before the override, sent unauthenticated discovery requests
-    to `login.microsoftonline.com`. The clusters still need images
-    (Velero, its plugins, the test workload), which they pulled from public
-    registries during the spikes, so the CI job first loads the pinned
-    images into each k3s node (k3s imports image tarballs), then puts the
-    k3s containers on a Docker network without internet access. This is
-    untested; PR 8 proves it before the requirement is enforced.
-- **Workload identity on floci-gcp (2026-12-15).** floci-gcp stores a GKE
-  cluster's `workloadIdentityConfig.workloadPool` but doesn't run GKE's
-  metadata server, which is what Velero uses on real GKE
-  ([floci-io/floci-gcp#973](https://github.com/floci-io/floci-gcp/issues/973)).
-  Checked 2026-12-15 on a cluster with the node pool's
-  `GKE_METADATA` mode: from a pod using a Kubernetes service account
-  annotated with `iam.gke.io/gcp-service-account`, `metadata.google.internal`
-  doesn't resolve, `169.254.169.254` times out, and floci-gcp's Compute
-  metadata endpoint answers `404` because it serves only Compute instances,
-  which it identifies by caller address. The emulator
-  stacks use Workload Identity Federation for Kubernetes instead: a pool
-  with one OIDC provider per cluster (the cluster's issuer and its JWKS
-  inline), and an `external_account` credential file that exchanges the
-  pod's projected token at STS. With IAM enforcement on, one cluster backed
-  up a namespace and a second restored it with identical volume data,
-  Kopia included. floci-gcp checked the trust chain:
-  - a `velero/velero` token was exchanged and allowed to impersonate the
-    `velero` service account; the `default` service account's token was
-    exchanged but refused impersonation
-    (`iam.serviceAccounts.getAccessToken` denied);
-  - a token with the wrong audience, or presented to the other cluster's
-    provider, was refused at the exchange;
-  - without the bucket's `roles/storage.objectAdmin` grant, the backup
-    storage location became `Unavailable` with `403`.
-
-  The passing run gave the cluster's Kubernetes principal
-  (`principal://.../subject/system:serviceaccount:velero:velero`) direct
-  access to the bucket rather than impersonating a service account:
-  floci-gcp's `generateAccessToken` accepts only the
-  `devstorage.read_write` and `cloud-platform` scopes, and Kopia asks for
-  `devstorage.full_control`
-  ([floci-io/floci-gcp#970](https://github.com/floci-io/floci-gcp/issues/970)).
-  Real GCP supports direct access too. What the floci-gcp emulator stacks
-  need:
-  - `FLOCI_GCP_SERVICES_IAM_AUTHORIZATION_MODE=enforce` and
-    `FLOCI_GCP_TLS_ENABLED=true`. floci-gcp's certificate covers
-    `*.googleapis.com`.
-  - A CoreDNS override (k3s `coredns-custom`) resolving
+- **What the emulator stacks need,** from the runs recorded in
+  [0001-evidence.md](0001-evidence.md):
+  - **Floci:** `FLOCI_TLS_ENABLED=true` (without TLS, Floci installs no
+    Pod Identity or IRSA webhook), `FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED=true`
+    (off by default, so an under-privileged role would pass), and the IAM
+    OIDC provider that `aws/eks` creates. Velero's role gets `GetObject`,
+    `PutObject`, `DeleteObject`, `AbortMultipartUpload` and
+    `ListMultipartUploadParts` on the bucket's objects and `ListBucket` on
+    the bucket, and no EC2 snapshot actions.
+  - **floci-az:** `FLOCI_AZ_TLS_ENABLED=true`, `FLOCI_AZ_TLS_PUBLIC_HOSTS=true`
+    and `FLOCI_AZ_PARITY_OVERRIDES_STRICT_STORAGE_ACCESS=true`; a CoreDNS
+    override (k3s `coredns-custom`) resolving `login.microsoftonline.com`
+    and `<account>.blob.core.windows.net` to floci-az, since Velero can't
+    skip Microsoft's authority check and per-pod `hostAliases` don't reach
+    the pods Velero starts per volume; Velero's location set to
+    `useAAD=true`, `storageAccountURI=https://<account>.blob.core.windows.net`
+    and floci-az's CA as `caCert`; and the client ID, tenant, authority
+    host and projected token that the Azure workload identity webhook
+    would inject, because floci-az drops the cluster's workload identity
+    settings ([#990](https://github.com/floci-io/floci-az/issues/990)).
+    floci-az checks neither the federated credential nor role assignments
+    ([#990](https://github.com/floci-io/floci-az/issues/990),
+    [#993](https://github.com/floci-io/floci-az/issues/993)), so those are
+    checked by the plan-layer rules (D6) only.
+  - **floci-gcp:** `FLOCI_GCP_SERVICES_IAM_AUTHORIZATION_MODE=enforce` and
+    `FLOCI_GCP_TLS_ENABLED=true`; a CoreDNS override resolving
     `storage.googleapis.com`, `sts.googleapis.com`,
     `iamcredentials.googleapis.com` and `oauth2.googleapis.com` to
-    floci-gcp, and floci-gcp's CA in the Velero pods through
-    `SSL_CERT_FILE`. Google's real URLs then go in the credential file,
-    and Velero needs neither `storeEndpoint` nor `STORAGE_EMULATOR_HOST`.
-    Google's Go storage client sends no credentials when
-    `STORAGE_EMULATOR_HOST` is set, so under enforcement every call got
-    `403`.
-  - The projected token's audience set to the provider
-    (`https://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`).
-  - No outbound route from the clusters, with images preloaded, as for
-    floci-az.
+    floci-gcp, with floci-gcp's CA in the Velero pods through
+    `SSL_CERT_FILE`, and neither `storeEndpoint` nor `STORAGE_EMULATOR_HOST`
+    (with the latter, Google's Go client sends no credentials). Velero uses
+    Workload Identity Federation for Kubernetes: a pool with one OIDC
+    provider per cluster, an `external_account` credential file, the
+    projected token's audience set to the provider, and direct bucket
+    access for the cluster's Kubernetes principal. floci-gcp has no GKE
+    metadata server ([floci-gcp#973](https://github.com/floci-io/floci-gcp/issues/973))
+    and refuses the scope Kopia asks for when impersonating a service
+    account ([floci-gcp#970](https://github.com/floci-io/floci-gcp/issues/970)).
+  - **All three:** no internet access from the clusters, with images
+    preloaded (D7).
+- **Recovering a deleted backup rolls back Kopia too.** A Kopia delete
+  writes new index and manifest blobs, so restoring Velero's objects alone
+  gives `snapshot not found`. The AWS runbook removes the delete markers
+  the delete created, hides the blobs Kopia wrote at delete time with
+  delete markers of their own, and restarts Velero and its node agent. The
+  GCP runbook undeletes the soft-deleted objects and deletes the blobs
+  written at delete time. A GCS bucket retention policy can't be used: it
+  stops Velero finalizing a backup and Kopia initializing its repository.
 - **Emulator wiring stays in stack config (D7).** The emulator's address,
   the Floci, floci-az and floci-gcp settings above and the DNS overrides
   live only in the emulator stacks. Production stacks use workload identity and
   the real endpoints.
-- **Immutability with Velero on floci-gcp (2026-12-15).**
-  - **Bucket retention policy (one day):** Velero's finalizer could not
-    overwrite `velero-backup.json` (`403 … subject to the bucket's retention
-    policy`), so the backup stayed in `FinalizingPartiallyFailed`, retrying
-    forever. Kopia could not delete its session marker, so the repository
-    never initialized and no volume data was backed up.
-  - **Soft delete (90 days), no retention policy:** backup and restore
-    worked. After `velero backup delete`, the backup's 9 objects and
-    Kopia's 6 were all soft-deleted, not gone. Undeleting them brought the
-    backup back to Velero, but Kopia answered `snapshot not found`: a Kopia
-    delete also writes new index and manifest blobs recording the deletion.
-    Recovery worked once Kopia's prefix was rolled back to just before the
-    delete (undelete the removed objects, delete the blobs written by the
-    delete); the second cluster then restored the backup with identical
-    data. The GCP restore runbook covers this roll-back.
-- **Immutability with Velero on Floci (2026-12-15).** The bucket had
-  versioning and Object Lock in compliance mode with a one-day default
-  retention. Backup completed with no errors or warnings, Kopia included;
-  finalizing wrote a second version of `velero-backup.json`, and each
-  version carried `COMPLIANCE` retention. The second cluster restored the
-  backup with identical data. `velero backup delete` added 15 delete
-  markers and removed no version, and deleting a locked version was
-  refused, with or without `--bypass-governance-retention`. Recovery has
-  the same shape as on GCP, and the AWS restore runbook covers it:
-  1. Remove the delete markers the delete created.
-  2. Hide the blobs Kopia wrote at delete time (its `_log`, `q`, `s` and
-     `xn0_` blobs from that session) with delete markers of their own.
-  3. Restart Velero and its node agent on the restoring cluster, so
-     Kopia drops its cached indexes.
-
-  The second cluster then restored the deleted backup with identical
-  data. Unlike GCS soft delete, no one can remove the locked versions
-  before the retention period ends.
 - **Rollout.** All three legs are expected to become required (D7). The
   floci-az leg can't test backup protection or recovery from a deleted
   backup until floci-az implements blob versioning and soft delete
@@ -1599,7 +1492,8 @@ workspace and the GCP `_Default` bucket.
    plan/apply on both engines. `aws/eks` creates an Auto Mode cluster and
    its IAM OIDC provider; the `k8s/eks-auto-mode` component sets up its
    NodeClass, NodePools and network policy (D2, D6). Also the CI state
-   backend on Floci (D7). `aws/tfstate-backend` uses S3 native locking
+   backend on Floci and the no-internet setup with its preload list (D7).
+   `aws/tfstate-backend` uses S3 native locking
    (`use_lockfile`) and creates no DynamoDB table: native locking passed
    on Floci under both engines, and both engines support it. Also the Kubernetes version rule and `compliance/k8s-support.yaml`
    (D5), and the D13 cluster settings and plan rules for EKS.
@@ -1631,8 +1525,7 @@ workspace and the GCP `_Default` bucket.
    the first-deployment checks list, the HA/DR policy
    rules, the restore runbooks and their recovery scripts, and the emulator
    test (D12): backup, restore, delete, Kopia maintenance and recovery, with
-   the emulator settings D12 lists (TLS, IAM enforcement, DNS overrides,
-   preloaded images, no egress).
+   the emulator settings D12 lists (TLS, IAM enforcement, DNS overrides).
 9. **Release gate:** the end-to-end emulator run on Release PRs, with the
    cloud set derived from the deploy stacks, both engines.
 10. **Adoption:** the fork/vendor path split and its lint, the

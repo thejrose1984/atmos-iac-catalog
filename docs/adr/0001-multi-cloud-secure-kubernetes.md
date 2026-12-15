@@ -779,7 +779,9 @@ also the SOC 2 evidence that restores are tested, not just configured.
    plan/apply on both engines.
 4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and `gcp/gke` on floci-gcp.
 5. **Azure:** `azure/tfstate-backend`, `azure/network` and `azure/aks` on
-   floci-az. floci-az doesn't emulate `natGateways` today, so either the
+   floci-az. floci-az doesn't emulate `natGateways` today
+   ([floci-io/floci-az#985](https://github.com/floci-io/floci-az/issues/985)),
+   so either the
    emulator gains it first or the NAT gateway is an expiring exception in
    the Azure emulator leg.
 6. **Gatekeeper:** the helmfile component, the constraint library, and
@@ -820,8 +822,9 @@ also the SOC 2 evidence that restores are tested, not just configured.
   tighter targets, and leaves the backup schedule to each stack.
 - **Azure NAT on the emulator:** floci-az serves no `natGateways`
   resource type (checked against its source on 2026-12-14), so the Azure
-  network can't be applied there as designed. To be raised with
-  floci-az; until it lands, the gap is an exception with an expiry (D7).
+  network can't be applied there as designed. Tracked in
+  [floci-io/floci-az#985](https://github.com/floci-io/floci-az/issues/985);
+  until it lands, the gap is an exception with an expiry (D7).
 - **DNS failover component:** ship one per cloud, or leave DNS to adopters?
 - **Velero on the emulators:** which emulators' object storage works with
   Velero's cloud plugins needs checking before PR 8.

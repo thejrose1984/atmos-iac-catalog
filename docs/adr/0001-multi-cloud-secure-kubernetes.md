@@ -680,23 +680,43 @@ cluster on Floci, floci-az and floci-gcp.
   | | Floci (AWS) | floci-az | floci-gcp |
   |---|---|---|---|
   | Object store and Velero setting | S3, `s3Url` + `s3ForcePathStyle` | Blob, `storageAccountURI` + `storageAccountKeyEnvVar` | GCS, `storeEndpoint` |
-  | Velero's credentials in CI | literal dummy keys | the public Azurite development key | a dummy service-account JSON whose `token_uri` is floci-gcp's `/token` |
+  | Velero's credentials in CI | EKS Pod Identity or IRSA (both proven); no keys | the public Azurite development key | a dummy service-account JSON whose `token_uri` is floci-gcp's `/token` |
   | Pods reach the emulator | by IP or container name (Floci's embedded DNS) | by IP only | by IP only |
   | Kopia repository | works through `s3Url` | works through `storageAccountURI` | Velero's Kopia GCS backend ignores `storeEndpoint` and calls real Google (401); works with `STORAGE_EMULATOR_HOST` set on Velero and its node agent |
   | Immutability enforced | yes: Object Lock compliance mode refused a version delete | no: blob immutability policies return 501 Not Implemented ([#988](https://github.com/floci-io/floci-az/issues/988)) | yes: a retention policy refused an object delete (403) |
   | Default storage class | off, as on EKS; CI sets `FLOCI_SERVICES_EKS_DEFAULT_STORAGE_CLASS=true` | local-path | local-path |
 
+- **Workload identity on Floci (2026-12-15).** Velero ran keyless on Floci
+  through both EKS mechanisms. In one cluster, Pod Identity (the
+  `eks-pod-identity-agent` add-on plus an association for `velero/velero`)
+  backed up a namespace. In a second cluster, IRSA (the service-account
+  `eks.amazonaws.com/role-arn` annotation) restored it with identical volume
+  data. Floci's webhook gave credentials to both the Velero server and its
+  node agent, so Kopia used them too. Floci enforced the IRSA trust policy:
+  a token for another service account was refused. What the emulator stacks
+  need:
+  - `FLOCI_TLS_ENABLED=true`. Without TLS, Floci doesn't install the
+    mutating webhook, and pods get no credentials.
+  - An IAM OIDC provider for the cluster's issuer, created explicitly as on
+    real AWS. `aws/eks` creates it, so CI exercises that code.
+  - `FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED=true`. It is off by default, and
+    without it Floci doesn't evaluate role permission policies: the spike
+    proved the trust policy but not that Velero's S3 policy is
+    least-privilege. The emulator stacks turn enforcement on so a missing
+    or excess permission is caught in CI. Velero hasn't yet been run with
+    enforcement on; PR 8 does that first.
 - **Emulator wiring stays in stack config (D7).** The emulator's address
-  (an IP for floci-az and floci-gcp), `STORAGE_EMULATOR_HOST` and the dummy
-  credentials live only in the emulator stacks. Production stacks use
-  workload identity and the real endpoints.
+  (an IP for floci-az and floci-gcp), `STORAGE_EMULATOR_HOST`, the Floci
+  settings above and the dummy credentials for floci-az and floci-gcp live
+  only in the emulator stacks. Production stacks use workload identity and
+  the real endpoints.
 - **Rollout.** All three legs are expected to become required (D7). The
   floci-az leg can't test backup immutability until floci-az implements it
   ([floci-io/floci-az#988](https://github.com/floci-io/floci-az/issues/988));
   until then that check is an exception with an expiry.
 - **Not yet proven on emulators:** Velero authenticating through workload
-  identity (the spike used dummy keys on every cloud, although Floci
-  emulates IRSA and Pod Identity), cross-region replication (each emulator
+  identity on Azure and GCP (floci-az and floci-gcp ran with keys),
+  Velero's IAM permissions with Floci's enforcement on, cross-region replication (each emulator
   has one local store), and snapshot behavior. The plan-layer rules (D6)
   still check those settings; they are proven only in adopters' clouds.
 
@@ -862,6 +882,6 @@ cluster on Floci, floci-az and floci-gcp.
   [floci-io/floci-az#985](https://github.com/floci-io/floci-az/issues/985);
   until it lands, the gap is an exception with an expiry (D7).
 - **DNS failover component:** ship one per cloud, or leave DNS to adopters?
-- **Velero with workload identity on Floci:** the 2026-12-15 spike proved
-  backup and restore with dummy keys. Whether Velero works through Floci's
-  IRSA or Pod Identity emulation needs checking before PR 8 (D12).
+- **Pod Identity or IRSA by default on AWS:** both work with Velero on
+  Floci (D12). Pod Identity needs no OIDC provider; IRSA works on more
+  cluster setups. Which one should `aws/eks` wire up by default?

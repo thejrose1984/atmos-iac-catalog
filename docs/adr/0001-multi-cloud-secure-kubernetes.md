@@ -680,7 +680,7 @@ cluster on Floci, floci-az and floci-gcp.
   | | Floci (AWS) | floci-az | floci-gcp |
   |---|---|---|---|
   | Object store and Velero setting | S3, `s3Url` + `s3ForcePathStyle` | Blob, `storageAccountURI` + `useAAD=true` + `caCert` | GCS, `storeEndpoint` |
-  | Velero's credentials in CI | EKS Pod Identity or IRSA (both proven, with IAM enforcement on); no keys | AKS workload identity, no keys; floci-az doesn't check the federated credential (see below) | a dummy service-account JSON whose `token_uri` is floci-gcp's `/token` |
+  | Velero's credentials in CI | EKS Pod Identity or IRSA (both proven, with IAM enforcement on); no keys | AKS workload identity, no keys; floci-az doesn't check the federated credential ([#990](https://github.com/floci-io/floci-az/issues/990)) | a dummy service-account JSON whose `token_uri` is floci-gcp's `/token` |
   | Pods reach the emulator | by IP or container name (Floci's embedded DNS) | by IP; by Azure's own host names through a CoreDNS override | by IP only |
   | Kopia repository | works through `s3Url` | works through `storageAccountURI` | Velero's Kopia GCS backend ignores `storeEndpoint` and calls real Google (401); works with `STORAGE_EMULATOR_HOST` set on Velero and its node agent |
   | Immutability enforced | yes: Object Lock compliance mode refused a version delete | no: blob immutability policies return 501 Not Implemented ([#988](https://github.com/floci-io/floci-az/issues/988)) | yes: a retention policy refused an object delete (403) |
@@ -728,7 +728,8 @@ cluster on Floci, floci-az and floci-gcp.
   credential exchanged a projected service-account token at floci-az's
   Entra, and Blob, with strict storage access on, accepted the resulting
   token and refused a request with no token or a forged one. What floci-az
-  doesn't emulate:
+  doesn't emulate, tracked in
+  [floci-io/floci-az#990](https://github.com/floci-io/floci-az/issues/990):
   - **The trust check.** Entra issues a token for any client assertion
     (even a string that isn't a JWT); federated identity credentials are
     stored but never checked. A wrong issuer, subject or audience can't be
@@ -771,7 +772,7 @@ cluster on Floci, floci-az and floci-gcp.
   until then that check is an exception with an expiry.
 - **Not yet proven on emulators:** Velero authenticating through workload
   identity on GCP (floci-gcp ran with a key), the Azure federated
-  credential's trust check (floci-az doesn't verify it), cross-region
+  credential's trust check (floci-az doesn't verify it; [#990](https://github.com/floci-io/floci-az/issues/990)), cross-region
   replication (each emulator
   has one local store), and snapshot behavior. The plan-layer rules (D6)
   still check those settings; they are proven only in adopters' clouds.

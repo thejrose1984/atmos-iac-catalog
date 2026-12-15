@@ -250,12 +250,35 @@ azurerm 5.16.0 can't create it (no Automatic SKU, and a required system node
 pool), so `azure/aks` creates the managed cluster with `azapi_resource`,
 pinned to one `Microsoft.ContainerService/managedClusters` API version, and
 uses typed azurerm resources for everything around it (identities, Key
-Vault, diagnostic settings, role assignments). Two things are unverified
-and are the first checks in PR 5: that the azapi provider can be pointed at
-floci-az, and that floci-az creates a cluster from an AKS Automatic request
-rather than only echoing its `sku`. If either fails, the Azure emulator leg
-plans `azure/aks` but applies only the resources around the cluster, as an
-exception with an expiry and an issue upstream. The plan rules for that one
+Vault, diagnostic settings, role assignments).
+
+**azapi on floci-az (checked 2026-12-15).** Terraform 1.14.9 and OpenTofu
+1.12.3, with azapi 2.14.0, planned and applied an AKS Automatic cluster
+(`Microsoft.ContainerService/managedClusters@2025-10-01`, SKU `Automatic`,
+tier `Standard`) on floci-az, read it back with no changes, and destroyed
+it. floci-az ran a real k3s cluster for it.
+- The emulator stack points azapi at floci-az with its `endpoint` setting
+  (a list: `resource_manager_endpoint` and
+  `active_directory_authority_host` both floci-az's address) and
+  `disable_instance_discovery = true`, and authenticates with floci-az's
+  client secret. The engine runs in a Linux container that trusts floci-az's
+  CA, and reaches floci-az as `localhost.floci.io`, which floci-az's
+  certificate covers.
+- floci-az stored the SKU, the network profile (Azure CNI Overlay with
+  Cilium), the upgrade channels and the system pool, but dropped
+  `oidcIssuerProfile` and `securityProfile.workloadIdentity`
+  ([floci-io/floci-az#990](https://github.com/floci-io/floci-az/issues/990)),
+  and `nodeProvisioningProfile`, `disableLocalAccounts` and `aadProfile`
+  (not yet filed with floci-az).
+- **The plan didn't show it.** azapi's `ignore_missing_property` is on by
+  default, so a property the service doesn't return never appears as a
+  change. The plan rules still check those settings, since they read the
+  planned `body`. To catch an emulator or cloud that ignores a setting,
+  the Azure leg also reads the cluster back after apply and compares the
+  properties floci-az keeps; the dropped ones are exceptions with an expiry
+  until floci-az stores them.
+
+The plan rules for that one
 resource read its `body` at the pinned API version (D6). When azurerm can
 create an AKS Automatic cluster, `azure/aks` moves to it in its own PR. The
 alternative, AKS Standard with node autoprovisioning, was rejected: it keeps
@@ -396,7 +419,10 @@ resolve under `stacks/`.
   as OpenTofu state encryption, in their own configuration.
 - **Tests use `.tftest.hcl`**, which both engines run.
 - **Lock files are not committed.** The two registries produce different
-  hashes, and adopters resolve their own.
+  hashes, and adopters resolve their own. In the azapi check (D2), a lock
+  file written by `tofu init` made Terraform refuse to run until it was
+  regenerated, so CI gives each engine its own working copy and runs
+  `init` there.
 
 ### D5. Providers pinned at the latest stable release
 
@@ -1552,9 +1578,9 @@ workspace and the GCP `_Default` bucket.
    on floci-gcp,
    with the D13 settings and plan rules for GKE.
 5. **Azure:** `azure/tfstate-backend`, `azure/network` and an AKS Automatic
-   `azure/aks` (azapi for the cluster, D2) on floci-az, after checking azapi
-   and the Automatic SKU against floci-az and a StandardV2 NAT gateway with
-   AKS Automatic (D2, D11). floci-az doesn't emulate `natGateways` today
+   `azure/aks` (azapi for the cluster, D2) on floci-az, with the read-back
+   check for the properties floci-az keeps, after checking a StandardV2 NAT
+   gateway with AKS Automatic (D11). floci-az doesn't emulate `natGateways` today
    ([floci-io/floci-az#985](https://github.com/floci-io/floci-az/issues/985)),
    so either the
    emulator gains it first or the NAT gateway is an expiring exception in

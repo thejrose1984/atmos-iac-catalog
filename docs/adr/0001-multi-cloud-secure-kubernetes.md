@@ -350,9 +350,16 @@ Choices inside D6:
   Azure CNI powered by Cilium on AKS, and Dataplane V2 on GKE. A Gatekeeper
   constraint requires every namespace outside the system namespaces to hold
   a default-deny `NetworkPolicy` for ingress and egress, so traffic is
-  allowed only by explicit policies. k3s enforces NetworkPolicy unless
-  started with `--disable-network-policy`, so the deny tests can run on the
-  emulators; PR 6 confirms this on all three.
+  allowed only by explicit policies. Because egress is denied too, every
+  namespace also needs an explicit DNS egress rule to kube-dns; the
+  constraint's message and the adopter guide say so.
+  - **Enforced on the emulators (checked 2026-12-15).** None of Floci,
+    floci-az or floci-gcp starts k3s (1.37) with `--disable-network-policy`,
+    and on all three a default-deny policy blocked pod-to-pod traffic, by
+    Service name and by pod IP. Adding an allow policy for one labelled
+    client (to the server, plus DNS) let that client through and kept a
+    second client blocked. The in-cluster deny tests (PR 6) can therefore
+    test network policy on every emulator.
 - **Pod Security exemptions are explicit.** Velero's node agent mounts
   `hostPath` volumes (the pods' volume directories) to back them up, which
   the `restricted` and `baseline` Pod Security levels refuse. The `velero`

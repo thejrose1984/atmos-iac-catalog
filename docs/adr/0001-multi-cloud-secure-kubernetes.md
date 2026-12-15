@@ -683,7 +683,7 @@ cluster on Floci, floci-az and floci-gcp.
   | Velero's credentials in CI | literal dummy keys | the public Azurite development key | a dummy service-account JSON whose `token_uri` is floci-gcp's `/token` |
   | Pods reach the emulator | by IP or container name (Floci's embedded DNS) | by IP only | by IP only |
   | Kopia repository | works through `s3Url` | works through `storageAccountURI` | Velero's Kopia GCS backend ignores `storeEndpoint` and calls real Google (401); works with `STORAGE_EMULATOR_HOST` set on Velero and its node agent |
-  | Immutability enforced | yes: Object Lock compliance mode refused a version delete | no: blob immutability policies return 501 Not Implemented | yes: a retention policy refused an object delete (403) |
+  | Immutability enforced | yes: Object Lock compliance mode refused a version delete | no: blob immutability policies return 501 Not Implemented ([#988](https://github.com/floci-io/floci-az/issues/988)) | yes: a retention policy refused an object delete (403) |
   | Default storage class | off, as on EKS; CI sets `FLOCI_SERVICES_EKS_DEFAULT_STORAGE_CLASS=true` | local-path | local-path |
 
 - **Emulator wiring stays in stack config (D7).** The emulator's address
@@ -692,8 +692,8 @@ cluster on Floci, floci-az and floci-gcp.
   workload identity and the real endpoints.
 - **Rollout.** All three legs are expected to become required (D7). The
   floci-az leg can't test backup immutability until floci-az implements it
-  (to be raised with floci-az); until then that check is an exception with an
-  expiry.
+  ([floci-io/floci-az#988](https://github.com/floci-io/floci-az/issues/988));
+  until then that check is an exception with an expiry.
 - **Not yet proven on emulators:** Velero authenticating through workload
   identity (the spike used dummy keys on every cloud, although Floci
   emulates IRSA and Pod Identity), cross-region replication (each emulator

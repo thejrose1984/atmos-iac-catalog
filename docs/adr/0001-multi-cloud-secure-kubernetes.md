@@ -1,4 +1,4 @@
-# ADR 0001: Multi-cloud secure Kubernetes on catalog-owned IaC, Atmos-driven, with OPA-enforced SOC 2 and CIS Level 1
+# ADR 0001: Multi-cloud secure Kubernetes on catalog-owned IaC, Atmos-driven, with OPA-enforced SOC 2 controls and optional CIS Level 1
 
 - **Status:** Proposed
 - **Date:** 2026-12-14 (updated 2026-12-15)
@@ -22,9 +22,13 @@ requirements are:
 1. **Atmos-driven and DRY.** Shared intent is declared once.
 2. **Catalog-owned IaC.** The catalog ships its own Terraform/OpenTofu
    components rather than vendoring third-party ones (see the findings below).
-3. **OPA enforces SOC 2 adherence and CIS Level 1** for a given cluster:
-   the CIS Amazon EKS, Azure Kubernetes Service (AKS) and Google
-   Kubernetes Engine (GKE) Benchmarks, Level 1 profile (D13).
+3. **OPA enforces the catalog's SOC 2 controls** for a given cluster. The
+   cluster can also be configured to meet **CIS Level 1** of the CIS Amazon
+   EKS, Azure Kubernetes Service (AKS) and Google Kubernetes Engine (GKE)
+   Benchmarks, which an adopter turns on and maps (D13). Neither makes a
+   cluster "compliant" by itself: SOC 2 is an audit of the adopter's
+   organization, and CIS conformance is shown with the adopter's own scan
+   results.
 4. **Engine-neutral.** Everything works on **both Terraform and OpenTofu**, and
    CI tests that.
 5. **Providers pinned at their latest stable release.**
@@ -126,9 +130,9 @@ exceptions that expire. This ADR adopts that pattern.
 - One statement of cluster security intent, not three hand-maintained copies.
 - Evidence an auditor can follow from a SOC 2 criterion to the code and the
   rule enforcing it.
-- Every CIS Level 1 item accounted for: met by the cloud provider, enforced
-  by the catalog, or left to the adopter with guidance. None is silently
-  skipped.
+- Secure by default without a CIS account: every setting a CIS Level 1
+  profile needs exists as a component input, so an adopter can turn CIS on
+  without editing catalog code.
 - No live cloud accounts, credentials or cloud cost anywhere in CI/CD.
 - Adopters can fork or vendor, deploy to any subset of the three clouds, and
   take later releases without fighting merge conflicts.
@@ -143,7 +147,7 @@ exceptions that expire. This ADR adopts that pattern.
 The catalog itself never applies to real clouds. Its deploy stacks are
 **validated examples** (`stacks/deploy/examples/`). "Deploy a secure cluster"
 means an adopter imports one `stacks/catalog/k8s/<cloud>` entry plus a
-compliance mixin and gets a compliant cluster. There are two supported ways to
+compliance mixin and gets a cluster with that profile's controls. There are two supported ways to
 adopt it:
 
 | | Vendor | Fork |
@@ -158,7 +162,8 @@ release without conflicts, the catalog owns `components/`, `stacks/catalog/`,
 `stacks/mixins/`, `stacks/schemas/`, `stacks/deploy/examples/`,
 `compliance/controls.yaml` and its own workflows. Adopters put their changes in
 paths the catalog never writes to: `stacks/deploy/<adopter>/`,
-`compliance/exceptions.d/<adopter>.yaml`, and workflows of their own. A fork
+`compliance/exceptions.d/<adopter>.yaml`, `compliance/cis.d/<adopter>/`
+(their CIS mapping, D13), and workflows of their own. A fork
 that edits upstream-owned files can, but then owns the conflicts. A CI lint in
 the catalog checks that no release writes to adopter-owned paths.
 
@@ -281,13 +286,14 @@ components/terraform/<legacy>/component.yaml        # vendored, legacy (D2)
 components/helmfile/k8s/{gatekeeper,velero,namespaces,external-secrets}/  # D6, D12, D13
 stacks/catalog/{aws,azure,gcp}/<component>.yaml
 stacks/catalog/k8s/{baseline,eks,aks,gke,gatekeeper,velero}.yaml
-stacks/mixins/compliance/{cis-level1,soc2}.yaml     # sets settings.compliance; soc2 imports cis-level1
+stacks/mixins/compliance/{soc2,cis-level1}.yaml     # sets settings.compliance; cis-level1 is opt-in (D13)
 stacks/mixins/availability/{standard,minimal}.yaml  # D12
 stacks/schemas/opa/{stack,plan,ci}/                 # Rego + tests
 stacks/deploy/examples/{aws,azure,gcp}/...          # catalog-owned (D1)
 stacks/deploy/<adopter>/...                         # adopter-owned (D1)
 compliance/controls.yaml  compliance/exceptions.yaml
-compliance/cis/{eks,aks,gke}-2.1.0.yaml             # every Level 1 item's status (D13)
+compliance/cis/schema.json                          # format of a CIS mapping (D13)
+compliance/cis.d/<adopter>/<cloud>-<version>.yaml   # adopter-owned CIS mapping (D1, D13)
 compliance/k8s-support.yaml                         # D5
 compliance/exceptions.d/<adopter>.yaml              # adopter-owned (D1)
 ```
@@ -352,17 +358,18 @@ resolve under `stacks/`.
   - each minor bump is its own PR, tested on the emulators like a provider
     major.
 
-### D6. OPA enforces SOC 2 and CIS Level 1 at three layers
+### D6. OPA enforces the SOC 2 controls at three layers
 
-SOC 2 is a set of criteria, not a technical benchmark; CIS Level 1 is a
-technical benchmark (D13). Each rule cites the **SOC 2 criterion** (CC6.x,
-CC7.x, and so on) and the **catalog control** it implements, and
-`compliance/controls.yaml` maps each catalog control to the CIS items it
-covers on each cloud (D13). Citations are written in `# METADATA`
+SOC 2 is a set of criteria, not a technical benchmark. Each rule cites the
+**SOC 2 criterion** (CC6.x, CC7.x, and so on) and the **catalog control** it
+implements. `compliance/controls.yaml` lists the catalog controls, the
+criteria each supports, and the CIS benchmark section it addresses (D13),
+without CIS item numbers. Citations are written in `# METADATA`
 `custom.controls`. Every ID cited must exist in `compliance/controls.yaml`,
-and a generated matrix in `docs/compliance.md` shows coverage per cloud for
-both SOC 2 and CIS Level 1. The SOC 2 mapping is the catalog's own reading
-of the criteria. An auditor confirms it for a real assessment.
+and a generated matrix in `docs/compliance.md` shows coverage per cloud.
+The controls list is the configuration standard SOC 2's CC7.1 asks for, and
+the mapping is the catalog's own reading of the criteria. The adopter's
+auditor judges both for a real assessment.
 
 | Layer | Tool | Checks | Runs |
 |---|---|---|---|
@@ -1077,13 +1084,28 @@ cluster on Floci, floci-az and floci-gcp.
   has one local store), and snapshot behavior. The plan-layer rules (D6)
   still check those settings; they are proven only in adopters' clouds.
 
-### D13. CIS Level 1 baseline
+### D13. CIS Level 1 is an optional layer
 
-**The target.** Every cluster the catalog builds meets the **Level 1**
-profile of the CIS Amazon EKS, Azure Kubernetes Service (AKS) and Google
-Kubernetes Engine (GKE) Benchmarks, **version 2.1.0** (current on
-2026-12-15). The `cis-level1` compliance mixin turns it on, and the `soc2`
-mixin imports it, so every SOC 2 stack is also a CIS Level 1 stack.
+**The split.** The catalog's defaults and SOC 2 controls already cover what
+the CIS Level 1 profile of the CIS Amazon EKS, Azure Kubernetes Service
+(AKS) and Google Kubernetes Engine (GKE) Benchmarks configures (version
+2.1.0 on 2026-12-15), and in places go further. What CIS adds on top is
+paperwork and tooling: an item-by-item mapping built from benchmark
+documents that need a CIS account, node-level scans that only run in a real
+cloud, and an update whenever CIS publishes a new version. That cost
+belongs to the adopters who are audited against CIS, so:
+
+- **The catalog ships the settings and the controls, not the CIS claim.**
+  Every setting in the table below is a component input with a default at
+  least as strict as Level 1, so turning CIS on never means editing catalog
+  code (D1). The `soc2` mixin doesn't require CIS, and CIS isn't a release
+  gate for the catalog.
+- **An adopter turns CIS on** by importing the `cis-level1` mixin and adding
+  its mapping under `compliance/cis.d/<adopter>/`. With the mixin on, the
+  stack layer refuses any setting below Level 1, and the mapping check
+  below runs in the adopter's CI.
+- **The catalog never claims compliance.** It says it provides controls
+  that support SOC 2 and can be configured to meet CIS Level 1.
 
 - **Scope.** The catalog builds EKS with managed node groups, AKS with
   standard node pools and GKE Standard. EKS Auto Mode, AKS Automatic and
@@ -1093,16 +1115,16 @@ mixin imports it, so every SOC 2 stack is also a CIS Level 1 stack.
   policies, KMS secrets encryption, a private API endpoint and workload
   identity are Level 2 items), the default stays, and the mapping records
   the item as met beyond Level 1.
-  Adopters can't lower a default below Level 1 on a `cis-level1` stack.
-- **New benchmark versions** are adopted in their own PR, like a provider
-  major (D5): the mapping files are updated from the new document, and the
-  checks below must pass.
+- **New benchmark versions** are the adopter's to adopt: they update their
+  mapping from the new document. The catalog updates the table below when a
+  new version adds a setting the components don't expose yet.
 
-**Every Level 1 item has a recorded status.**
-`compliance/cis/<cloud>-2.1.0.yaml` lists every Level 1 item of that
-cloud's benchmark by number, with the catalog's own one-line summary (the
-catalog doesn't copy CIS text, which is published only to CIS account
-holders) and one status:
+**The adopter's mapping gives every Level 1 item a status.**
+`compliance/cis.d/<adopter>/<cloud>-<version>.yaml`, in the format of
+`compliance/cis/schema.json`, lists every Level 1 item of that cloud's
+benchmark by number, with the adopter's own one-line summary (CIS publishes
+its text only to account holders, so the catalog ships none) and one
+status:
 
 - `provider`: the cloud manages it (the control plane, and the node OS on
   GKE), with a link to the provider's statement;
@@ -1112,11 +1134,11 @@ holders) and one status:
   guidance in the adopter guide;
 - `not-applicable`: with the reason.
 
-A CI check fails if a Level 1 item has no status, if a `catalog` item
-names no rule, or if a rule cites an item that isn't in the file. The
-mapping is built in PR 2 from the CIS documents, which a maintainer
-downloads with a CIS account; until then this section is the design and the
-file is the proof.
+The catalog ships a check, run when the `cis-level1` mixin is on, that
+fails if a Level 1 item has no status, if a `catalog` item names a control
+that isn't in `compliance/controls.yaml`, or if the mapping doesn't match
+the schema. The catalog tests the check against a fixture mapping with
+made-up items, so it needs no CIS content of its own.
 
 **Controls, by benchmark section.** The table names the decisions; item
 numbers live only in the mapping files, because they differ per cloud and
@@ -1195,8 +1217,9 @@ workspace and the GCP `_Default` bucket.
   only be measured on real EKS, AKS and GKE nodes. The emulators' k3s
   nodes are configured differently, so a scan there would prove nothing.
   The catalog ships a kube-bench Job, run with the newest profile kube-bench
-  supports (today EKS 1.8.0, AKS 1.8 and GKE 1.9.0), and the mapping files
-  record which 2.1.0 items that profile doesn't cover. Adopters with a CIS
+  supports (today EKS 1.8.0, AKS 1.8 and GKE 1.9.0), and the adopter's
+  mapping records which items of their benchmark version that profile
+  doesn't cover. Adopters with a CIS
   SecureSuite membership can run CIS-CAT Pro against 2.1.0 instead. The
   results, together with Gatekeeper's audit report, are the adopter's CIS
   evidence.
@@ -1222,8 +1245,9 @@ workspace and the GCP `_Default` bucket.
 - Adopters take only the clouds they use, and their CI tests only those.
 - A zone failure is survivable by default, and regional recovery is a tested
   apply plus restore, the same on every cloud.
-- CIS Level 1 is accounted for item by item on each cloud, and a CI check
-  keeps the mapping complete.
+- Every setting CIS Level 1 needs is a component input, so adopters
+  audited against CIS turn it on without forking component code, and the
+  catalog itself needs no CIS account.
 
 **Negative / risks**
 
@@ -1261,9 +1285,9 @@ workspace and the GCP `_Default` bucket.
   conflict-free only while adopters stay out of upstream-owned files.
 - **Recovery with `backup-restore` takes hours.** Adopters with tighter RTOs
   need `warm-standby` and its second running cluster.
-- **CIS content isn't public.** Building and updating the mapping needs a
-  CIS account, and the catalog can publish only item numbers and its own
-  summaries. kube-bench trails the current benchmarks (it supports at most
+- **CIS is left to adopters.** An adopter audited against CIS builds and
+  maintains its own mapping, which needs a CIS account, and its own
+  evidence. kube-bench trails the current benchmarks (it supports at most
   EKS 1.8.0, AKS 1.8 and GKE 1.9.0), so node-level evidence comes from an
   older profile plus a recorded difference, or from CIS-CAT Pro.
 - **Node-level CIS items are proven only in adopters' clouds.** The
@@ -1324,9 +1348,8 @@ workspace and the GCP `_Default` bucket.
    - the `account-map` `included_paths` fix.
 2. **Policy scaffolding:** `schemas.opa` in `atmos.yaml`, the control catalog,
    the exceptions file, stack-layer Rego with `opa test`, the shared-interface
-   lint, and the matrix generator. Also the CIS 2.1.0 mapping files for all
-   three benchmarks, built from the CIS documents, the `cis-level1` mixin,
-   and the mapping completeness check (D13).
+   lint, and the matrix generator. Also the optional `cis-level1` mixin,
+   the CIS mapping schema, and the mapping check with its fixture (D13).
 3. **AWS:** `aws/tfstate-backend`, `aws/network` (D11) and `aws/eks`, with
    tests, plan rules, the `standard`/`minimal` profiles and a Floci
    plan/apply on both engines. `aws/eks` creates the cluster's IAM OIDC
@@ -1361,7 +1384,8 @@ workspace and the GCP `_Default` bucket.
 10. **Adoption:** the fork/vendor path split and its lint, the
     `live-deploy-workflows.yaml` allowance, and an adopter guide covering both
     modes and how to pick clouds (D1).
-11. **Docs:** `docs/compliance.md` matrix (SOC 2 and CIS Level 1), the README and `CLAUDE.md` rewrite
+11. **Docs:** `docs/compliance.md` matrix, a guide to turning on CIS Level 1
+    and building the mapping, the README and `CLAUDE.md` rewrite
    for the new model, and the migration guide.
 
 ## Open questions

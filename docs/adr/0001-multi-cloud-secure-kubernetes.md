@@ -629,9 +629,22 @@ cut a cluster off.
   - The bucket is replicated to, or located in, a region other than the
     cluster's: S3 cross-region replication, Azure geo-redundant storage, or a
     GCS dual-region or multi-region bucket.
-  - Backups are immutable for their retention period (S3 Object Lock, Azure
-    immutable blob storage, GCS retention policy), so ransomware or a
-    mistaken delete can't remove them.
+  - Backups are protected for their retention period, so ransomware or a
+    mistaken delete can't remove them for good. Velero overwrites each
+    backup's `velero-backup.json` when it finalizes the backup, and Kopia
+    deletes and rewrites blobs in normal operation, so the control must
+    keep old versions rather than refuse writes:
+    - AWS: S3 Object Lock, which needs versioning; an overwrite becomes a
+      new version and a delete adds a delete marker.
+    - Azure: version-level immutability (versioning on). Container-level
+      time-based retention refuses overwrites and deletes, so it can't
+      be used.
+    - GCP: soft delete at its 90-day maximum. A bucket retention policy
+      refuses overwrites and deletes, which breaks Velero and Kopia
+      (D12), and GCS has no per-version lock that Velero or Kopia sets.
+      Soft delete isn't WORM storage: recovery is a manual roll-back
+      (below), and whether an admin can shorten or purge soft-deleted
+      objects needs checking before the GCP component relies on it.
   - Backups include Kubernetes Secrets, so they are encrypted with a key
     that remains usable when the primary region is lost: an AWS multi-region
     key, a Cloud KMS multi-region key ring, or a Key Vault in the DR region.
@@ -683,7 +696,7 @@ cluster on Floci, floci-az and floci-gcp.
   | Velero's credentials in CI | EKS Pod Identity or IRSA (both proven, with IAM enforcement on); no keys | AKS workload identity, no keys; floci-az doesn't check the federated credential ([#990](https://github.com/floci-io/floci-az/issues/990)) | Workload Identity Federation for Kubernetes (`external_account` file, projected token) with direct bucket access, under IAM enforcement; no keys |
   | Pods reach the emulator | by IP or container name (Floci's embedded DNS) | by IP; by Azure's own host names through a CoreDNS override | by IP; by Google's own host names through a CoreDNS override |
   | Kopia repository | works through `s3Url` | works through `storageAccountURI` | Kopia's GCS backend has no endpoint setting; it reaches floci-gcp through the DNS override. `STORAGE_EMULATOR_HOST` also works but sends no credentials, so it fails under IAM enforcement |
-  | Immutability enforced | yes: Object Lock compliance mode refused a version delete | no: blob immutability policies return 501 Not Implemented ([#988](https://github.com/floci-io/floci-az/issues/988)) | yes: a retention policy refused an object delete (403) |
+  | Immutability control enforced by the emulator | yes: Object Lock compliance mode refused a version delete | no: blob immutability policies return 501 Not Implemented ([#988](https://github.com/floci-io/floci-az/issues/988)) | yes: a retention policy refused an object delete (403) |
   | Default storage class | off, as on EKS; CI sets `FLOCI_SERVICES_EKS_DEFAULT_STORAGE_CLASS=true` | local-path | local-path |
 
 - **Workload identity on Floci (2026-12-15).** Velero ran keyless on Floci
@@ -807,6 +820,21 @@ cluster on Floci, floci-az and floci-gcp.
   the Floci, floci-az and floci-gcp settings above and the DNS overrides
   live only in the emulator stacks. Production stacks use workload identity and
   the real endpoints.
+- **Immutability with Velero on floci-gcp (2026-12-15).**
+  - **Bucket retention policy (one day):** Velero's finalizer could not
+    overwrite `velero-backup.json` (`403 … subject to the bucket's retention
+    policy`), so the backup stayed in `FinalizingPartiallyFailed`, retrying
+    forever. Kopia could not delete its session marker, so the repository
+    never initialized and no volume data was backed up.
+  - **Soft delete (90 days), no retention policy:** backup and restore
+    worked. After `velero backup delete`, the backup's 9 objects and
+    Kopia's 6 were all soft-deleted, not gone. Undeleting them brought the
+    backup back to Velero, but Kopia answered `snapshot not found`: a Kopia
+    delete also writes new index and manifest blobs recording the deletion.
+    Recovery worked once Kopia's prefix was rolled back to just before the
+    delete (undelete the removed objects, delete the blobs written by the
+    delete); the second cluster then restored the backup with identical
+    data. The GCP restore runbook covers this roll-back.
 - **Rollout.** All three legs are expected to become required (D7). The
   floci-az leg can't test backup immutability until floci-az implements it
   ([floci-io/floci-az#988](https://github.com/floci-io/floci-az/issues/988));

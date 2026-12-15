@@ -664,31 +664,40 @@ infrastructure) and A1.3 (recovery testing):
 up a workload, including a persistent volume, from one k3s cluster to the
 emulator's object storage, restores it into a second cluster, and checks the
 data. This is also the SOC 2 evidence that restores are tested, not just
-configured. What the emulators allow (checked against their source and docs,
-and Velero 1.19.0 with plugins 1.14.5, on 2026-12-15; not yet run):
+configured. A local spike on 2026-12-15 ran exactly this on all three
+emulators (Velero 1.19.0, plugins 1.14.5, the emulators' `latest` images):
+volume data written before the backup came back identical in the second
+cluster on Floci, floci-az and floci-gcp.
 
 - **File-system backup, not the data mover.** No emulator offers CSI volume
   snapshots: their k3s clusters provision volumes with the local-path
-  provisioner. Velero skips `hostPath` volumes, which local-path creates by
-  default, so the CI storage class sets local-path's `local` volume type.
-  Without it, the test would pass while backing up no volume data.
-- **Per cloud:**
+  provisioner. Velero skips `hostPath` volumes, but local-path v0.0.35 (the
+  version k3s bundles) created `local` volumes, which Velero backed up. The
+  test still asserts that every volume has a completed pod volume backup with
+  data, so a provisioner change can't make it pass while backing up nothing.
+- **Per cloud, as run:**
 
   | | Floci (AWS) | floci-az | floci-gcp |
   |---|---|---|---|
-  | Object store and Velero setting | S3, `s3Url` + `s3ForcePathStyle` | Blob, `storageAccountURI` | GCS, `storeEndpoint` |
-  | Velero's credentials | workload identity: Floci emulates IRSA and Pod Identity and injects its endpoint into pods | a literal dummy account key (`storageAccountKeyEnvVar`); no workload identity emulation found | a dummy service-account JSON whose token endpoint is floci-gcp's `/token` |
-  | Pods reaching the emulator | documented | to confirm | to confirm |
-  | Kopia repository | uses `s3Url` | uses `storageAccountURI` | no endpoint option in Velero's Kopia GCS backend; may work through `STORAGE_EMULATOR_HOST`, to confirm |
+  | Object store and Velero setting | S3, `s3Url` + `s3ForcePathStyle` | Blob, `storageAccountURI` + `storageAccountKeyEnvVar` | GCS, `storeEndpoint` |
+  | Velero's credentials in CI | literal dummy keys | the public Azurite development key | a dummy service-account JSON whose `token_uri` is floci-gcp's `/token` |
+  | Pods reach the emulator | by IP or container name (Floci's embedded DNS) | by IP only | by IP only |
+  | Kopia repository | works through `s3Url` | works through `storageAccountURI` | Velero's Kopia GCS backend ignores `storeEndpoint` and calls real Google (401); works with `STORAGE_EMULATOR_HOST` set on Velero and its node agent |
+  | Immutability enforced | yes: Object Lock compliance mode refused a version delete | no: blob immutability policies return 501 Not Implemented | yes: a retention policy refused an object delete (403) |
+  | Default storage class | off, as on EKS; CI sets `FLOCI_SERVICES_EKS_DEFAULT_STORAGE_CLASS=true` | local-path | local-path |
 
-- **Rollout.** The Floci leg comes first and is required. The floci-az and
-  floci-gcp legs start non-blocking (D7) until the items marked "to confirm"
-  pass, and the Release PR gate counts them only once they are required.
-  Their credentials differ from production (workload identity), so the
-  authentication path is proven end to end only on AWS.
-- **Not provable on emulators:** cross-region replication (each emulator has
-  one local store), immutability (whether Object Lock or immutable blobs are
-  enforced is unchecked), and snapshot behavior. The plan-layer rules (D6)
+- **Emulator wiring stays in stack config (D7).** The emulator's address
+  (an IP for floci-az and floci-gcp), `STORAGE_EMULATOR_HOST` and the dummy
+  credentials live only in the emulator stacks. Production stacks use
+  workload identity and the real endpoints.
+- **Rollout.** All three legs are expected to become required (D7). The
+  floci-az leg can't test backup immutability until floci-az implements it
+  (to be raised with floci-az); until then that check is an exception with an
+  expiry.
+- **Not yet proven on emulators:** Velero authenticating through workload
+  identity (the spike used dummy keys on every cloud, although Floci
+  emulates IRSA and Pod Identity), cross-region replication (each emulator
+  has one local store), and snapshot behavior. The plan-layer rules (D6)
   still check those settings; they are proven only in adopters' clouds.
 
 ## Consequences
@@ -853,7 +862,6 @@ and Velero 1.19.0 with plugins 1.14.5, on 2026-12-15; not yet run):
   [floci-io/floci-az#985](https://github.com/floci-io/floci-az/issues/985);
   until it lands, the gap is an exception with an expiry (D7).
 - **DNS failover component:** ship one per cloud, or leave DNS to adopters?
-- **Velero on floci-az and floci-gcp:** confirm, with a local spike before
-  PR 8, that pods in their k3s clusters reach the emulator, that Kopia works
-  against floci-gcp's GCS, and whether the emulators enforce Object Lock or
-  immutable blobs (D12).
+- **Velero with workload identity on Floci:** the 2026-12-15 spike proved
+  backup and restore with dummy keys. Whether Velero works through Floci's
+  IRSA or Pod Identity emulation needs checking before PR 8 (D12).

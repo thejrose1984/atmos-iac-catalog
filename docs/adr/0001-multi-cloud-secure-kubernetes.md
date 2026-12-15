@@ -680,7 +680,7 @@ cluster on Floci, floci-az and floci-gcp.
   | | Floci (AWS) | floci-az | floci-gcp |
   |---|---|---|---|
   | Object store and Velero setting | S3, `s3Url` + `s3ForcePathStyle` | Blob, `storageAccountURI` + `storageAccountKeyEnvVar` | GCS, `storeEndpoint` |
-  | Velero's credentials in CI | EKS Pod Identity or IRSA (both proven); no keys | the public Azurite development key | a dummy service-account JSON whose `token_uri` is floci-gcp's `/token` |
+  | Velero's credentials in CI | EKS Pod Identity or IRSA (both proven, with IAM enforcement on); no keys | the public Azurite development key | a dummy service-account JSON whose `token_uri` is floci-gcp's `/token` |
   | Pods reach the emulator | by IP or container name (Floci's embedded DNS) | by IP only | by IP only |
   | Kopia repository | works through `s3Url` | works through `storageAccountURI` | Velero's Kopia GCS backend ignores `storeEndpoint` and calls real Google (401); works with `STORAGE_EMULATOR_HOST` set on Velero and its node agent |
   | Immutability enforced | yes: Object Lock compliance mode refused a version delete | no: blob immutability policies return 501 Not Implemented ([#988](https://github.com/floci-io/floci-az/issues/988)) | yes: a retention policy refused an object delete (403) |
@@ -700,11 +700,28 @@ cluster on Floci, floci-az and floci-gcp.
   - An IAM OIDC provider for the cluster's issuer, created explicitly as on
     real AWS. `aws/eks` creates it, so CI exercises that code.
   - `FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED=true`. It is off by default, and
-    without it Floci doesn't evaluate role permission policies: the spike
-    proved the trust policy but not that Velero's S3 policy is
-    least-privilege. The emulator stacks turn enforcement on so a missing
-    or excess permission is caught in CI. Velero hasn't yet been run with
-    enforcement on; PR 8 does that first.
+    without it Floci doesn't evaluate role permission policies, so a role
+    with too few permissions would still pass. Floci doesn't check the
+    `test` key that CI's own calls use, so only the roles the pods assume
+    are checked.
+- **IAM enforcement on Floci (2026-12-15).** With enforcement on, the same
+  backup (Pod Identity) and restore (IRSA) passed with identical volume
+  data. Velero's role had only these S3 permissions, no `s3:*`:
+  `GetObject`, `PutObject`, `DeleteObject`, `AbortMultipartUpload` and
+  `ListMultipartUploadParts` on the bucket's objects, and `ListBucket` on
+  the bucket. These are the S3 actions from the Velero AWS plugin's docs;
+  the EC2 snapshot actions are left out, because Velero uses file-system
+  backup. Floci evaluated the policy for both pods:
+  - Without `s3:PutObject`, the backup failed with `AccessDenied` for the
+    assumed Pod Identity session, in the Velero server and in Kopia.
+  - Without `s3:ListBucket`, the IRSA cluster's backup storage location
+    became `Unavailable` with `AccessDenied`.
+
+  The run shows these permissions are enough, not that each is needed:
+  `DeleteObject` and the two multipart actions are used only to delete a
+  backup, for Kopia maintenance and for large uploads, which the spike
+  didn't do. The CI test for D12 also deletes a backup and runs Kopia
+  maintenance, so a missing permission there fails too.
 - **Emulator wiring stays in stack config (D7).** The emulator's address
   (an IP for floci-az and floci-gcp), `STORAGE_EMULATOR_HOST`, the Floci
   settings above and the dummy credentials for floci-az and floci-gcp live
@@ -716,7 +733,7 @@ cluster on Floci, floci-az and floci-gcp.
   until then that check is an exception with an expiry.
 - **Not yet proven on emulators:** Velero authenticating through workload
   identity on Azure and GCP (floci-az and floci-gcp ran with keys),
-  Velero's IAM permissions with Floci's enforcement on, cross-region replication (each emulator
+  cross-region replication (each emulator
   has one local store), and snapshot behavior. The plan-layer rules (D6)
   still check those settings; they are proven only in adopters' clouds.
 

@@ -861,8 +861,8 @@ cluster on Floci, floci-az and floci-gcp.
   immutability, and recovery from a deleted backup there. floci-az stores
   the blob versioning and soft-delete settings but doesn't run them
   (checked 2026-12-15): an overwrite keeps no previous version, a delete
-  is permanent and Undelete Blob is `501`. Versioning (floci-az issue to
-  be filed) comes first; immutability itself is
+  is permanent and Undelete Blob is `501`. Versioning
+  ([#991](https://github.com/floci-io/floci-az/issues/991)) comes first; immutability itself is
   [#988](https://github.com/floci-io/floci-az/issues/988). Velero through GKE's own workload
   identity (the metadata server; floci-gcp has none, so CI uses
   federation), Velero impersonating a service account on GCP (Kopia's

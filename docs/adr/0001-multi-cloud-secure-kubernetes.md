@@ -784,7 +784,8 @@ cluster on Floci, floci-az and floci-gcp.
   access to the bucket rather than impersonating a service account:
   floci-gcp's `generateAccessToken` accepts only the
   `devstorage.read_write` and `cloud-platform` scopes, and Kopia asks for
-  `devstorage.full_control` (tracked in a floci-gcp issue, to be filed).
+  `devstorage.full_control`
+  ([floci-io/floci-gcp#970](https://github.com/floci-io/floci-gcp/issues/970)).
   Real GCP supports direct access too. What the floci-gcp emulator stacks
   need:
   - `FLOCI_GCP_SERVICES_IAM_AUTHORIZATION_MODE=enforce` and
@@ -813,7 +814,7 @@ cluster on Floci, floci-az and floci-gcp.
 - **Not yet proven on emulators:** Velero through GKE's own workload
   identity (the metadata server; floci-gcp has none, so CI uses
   federation), Velero impersonating a service account on GCP (Kopia's
-  scope is refused), the Azure federated
+  scope is refused; [floci-gcp#970](https://github.com/floci-io/floci-gcp/issues/970)), the Azure federated
   credential's trust check (floci-az doesn't verify it; [#990](https://github.com/floci-io/floci-az/issues/990)), cross-region
   replication (each emulator
   has one local store), and snapshot behavior. The plan-layer rules (D6)

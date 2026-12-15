@@ -269,7 +269,7 @@ it. floci-az ran a real k3s cluster for it.
   `oidcIssuerProfile` and `securityProfile.workloadIdentity`
   ([floci-io/floci-az#990](https://github.com/floci-io/floci-az/issues/990)),
   and `nodeProvisioningProfile`, `disableLocalAccounts` and `aadProfile`
-  (not yet filed with floci-az).
+  ([floci-io/floci-az#994](https://github.com/floci-io/floci-az/issues/994)).
 - **The plan didn't show it.** azapi's `ignore_missing_property` is on by
   default, so a property the service doesn't return never appears as a
   change. The plan rules still check those settings, since they read the

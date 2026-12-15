@@ -813,7 +813,7 @@ cluster on Floci, floci-az and floci-gcp.
   | | Floci (AWS) | floci-az | floci-gcp |
   |---|---|---|---|
   | Object store and Velero setting | S3, `s3Url` + `s3ForcePathStyle` | Blob, `storageAccountURI` + `useAAD=true` + `caCert` | GCS at Google's own host name; no `storeEndpoint` |
-  | Velero's credentials in CI | EKS Pod Identity or IRSA (both proven, with IAM enforcement on); no keys | AKS workload identity, no keys; floci-az doesn't check the federated credential ([#990](https://github.com/floci-io/floci-az/issues/990)) or role assignments | Workload Identity Federation for Kubernetes (`external_account` file, projected token) with direct bucket access, under IAM enforcement; no keys |
+  | Velero's credentials in CI | EKS Pod Identity or IRSA (both proven, with IAM enforcement on); no keys | AKS workload identity, no keys; floci-az doesn't check the federated credential ([#990](https://github.com/floci-io/floci-az/issues/990)) or role assignments ([#993](https://github.com/floci-io/floci-az/issues/993)) | Workload Identity Federation for Kubernetes (`external_account` file, projected token) with direct bucket access, under IAM enforcement; no keys |
   | Pods reach the emulator | by IP or container name (Floci's embedded DNS) | by IP; by Azure's own host names through a CoreDNS override | by IP; by Google's own host names through a CoreDNS override |
   | Kopia repository | works through `s3Url` | works through `storageAccountURI` | Kopia's GCS backend has no endpoint setting; it reaches floci-gcp through the DNS override. `STORAGE_EMULATOR_HOST` also works but sends no credentials, so it fails under IAM enforcement |
   | Immutability control enforced by the emulator | yes: Object Lock compliance mode refused a version delete, and Velero and Kopia ran on a locked bucket | no: blob immutability policies return 501 Not Implemented ([#988](https://github.com/floci-io/floci-az/issues/988)) | objects: yes, soft delete behaves as GCS documents (no early purge; policy changes don't shorten it). Buckets: no, a deleted bucket is gone for good ([#971](https://github.com/floci-io/floci-gcp/issues/971)). A retention policy is enforced too, but breaks Velero (below) |
@@ -875,7 +875,8 @@ cluster on Floci, floci-az and floci-gcp.
     identity webhook would inject (client ID, tenant, authority host and a
     projected token) to the Velero server and node agent.
   - **Role assignments (checked 2026-12-15).** floci-az stores role
-    assignments but never evaluates them, as its RBAC docs say. With strict
+    assignments but never evaluates them, as its RBAC docs say
+    ([floci-io/floci-az#993](https://github.com/floci-io/floci-az/issues/993)). With strict
     storage access on, a token for a service principal with no role
     assignment created a container and wrote, read and deleted a blob;
     only a request with no token was refused (`401`). So the test that
@@ -910,7 +911,8 @@ cluster on Floci, floci-az and floci-gcp.
     untested; PR 8 proves it before the requirement is enforced.
 - **Workload identity on floci-gcp (2026-12-15).** floci-gcp stores a GKE
   cluster's `workloadIdentityConfig.workloadPool` but doesn't run GKE's
-  metadata server, which is what Velero uses on real GKE.
+  metadata server, which is what Velero uses on real GKE
+  ([floci-io/floci-gcp#973](https://github.com/floci-io/floci-gcp/issues/973)).
   Checked 2026-12-15 on a cluster with the node pool's
   `GKE_METADATA` mode: from a pod using a Kubernetes service account
   annotated with `iam.gke.io/gcp-service-account`, `metadata.google.internal`
@@ -1011,8 +1013,8 @@ cluster on Floci, floci-az and floci-gcp.
   ([#991](https://github.com/floci-io/floci-az/issues/991)) comes first; immutability itself is
   [#988](https://github.com/floci-io/floci-az/issues/988). Velero through GKE's own workload
   identity (the metadata server; floci-gcp has none, so CI uses
-  federation), Velero's Azure role assignment (floci-az
-  doesn't evaluate roles), Velero impersonating a service account on GCP (Kopia's
+  federation; [floci-gcp#973](https://github.com/floci-io/floci-gcp/issues/973)), Velero's Azure role assignment (floci-az
+  doesn't evaluate roles; [#993](https://github.com/floci-io/floci-az/issues/993)), Velero impersonating a service account on GCP (Kopia's
   scope is refused; [floci-gcp#970](https://github.com/floci-io/floci-gcp/issues/970)), the Azure federated
   credential's trust check (floci-az doesn't verify it; [#990](https://github.com/floci-io/floci-az/issues/990)), cross-region
   replication (each emulator

@@ -643,8 +643,29 @@ cut a cluster off.
       refuses overwrites and deletes, which breaks Velero and Kopia
       (D12), and GCS has no per-version lock that Velero or Kopia sets.
       Soft delete isn't WORM storage: recovery is a manual roll-back
-      (below), and whether an admin can shorten or purge soft-deleted
-      objects needs checking before the GCP component relies on it.
+      (below). Google's documentation (checked 2026-12-15) says no one can
+      purge a soft-deleted object early, and shortening or disabling the
+      policy doesn't shorten objects already soft-deleted; deleting the
+      bucket soft-deletes it too. Two gaps remain, and `gcp/backup-storage`
+      closes them:
+      - Anyone with `storage.buckets.update` can set the duration to 0,
+        and later deletes are then permanent. The adopter enforces the
+        organization policy `constraints/storage.softDeletePolicySeconds`
+        at the organization or folder, allowing only `7776000` (90 days),
+        and keeps `orgpolicy.policyAdmin` away from the people who run
+        the backup project. The component's documentation states this
+        prerequisite; a project-level policy alone would not stop the
+        project's own admins.
+      - Deleting the project keeps soft-delete buckets only for the
+        project recovery window (30 days) if that is shorter than the
+        soft-delete duration. The component puts a lien on the backup
+        project so it can't be deleted while the lien exists.
+
+      Velero's identity gets object permissions only
+      (`roles/storage.objectAdmin`), not `storage.buckets.update`, so a
+      compromised Velero can only make deletes that soft delete keeps.
+      During an incident, pausing hard deletions on the bucket keeps
+      soft-deleted objects past their retention duration.
   - Backups include Kubernetes Secrets, so they are encrypted with a key
     that remains usable when the primary region is lost: an AWS multi-region
     key, a Cloud KMS multi-region key ring, or a Key Vault in the DR region.

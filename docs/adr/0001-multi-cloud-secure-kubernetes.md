@@ -13,9 +13,11 @@ configuration and `component.yaml` manifests pointing at upstream (mostly
 Cloud Posse) components, never Terraform code. It covers remote state, the AWS
 Organization tiers and a SOC 2-oriented VPC.
 
-We want it to be an internal developer platform (IDP) that deploys a **secure
-Kubernetes cluster on AWS (EKS), Azure (AKS) and GCP (GKE)**, with these
-requirements:
+We want it to be an internal developer platform (IDP) that can deploy a
+**secure Kubernetes cluster on AWS (EKS), Azure (AKS) and GCP (GKE)**. "Can"
+matters: the catalog supports all three, but each team that adopts it, by
+forking or by vendoring, decides which clouds it actually deploys to. The
+requirements are:
 
 1. **Atmos-driven and DRY.** Shared intent is declared once.
 2. **Catalog-owned IaC.** The catalog ships its own Terraform/OpenTofu
@@ -28,6 +30,12 @@ requirements:
    AWS, floci-az, floci-gcp), never against live cloud accounts.
 7. **Dependabot raises remediation PRs automatically**, and every one still
    needs a person's approval before it merges.
+8. **Adopters choose their clouds and how they adopt.** A team can fork the
+   repo or vendor its tagged components, and can deploy to one, two or all
+   three clouds. Nothing assumes all three.
+9. **HA and DR are part of the cluster design.** Networking and clusters
+   survive the loss of a zone by default, and a cluster can be recovered in
+   another region of the same cloud.
 
 ### Findings that shape this decision (checked 2026-12-14)
 
@@ -91,20 +99,45 @@ exceptions that expire. This ADR adopts that pattern.
 - Evidence an auditor can follow from a SOC 2 criterion to the code and the
   rule enforcing it.
 - No live cloud accounts, credentials or cloud cost anywhere in CI/CD.
-- Consumers keep vendoring pinned tags of the catalog.
+- Adopters can fork or vendor, deploy to any subset of the three clouds, and
+  take later releases without fighting merge conflicts.
 - Both engines work, proven on every PR.
+- No single zone failure takes down a cluster, and recovery to another region
+  is planned and tested, not improvised.
 
 ## Decision
 
-### D1. The repo is a vendorable catalog that ships its own code
+### D1. A catalog that ships its own code, adopted by fork or vendor
 
-The catalog still never applies to real clouds. Consumers vendor **this repo's
-components** by tag (`atmos vendor pull` from
-`github.com/thejrose1984/atmos-iac-catalog//components/terraform/<cloud>/<name>?ref=vX.Y.Z`)
-and apply from their own repos. Deploy stacks here are **validated examples**.
-"Deploy a secure cluster" means a consumer imports one
-`stacks/catalog/k8s/<cloud>` entry plus a compliance mixin and gets a compliant
-cluster.
+The catalog itself never applies to real clouds. Its deploy stacks are
+**validated examples** (`stacks/deploy/examples/`). "Deploy a secure cluster"
+means an adopter imports one `stacks/catalog/k8s/<cloud>` entry plus a
+compliance mixin and gets a compliant cluster. There are two supported ways to
+adopt it:
+
+| | Vendor | Fork |
+|---|---|---|
+| How | `atmos vendor pull` of this repo's components by tag (`github.com/thejrose1984/atmos-iac-catalog//components/terraform/<cloud>/<name>?ref=vX.Y.Z`) into the adopter's own repo | a GitHub fork (or a clone) of the whole repo |
+| Adopter's stacks live in | their own repo | `stacks/deploy/<adopter>/`, beside the examples |
+| Taking a new release | bump `ref` | merge the upstream release tag |
+| Gets | components only; brings its own stacks, policies and CI | everything: components, catalog stacks, policies, CI |
+
+**Upstream-owned and adopter-owned paths.** So that a fork can merge each
+release without conflicts, the catalog owns `components/`, `stacks/catalog/`,
+`stacks/mixins/`, `stacks/schemas/`, `stacks/deploy/examples/`,
+`compliance/controls.yaml` and its own workflows. Adopters put their changes in
+paths the catalog never writes to: `stacks/deploy/<adopter>/`,
+`compliance/exceptions.d/<adopter>.yaml`, and workflows of their own. A fork
+that edits upstream-owned files can, but then owns the conflicts. A CI lint in
+the catalog checks that no release writes to adopter-owned paths.
+
+**Cloud choice is by import, not by flag.** An adopter deploys to a cloud by
+importing that cloud's catalog entries in its deploy stacks. A cloud it never
+imports costs it nothing: each cloud's components live in their own folders,
+so their providers are never downloaded, and a fork doesn't have to delete the
+other clouds' code. Shared pieces (the D3 interface, the Gatekeeper library,
+the control catalog) don't assume any particular cloud, and the compliance
+matrix reports coverage for each cloud an adopter uses.
 
 ### D2. Catalog-owned components, built on provider resources
 
@@ -113,9 +146,12 @@ resources:
 
 | Cloud | State | Network | Cluster |
 |---|---|---|---|
-| AWS | `aws/tfstate-backend` (S3) | `aws/network`: VPC, private subnets, NAT, flow logs to an encrypted bucket, default SG locked to deny-all | `aws/eks`: cluster, managed node groups, KMS secrets encryption, control-plane logs, access entries |
-| Azure | `azure/tfstate-backend` (Storage) | `azure/network`: VNet, subnets, NAT gateway, NSG flow logs | `azure/aks` (`azurerm`, typed): private API, Entra RBAC, local accounts off, Key Vault KMS, diagnostic logs |
-| GCP | `gcp/tfstate-backend` (GCS) | `gcp/network`: VPC, subnets, Cloud NAT, flow logs | `gcp/gke`: private cluster, Workload Identity, Shielded Nodes, Cloud KMS database encryption, logging |
+| AWS | `aws/tfstate-backend` (S3) | `aws/network`: VPC, private subnets per zone, NAT per zone, VPC endpoints, flow logs to an encrypted bucket, default SG locked to deny-all | `aws/eks`: cluster, managed node groups, KMS secrets encryption, control-plane logs, access entries |
+| Azure | `azure/tfstate-backend` (Storage) | `azure/network`: VNet, subnets per zone, NAT gateway per zone, private endpoints, NSG flow logs | `azure/aks` (`azurerm`, typed): private API, Entra RBAC, local accounts off, Key Vault KMS, diagnostic logs |
+| GCP | `gcp/tfstate-backend` (GCS) | `gcp/network`: VPC, regional subnets with secondary ranges, Cloud NAT, Private Google Access, flow logs | `gcp/gke`: regional private cluster, Workload Identity, Shielded Nodes, Cloud KMS database encryption, logging |
+
+Each cloud also gets a `<cloud>/backup-storage` component for cluster backups
+(D12). Networking and HA details are in D11 and D12.
 
 Rules:
 
@@ -123,14 +159,14 @@ Rules:
   `terraform-aws-modules`, AVM, `terraform-google-modules`, …) is allowed only
   through its own ADR stating why provider resources aren't enough. It is then
   pinned exactly.
-- **Every component is self-contained,** so a consumer can vendor it alone:
+- **Every component is self-contained,** so a adopter can vendor it alone:
   no `../` module paths, no remote-state lookups, no role assumption inside the
   provider block. Credentials come from the environment (Atmos auth or the
-  consumer's CI). Inputs from other components are wired in stack config with
+  adopter's CI). Inputs from other components are wired in stack config with
   Atmos `!terraform.output`.
 - **Secure by default.** The insecure option is never the default, and HCL
   `validation` blocks reject unsafe combinations, such as a public API with no
-  allowed CIDRs. These guardrails hold even for consumers who don't run the
+  allowed CIDRs. These guardrails hold even for adopters who don't run the
   OPA policies.
 - **Naming and tags come from Atmos.** Components take `name` and `tags`
   inputs. There's no `null-label`, and no naming logic in HCL.
@@ -142,6 +178,16 @@ Rules:
   tier is rewritten or retired.
 - **Gatekeeper is not Terraform.** It's installed by an Atmos helmfile
   component from the upstream Helm chart (D6).
+- **Remote state is provided but optional.** Each `<cloud>/tfstate-backend`
+  component, plus the documented bootstrap (create with local state, then
+  migrate into itself), gives an adopter remote state with locking for the
+  clouds it uses. Real deployments need remote state: `!terraform.output`
+  wiring reads it, and DR depends on it (D12). Which backend a stack uses is
+  stack configuration (Atmos `backend_type` and `backend`), not component
+  code. An adopter that already has a backend, such as HCP Terraform or an
+  existing bucket, points a mixin at it and never deploys the catalog's
+  `tfstate-backend`. The SOC 2 profile requires the backend to be remote,
+  encrypted and versioned, whoever owns it.
 
 Identity and account structure on Azure (subscriptions) and GCP (projects) is
 **out of scope**. Components take subscription and project IDs as inputs.
@@ -166,6 +212,9 @@ components:
         secrets_encryption: true
         audit_logs: true
         local_accounts: false
+        zone_count: 3          # D12
+        backup:
+          enabled: true        # D12
         pull_through_cache:
           enabled: false       # D9
 ```
@@ -195,13 +244,16 @@ components/terraform/{aws,azure,gcp}/<component>/   # catalog-owned HCL
   versions.tf  opentofu.tofu                        # providers + engine pins (D4)
   tests/*.tftest.hcl                                # mocked-provider tests (D7)
 components/terraform/<legacy>/component.yaml        # vendored, legacy (D2)
-components/helmfile/k8s/gatekeeper/                 # D6
+components/helmfile/k8s/{gatekeeper,velero}/       # D6, D12
 stacks/catalog/{aws,azure,gcp}/<component>.yaml
-stacks/catalog/k8s/{baseline,eks,aks,gke,gatekeeper}.yaml
+stacks/catalog/k8s/{baseline,eks,aks,gke,gatekeeper,velero}.yaml
 stacks/mixins/compliance/soc2.yaml                  # sets settings.compliance
+stacks/mixins/availability/{standard,minimal}.yaml  # D12
 stacks/schemas/opa/{stack,plan,ci}/                 # Rego + tests
-stacks/deploy/{aws,azure,gcp}/...
-compliance/{controls,exceptions}.yaml
+stacks/deploy/examples/{aws,azure,gcp}/...          # catalog-owned (D1)
+stacks/deploy/<adopter>/...                         # adopter-owned (D1)
+compliance/controls.yaml  compliance/exceptions.yaml
+compliance/exceptions.d/<adopter>.yaml              # adopter-owned (D1)
 ```
 
 The empty root `mixins/` moves to `stacks/mixins/`, because stack imports
@@ -226,11 +278,11 @@ resolve under `stacks/`.
 - **Allowed language features are the intersection of both engines.** No
   Terraform `action` blocks or `.tfquery.hcl` list queries, and no OpenTofu
   state encryption, provider `for_each` or other `.tofu`-only syntax beyond
-  the version pair. Consumers may still enable engine-specific features, such
+  the version pair. Adopters may still enable engine-specific features, such
   as OpenTofu state encryption, in their own configuration.
 - **Tests use `.tftest.hcl`**, which both engines run.
 - **Lock files are not committed.** The two registries produce different
-  hashes, and consumers resolve their own.
+  hashes, and adopters resolve their own.
 
 ### D5. Providers pinned at the latest stable release
 
@@ -280,9 +332,10 @@ Choices inside D6:
 - **Image-source rules don't assume a cache.** The Gatekeeper allowed-registries
   constraint takes its list from stack config. That list holds the upstream
   registries, plus the cache endpoint only when D9 is turned on.
-- **Accepted gaps go in `compliance/exceptions.yaml`**, with an owner, the
-  controls affected and an expiry date of at most one year. A CI rule fails on
-  expired or malformed entries.
+- **Accepted gaps go in `compliance/exceptions.yaml`** (the catalog's) or
+  `compliance/exceptions.d/<adopter>.yaml` (an adopter's, D1), with an owner,
+  the controls affected and an expiry date of at most one year. A CI rule
+  reads both and fails on expired or malformed entries.
 
 ### D7. CI/CD runs on Floci emulators only, on both engines
 
@@ -290,8 +343,8 @@ Choices inside D6:
 releases targets Floci, floci-az or floci-gcp running in the CI job's own
 Docker. No workflow holds cloud credentials, cloud-side OIDC trust is not set
 up, and no account IDs, subscription IDs or project IDs are stored in the
-repo's secrets or variables. Live-cloud deployment happens only in consumers'
-own repos and pipelines (D1).
+repo's secrets or variables. Live-cloud deployment happens only in adopters'
+own pipelines, in their fork or their own repo (D1).
 
 **Enforced by policy, not convention.** A Rego rule in
 `stacks/schemas/opa/ci/workflows.rego` checks every file in
@@ -316,6 +369,14 @@ plain values, not secret or variable reads, and they're useless against a real
 cloud. The rule has its own `opa test` fixtures, and the exceptions file can't
 waive it.
 
+**Forks that deploy.** A fork that deploys to real clouds from its own
+pipelines needs credentials, which this rule forbids. The rule therefore reads
+an adopter-owned list of deploy workflows (`.github/live-deploy-workflows.yaml`,
+empty in the catalog). Only the workflows listed there may log in to a cloud,
+and only through OIDC (`id-token: write` with a cloud login action). Stored
+cloud keys stay forbidden everywhere, and every other rule above still applies
+to every workflow, the listed ones included.
+
 **Emulator wiring is stack configuration, not component code.** Emulator
 stacks (`stacks/deploy/<cloud>/floci.yaml`) point providers at the emulator.
 They use Atmos's `providers:` section, rendered as a `providers_override.tf.json`
@@ -336,9 +397,14 @@ hack that deletes the vendored `provider.tf`.
   - `atmos validate stacks` (layer 1), `opa test` on all Rego, and the
     shared-interface lint (D3).
 - **Emulator job:** plan, the plan policy (layer 2), apply where the emulator
-  supports it, then destroy. It runs per engine, per cloud, against Floci,
-  floci-az and floci-gcp. The k3s-backed clusters also run the Gatekeeper
-  install and a known-bad manifest that must be denied (layer 3).
+  supports it, then destroy. It runs per engine and per cloud. The k3s-backed
+  clusters also run the Gatekeeper install, a known-bad manifest that must be
+  denied (layer 3), and the backup-and-restore test (D12).
+  - **Which clouds run is derived, not hard-coded.** A setup step reads
+    `atmos describe stacks` and starts a leg only for the clouds whose
+    components the deploy stacks actually use. In the catalog, the examples
+    cover all three, so all three run. In a fork that deploys only to Azure,
+    only the floci-az leg runs, and AWS and GCP never block its PRs.
   - Emulator gaps are tracked as exceptions with an expiry, not skipped
     silently.
   - Each cloud's leg starts non-blocking, like today's `floci-smoke`, and
@@ -346,8 +412,10 @@ hack that deletes the vendored `provider.tf`.
     integration signal, so every leg is expected to become required.
 - **CD is the release gate.** On the release-please Release PR, the full
   emulator end-to-end run (apply every example stack, Gatekeeper deny tests,
-  destroy) must pass on both engines for all three clouds before the PR can
-  merge and tag a version. "Deployed" in this repo's CD always means deployed
+  backup and restore, destroy) must pass on both engines for every cloud the
+  repo deploys to before the PR can merge and tag a version. For the catalog
+  that is all three clouds, since it ships all three; a fork gates on its own
+  set. "Deployed" in this repo's CD always means deployed
   to an emulator.
 - **Emulator versions are pinned** (image tag or digest) like any other
   dependency, and bumped in their own PRs.
@@ -356,7 +424,7 @@ hack that deletes the vendored `provider.tf`.
 
 ### D8. Release and migration
 
-This is breaking for consumers (new component paths, the end of "no committed
+This is breaking for adopters (new component paths, the end of "no committed
 Terraform", and the versioning model), so it ships as `feat!` changes. The
 catalog is pre-1.0 with `bump-minor-pre-major`, so release-please bumps the
 minor version.
@@ -381,10 +449,10 @@ prerequisite for a working or compliant cluster.
   through IaC would also write it into state. Some upstreams need no
   credential (for example ECR Public), but the feature stays opt-in as a whole
   so there is one switch to reason about.
-- **How:** `pull_through_cache.enabled` defaults to `false`. A consumer turns
+- **How:** `pull_through_cache.enabled` defaults to `false`. A adopter turns
   it on per stack and lists the upstreams. Each upstream that needs
   authentication names an **existing** secret by name or ARN. The components
-  never create the secret and never hold its value. Consumers create it out
+  never create the secret and never hold its value. Adopters create it out
   of band, before the plan.
 - **Guardrails:**
   - An HCL `validation` block, and a stack-layer rule (D6, layer 1), fail when
@@ -456,11 +524,133 @@ nothing merges automatically:
 - Dependabot is the PR author, so a sole maintainer can approve its PRs.
   GitHub only blocks approving your own PRs.
 
-**Reaching consumers.** Consumers pin tags, so a fix on `main` doesn't
+**Reaching adopters.** Adopters take releases (by tag or by merging a
+release into their fork, D1), so a fix on `main` doesn't
 protect anyone until it is released. Dependabot commits use the
 `fix(deps):` prefix, so release-please opens a patch Release PR, and that
 Release PR still needs the emulator end-to-end gate (D7) and a maintainer's
 approval, like any other PR.
+
+### D11. Networking built for zone failure
+
+Each `<cloud>/network` component is designed so that losing one zone doesn't
+cut a cluster off.
+
+- **Three zones by default.** The network creates private node subnets and
+  private-endpoint subnets in each of `zone_count` zones (default 3, from the
+  D3 interface). The SOC 2 profile rejects fewer than 3 (D12).
+- **Egress with no single point of failure:**
+  - AWS: one NAT gateway per zone, each zone's subnets routed to their own. A
+    single shared NAT gateway would take down egress for every zone when its
+    zone fails.
+  - Azure: NAT Gateway is a zonal resource, and a subnet can have only one.
+    The network therefore creates one NAT gateway and one node subnet per
+    zone, and AKS places one node pool per zone in its own subnet. Whether a
+    zone-redundant NAT option can replace this is an open question.
+  - GCP: Cloud NAT is a regional service and needs no per-zone copies.
+- **Less dependence on egress.** The services a cluster needs are reached
+  privately: AWS VPC endpoints (ECR, S3, KMS, CloudWatch Logs, STS), Azure
+  Private Endpoints (ACR, Key Vault, Storage) and GCP Private Google Access.
+  This also narrows the egress that private clusters need for D9's upstream
+  registries.
+- **An address plan that never needs renumbering.**
+  - Each adopter keeps its CIDR allocations in its own stacks, and a CI lint
+    over `atmos describe stacks` fails on overlapping ranges among the stacks
+    it deploys: across regions always, and across clouds when it uses more
+    than one. A DR region (D12) or later peering then never collides.
+  - Pod addressing follows each cloud's default for its CNI. On AWS, the VPC
+    CNI gives pods VPC addresses, so node subnets are sized for pods (or use
+    prefix delegation). AKS uses Azure CNI Overlay and GKE uses VPC-native
+    secondary ranges, which keep pod addresses out of the subnet.
+- **Zone-redundant ingress.** Subnets carry what each cloud's load-balancer
+  integration needs (on AWS, the `kubernetes.io/role/internal-elb` and
+  `kubernetes.io/role/elb` tags) so load balancers span every zone.
+  Region-level failover is done in DNS (D12), not in the network component.
+- **Flow logs and the deny-all default** from D2 apply to every zone's
+  subnets.
+
+### D12. High availability and disaster recovery
+
+**HA (zone failure) is the default.**
+
+- **Control plane:**
+  - EKS's control plane is managed across zones; nothing to configure.
+  - AKS uses the **Standard** tier, which carries the uptime SLA, and
+    availability zones.
+  - GKE is a **regional** cluster. A zonal GKE cluster has a single-zone
+    control plane, so it's allowed only with the `minimal` profile below.
+- **Nodes:** node pools span all zones, and the system pool has at least one
+  node per zone (3 by default). Upgrades use surge settings so capacity never
+  drops, and AKS and GKE get maintenance windows. EKS has no maintenance-window
+  setting, so its upgrades are started by the operator.
+- **Workloads:** Gatekeeper (D6) requires a PodDisruptionBudget and zone
+  topology spread for workloads with more than one replica, using
+  `gatekeeper-library` templates where they exist and catalog-owned templates
+  where they don't.
+
+**DR (region failure) means rebuild in another region, then restore.**
+
+- **The DR region is another stack.** The same catalog imports with a
+  different `environment` (for example `use1` and `usw2`) produce a second
+  network and cluster from the same code, so recovery is an `atmos` apply, not
+  a runbook of manual steps. DR stays within the adopter's cloud. Failing over
+  to a different cloud is out of scope.
+- **Recovery modes,** set per stack:
+  - `backup-restore` (default): the DR cluster is created when needed and
+    workloads are restored from backup. RTO is hours, and RPO equals the
+    backup schedule.
+  - `warm-standby` (opt-in): the DR cluster runs all the time at reduced
+    size, and DNS failover moves traffic to it. RTO is minutes, at the cost
+    of a second running cluster.
+  - Active-active across regions is out of scope. It depends on how each
+    application replicates its data, which a cluster catalog can't decide.
+- **Velero on every cloud,** installed by an Atmos helmfile component like
+  Gatekeeper and for the same reason: one backup tool and one restore
+  procedure on every cloud, instead of AWS Backup, Azure Backup for AKS and
+  Backup for GKE, which each work differently.
+  - Velero authenticates through workload identity (EKS Pod Identity, AKS
+    Workload Identity, GKE Workload Identity). No static keys.
+  - Persistent volumes are backed up with Velero's data mover, which copies
+    volume data into the backup bucket. A plain CSI snapshot stays in its
+    own region and wouldn't survive losing it.
+- **Backup storage** (`<cloud>/backup-storage`):
+  - The bucket is replicated to, or located in, a region other than the
+    cluster's: S3 cross-region replication, Azure geo-redundant storage, or a
+    GCS dual-region or multi-region bucket.
+  - Backups are immutable for their retention period (S3 Object Lock, Azure
+    immutable blob storage, GCS retention policy), so ransomware or a
+    mistaken delete can't remove them.
+  - Backups include Kubernetes Secrets, so they are encrypted with a key
+    that remains usable when the primary region is lost: an AWS multi-region
+    key, a Cloud KMS multi-region key ring, or a Key Vault in the DR region.
+    Access is limited to Velero's identity and the operators who restore.
+- **State must survive too.** Rebuilding needs Terraform state. Each region's
+  stacks keep state in a backend in their own region, so losing the primary
+  region doesn't block applying the DR stack. Backends are versioned and
+  replicated to the other region, so the primary's state isn't lost either.
+- **DNS failover** is how traffic moves between regions: health-checked
+  records in Route 53, Traffic Manager or Front Door, or Cloud DNS. The
+  catalog documents the pattern. A DNS component is deferred (open questions).
+
+**Profiles.** `stacks/mixins/availability/standard.yaml` is the default and
+sets everything above. `minimal.yaml` (one zone, a zonal GKE cluster, one NAT
+gateway, AKS Free tier, backups optional) is for sandboxes and is rejected on
+stacks with the SOC 2 profile.
+
+**Enforced by policy.** On SOC 2 stacks, rules cite A1.2 (backup and recovery
+infrastructure) and A1.3 (recovery testing):
+
+- the stack layer requires `zone_count >= 3`, the `standard` profile,
+  `backup.enabled`, and a backup location outside the cluster's region;
+- the plan layer checks resource shapes: a regional GKE `location`, the AKS
+  `sku_tier` and node-pool zones, one NAT gateway per zone, and replication
+  and object lock on the backup bucket and the state backend.
+
+**Recovery is tested in CI, on emulators only (D7).** The emulator job backs
+up a workload from one k3s cluster to the emulator's object storage, restores
+it into a second cluster, and checks the result. It runs on every cloud leg
+where the emulator supports it, and gaps are tracked as exceptions. This is
+also the SOC 2 evidence that restores are tested, not just configured.
 
 ## Consequences
 
@@ -477,6 +667,9 @@ approval, like any other PR.
   first time.
 - Provider upgrades happen on our schedule, without overriding upstream
   metadata.
+- Adopters take only the clouds they use, and their CI tests only those.
+- A zone failure is survivable by default, and regional recovery is a tested
+  apply plus restore, the same on every cloud.
 
 **Negative / risks**
 
@@ -495,7 +688,7 @@ approval, like any other PR.
 - **Emulator fidelity is the ceiling on what CI/CD proves.** A release is
   tested end to end only against emulators. Real-cloud behavior, such as IAM
   evaluation, quotas, managed add-on versions, and API features the emulators
-  don't implement, is proven only when consumers deploy. Emulator gaps
+  don't implement, is proven only when adopters deploy. Emulator gaps
   surface as exceptions, and may need fixes upstream in the Floci projects
   before a control can be tested.
 - **CVE detection is partial for IaC dependencies.** No advisory
@@ -506,6 +699,14 @@ approval, like any other PR.
   Release PRs need a maintainer's attention, and a security fix waits on a
   person. Grouping updates per ecosystem and the `security` label keep the
   queue manageable, but it's an ongoing cost.
+- **HA costs money even when idle:** a NAT gateway per zone, the AKS Standard
+  tier, the GKE regional cluster fee, a system pool in every zone,
+  replicated and locked buckets, and VPC endpoints. The `minimal` profile
+  exists for sandboxes, but SOC 2 stacks pay the full cost.
+- **Forks carry merge work.** The path split (D1) keeps upstream releases
+  conflict-free only while adopters stay out of upstream-owned files.
+- **Recovery with `backup-restore` takes hours.** Adopters with tighter RTOs
+  need `warm-standby` and its second running cluster.
 - Without the opt-in cache, clusters pull straight from upstream registries.
   They are exposed to upstream rate limits and outages, and private clusters
   need egress to those registries.
@@ -529,6 +730,19 @@ approval, like any other PR.
 - **Managed policy add-ons (AKS Azure Policy, GKE Policy Controller).**
   Rejected because they split the policy library. EKS has no equivalent.
 - **Terraform only.** Rejected by requirement 4.
+- **Fork-only or vendor-only adoption.** Rejected by requirement 8. Forking
+  suits teams that want the whole IDP, policies and CI included; vendoring
+  suits teams with an existing Atmos repo. Supporting both costs only the
+  path split in D1.
+- **Each cloud's native cluster backup** (AWS Backup for EKS, Azure Backup
+  for AKS, Backup for GKE). Rejected as the default for the same reason as
+  managed policy add-ons: three tools and three restore procedures. An
+  adopter can still use them alongside Velero.
+- **Cross-cloud DR** (fail over from one cloud to another). Rejected: it
+  forces every adopter onto two clouds, and requirement 8 lets them choose
+  one.
+- **Active-active across regions as the default.** Rejected: it depends on
+  application data replication, which the catalog doesn't own.
 - **Live-account CI/CD, alone or alongside emulators** (OIDC into sandbox
   accounts). Rejected by requirement 6: it brings credentials, trust policies
   and cloud cost into the repo, and a public catalog can't safely hold them.
@@ -548,8 +762,9 @@ approval, like any other PR.
 2. **Policy scaffolding:** `schemas.opa` in `atmos.yaml`, the control catalog,
    the exceptions file, stack-layer Rego with `opa test`, the shared-interface
    lint, and the matrix generator.
-3. **AWS:** `aws/tfstate-backend`, `aws/network` and `aws/eks`, with tests,
-   plan rules and a Floci plan/apply on both engines.
+3. **AWS:** `aws/tfstate-backend`, `aws/network` (D11) and `aws/eks`, with
+   tests, plan rules, the `standard`/`minimal` profiles and a Floci
+   plan/apply on both engines.
 4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and `gcp/gke` on floci-gcp.
 5. **Azure:** `azure/tfstate-backend`, `azure/network` and `azure/aks` on
    floci-az.
@@ -557,9 +772,14 @@ approval, like any other PR.
    in-cluster deny tests on all three emulators.
 7. **Opt-in pull-through cache** (D9) on all three clouds, with its validation,
    stack rules and the plan-only CI fixture.
-8. **Release gate:** the end-to-end emulator run on Release PRs, all three
-   clouds, both engines.
-9. **Docs:** `docs/compliance.md` matrix, the README and `CLAUDE.md` rewrite
+8. **DR:** `<cloud>/backup-storage`, the Velero helmfile component, the
+   HA/DR policy rules, and the backup-and-restore emulator test (D12).
+9. **Release gate:** the end-to-end emulator run on Release PRs, with the
+   cloud set derived from the deploy stacks, both engines.
+10. **Adoption:** the fork/vendor path split and its lint, the
+    `live-deploy-workflows.yaml` allowance, and an adopter guide covering both
+    modes and how to pick clouds (D1).
+11. **Docs:** `docs/compliance.md` matrix, the README and `CLAUDE.md` rewrite
    for the new model, and the migration guide.
 
 ## Open questions
@@ -578,6 +798,15 @@ approval, like any other PR.
   before PR 3.
 - **Organization tier (ADR 0002):** rewrite `organization`,
   `organizational-unit`, `account` and `account-map` as owned components, or
-  retire them and leave account structure to consumers?
-- **Foundation tiers on Azure and GCP:** a follow-up ADR, or a consumer
+  retire them and leave account structure to adopters?
+- **Foundation tiers on Azure and GCP:** a follow-up ADR, or a adopter
   concern?
+- **RTO and RPO targets:** what recovery time and data loss must the default
+  meet? The draft assumes hours (`backup-restore`), with `warm-standby` for
+  tighter targets, and leaves the backup schedule to each stack.
+- **Azure NAT:** can a zone-redundant NAT option replace one NAT gateway per
+  zone (D11)? This needs checking against current Azure docs and floci-az
+  before PR 5.
+- **DNS failover component:** ship one per cloud, or leave DNS to adopters?
+- **Velero on the emulators:** which emulators' object storage works with
+  Velero's cloud plugins needs checking before PR 8.

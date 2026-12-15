@@ -147,7 +147,7 @@ resources:
 | Cloud | State | Network | Cluster |
 |---|---|---|---|
 | AWS | `aws/tfstate-backend` (S3) | `aws/network`: VPC, private subnets per zone, NAT per zone, VPC endpoints, flow logs to an encrypted bucket, default SG locked to deny-all | `aws/eks`: cluster, managed node groups, KMS secrets encryption, control-plane logs, access entries |
-| Azure | `azure/tfstate-backend` (Storage) | `azure/network`: VNet, subnets per zone, NAT gateway per zone, private endpoints, NSG flow logs | `azure/aks` (`azurerm`, typed): private API, Entra RBAC, local accounts off, Key Vault KMS, diagnostic logs |
+| Azure | `azure/tfstate-backend` (Storage) | `azure/network`: VNet, subnets, zone-redundant StandardV2 NAT gateway, private endpoints, NSG flow logs | `azure/aks` (`azurerm`, typed): private API, Entra RBAC, local accounts off, Key Vault KMS, diagnostic logs |
 | GCP | `gcp/tfstate-backend` (GCS) | `gcp/network`: VPC, regional subnets with secondary ranges, Cloud NAT, Private Google Access, flow logs | `gcp/gke`: regional private cluster, Workload Identity, Shielded Nodes, Cloud KMS database encryption, logging |
 
 Each cloud also gets a `<cloud>/backup-storage` component for cluster backups
@@ -543,10 +543,20 @@ cut a cluster off.
   - AWS: one NAT gateway per zone, each zone's subnets routed to their own. A
     single shared NAT gateway would take down egress for every zone when its
     zone fails.
-  - Azure: NAT Gateway is a zonal resource, and a subnet can have only one.
-    The network therefore creates one NAT gateway and one node subnet per
-    zone, and AKS places one node pool per zone in its own subnet. Whether a
-    zone-redundant NAT option can replace this is an open question.
+  - Azure: one **StandardV2** NAT gateway with StandardV2 public IPs,
+    attached to the node subnets. StandardV2 is zone-redundant by default:
+    Azure spreads it across every zone in the region, and `zones` must be
+    left unset (azurerm `azurerm_nat_gateway` supports `StandardV2` from
+    4.67.0, inside the `~> 5.16` pin). Node subnets and node pools therefore
+    don't need to be split per zone for egress. (Checked 2026-12-14.)
+    - Fallback: in regions without StandardV2 (currently Canada East, India
+      South Central, Sweden South and West India), the network uses the
+      zonal Standard SKU, one gateway and one node subnet per zone, with
+      one AKS node pool per zone. The SKU is an input (`nat_sku`), and a
+      `validation` block rejects StandardV2 in regions known not to
+      support it.
+    - A Standard gateway can't be upgraded in place to StandardV2. Moving
+      an existing network means replacing the gateway and its public IPs.
   - GCP: Cloud NAT is a regional service and needs no per-zone copies.
 - **Less dependence on egress.** The services a cluster needs are reached
   privately: AWS VPC endpoints (ECR, S3, KMS, CloudWatch Logs, STS), Azure
@@ -643,7 +653,9 @@ infrastructure) and A1.3 (recovery testing):
 - the stack layer requires `zone_count >= 3`, the `standard` profile,
   `backup.enabled`, and a backup location outside the cluster's region;
 - the plan layer checks resource shapes: a regional GKE `location`, the AKS
-  `sku_tier` and node-pool zones, one NAT gateway per zone, and replication
+  `sku_tier` and node-pool zones, NAT that survives a zone (one gateway
+  per zone on AWS and Azure Standard, a StandardV2 gateway on Azure, Cloud
+  NAT on GCP), and replication
   and object lock on the backup bucket and the state backend.
 
 **Recovery is tested in CI, on emulators only (D7).** The emulator job backs
@@ -699,7 +711,7 @@ also the SOC 2 evidence that restores are tested, not just configured.
   Release PRs need a maintainer's attention, and a security fix waits on a
   person. Grouping updates per ecosystem and the `security` label keep the
   queue manageable, but it's an ongoing cost.
-- **HA costs money even when idle:** a NAT gateway per zone, the AKS Standard
+- **HA costs money even when idle:** a NAT gateway per zone on AWS, the AKS Standard
   tier, the GKE regional cluster fee, a system pool in every zone,
   replicated and locked buckets, and VPC endpoints. The `minimal` profile
   exists for sandboxes, but SOC 2 stacks pay the full cost.
@@ -767,7 +779,9 @@ also the SOC 2 evidence that restores are tested, not just configured.
    plan/apply on both engines.
 4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and `gcp/gke` on floci-gcp.
 5. **Azure:** `azure/tfstate-backend`, `azure/network` and `azure/aks` on
-   floci-az.
+   floci-az. floci-az doesn't emulate `natGateways` today, so either the
+   emulator gains it first or the NAT gateway is an expiring exception in
+   the Azure emulator leg.
 6. **Gatekeeper:** the helmfile component, the constraint library, and
    in-cluster deny tests on all three emulators.
 7. **Opt-in pull-through cache** (D9) on all three clouds, with its validation,
@@ -804,9 +818,10 @@ also the SOC 2 evidence that restores are tested, not just configured.
 - **RTO and RPO targets:** what recovery time and data loss must the default
   meet? The draft assumes hours (`backup-restore`), with `warm-standby` for
   tighter targets, and leaves the backup schedule to each stack.
-- **Azure NAT:** can a zone-redundant NAT option replace one NAT gateway per
-  zone (D11)? This needs checking against current Azure docs and floci-az
-  before PR 5.
+- **Azure NAT on the emulator:** floci-az serves no `natGateways`
+  resource type (checked against its source on 2026-12-14), so the Azure
+  network can't be applied there as designed. To be raised with
+  floci-az; until it lands, the gap is an exception with an expiry (D7).
 - **DNS failover component:** ship one per cloud, or leave DNS to adopters?
 - **Velero on the emulators:** which emulators' object storage works with
   Velero's cloud plugins needs checking before PR 8.

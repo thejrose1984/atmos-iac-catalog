@@ -696,7 +696,7 @@ cluster on Floci, floci-az and floci-gcp.
   | Velero's credentials in CI | EKS Pod Identity or IRSA (both proven, with IAM enforcement on); no keys | AKS workload identity, no keys; floci-az doesn't check the federated credential ([#990](https://github.com/floci-io/floci-az/issues/990)) | Workload Identity Federation for Kubernetes (`external_account` file, projected token) with direct bucket access, under IAM enforcement; no keys |
   | Pods reach the emulator | by IP or container name (Floci's embedded DNS) | by IP; by Azure's own host names through a CoreDNS override | by IP; by Google's own host names through a CoreDNS override |
   | Kopia repository | works through `s3Url` | works through `storageAccountURI` | Kopia's GCS backend has no endpoint setting; it reaches floci-gcp through the DNS override. `STORAGE_EMULATOR_HOST` also works but sends no credentials, so it fails under IAM enforcement |
-  | Immutability control enforced by the emulator | yes: Object Lock compliance mode refused a version delete | no: blob immutability policies return 501 Not Implemented ([#988](https://github.com/floci-io/floci-az/issues/988)) | yes: a retention policy refused an object delete (403) |
+  | Immutability control enforced by the emulator | yes: Object Lock compliance mode refused a version delete, and Velero and Kopia ran on a locked bucket | no: blob immutability policies return 501 Not Implemented ([#988](https://github.com/floci-io/floci-az/issues/988)) | yes: a retention policy refused an object delete (403) |
   | Default storage class | off, as on EKS; CI sets `FLOCI_SERVICES_EKS_DEFAULT_STORAGE_CLASS=true` | local-path | local-path |
 
 - **Workload identity on Floci (2026-12-15).** Velero ran keyless on Floci
@@ -835,11 +835,31 @@ cluster on Floci, floci-az and floci-gcp.
     delete (undelete the removed objects, delete the blobs written by the
     delete); the second cluster then restored the backup with identical
     data. The GCP restore runbook covers this roll-back.
+- **Immutability with Velero on Floci (2026-12-15).** The bucket had
+  versioning and Object Lock in compliance mode with a one-day default
+  retention. Backup completed with no errors or warnings, Kopia included;
+  finalizing wrote a second version of `velero-backup.json`, and each
+  version carried `COMPLIANCE` retention. The second cluster restored the
+  backup with identical data. `velero backup delete` added 15 delete
+  markers and removed no version, and deleting a locked version was
+  refused, with or without `--bypass-governance-retention`. Recovery has
+  the same shape as on GCP, and the AWS restore runbook covers it:
+  1. Remove the delete markers the delete created.
+  2. Hide the blobs Kopia wrote at delete time (its `_log`, `q`, `s` and
+     `xn0_` blobs from that session) with delete markers of their own.
+  3. Restart Velero and its node agent on the restoring cluster, so
+     Kopia drops its cached indexes.
+
+  The second cluster then restored the deleted backup with identical
+  data. Unlike GCS soft delete, no one can remove the locked versions
+  before the retention period ends.
 - **Rollout.** All three legs are expected to become required (D7). The
   floci-az leg can't test backup immutability until floci-az implements it
   ([floci-io/floci-az#988](https://github.com/floci-io/floci-az/issues/988));
   until then that check is an exception with an expiry.
-- **Not yet proven on emulators:** Velero through GKE's own workload
+- **Not yet proven on emulators:** Velero on Azure against version-level
+  immutability (floci-az doesn't implement it;
+  [#988](https://github.com/floci-io/floci-az/issues/988)), Velero through GKE's own workload
   identity (the metadata server; floci-gcp has none, so CI uses
   federation), Velero impersonating a service account on GCP (Kopia's
   scope is refused; [floci-gcp#970](https://github.com/floci-io/floci-gcp/issues/970)), the Azure federated

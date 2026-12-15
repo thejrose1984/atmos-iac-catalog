@@ -606,9 +606,36 @@ bootstrap does (D2), then runs every other component with the emulator's
 object store as its backend: S3 on Floci, Blob Storage on floci-az, GCS on
 floci-gcp. So `!terraform.output` wiring reads real state, and the
 bootstrap is tested on every run. The state lasts only as long as the job.
-Each backend's endpoint setting is checked against its emulator in PRs 3–5;
-a backend that can't reach its emulator falls back to a local backend
-shared by the job's steps, as an exception with an expiry.
+
+**State backends on the emulators (checked 2026-12-15).** Terraform 1.14.9
+and OpenTofu 1.12.3 each ran init, apply and a no-change plan against every
+backend below. Each then held the lock with a long apply while a second
+`plan -lock-timeout=0s` ran. The second plan was refused every time, and the
+final plan showed no changes.
+
+| Backend | Emulator | Lock refusal seen |
+|---|---|---|
+| `s3` with `use_lockfile = true` | Floci | S3 conditional write, `PreconditionFailed` |
+| `s3` with `dynamodb_table` | Floci | DynamoDB conditional `PutItem` failed |
+| `azurerm` with an access key | floci-az | blob lease, "state blob is already locked" |
+| `azurerm` with `use_azuread_auth` (Entra ID, no key) | floci-az | blob lease |
+| `gcs` | floci-gcp | `412 conditionNotMet` on `ifGenerationMatch=0` |
+
+So there's no local-state fallback. The emulator settings live only in the
+CI backend override that the emulator jobs render, never in stacks or
+components:
+
+- **S3:** `endpoints.s3` (and `endpoints.dynamodb` if used),
+  `use_path_style`, and the `skip_*` credential and region checks.
+- **azurerm:** the backend has no endpoint setting, so the job maps
+  `<account>.blob.core.windows.net` and `login.microsoftonline.com` to
+  floci-az (container `--add-host` or the runner's hosts file), sets
+  `SSL_CERT_FILE` to floci-az's certificate, and sets `use_cli = false`.
+  Entra ID auth is the default, so CI state needs no storage account key,
+  the same as a real stack using workload identity; the access-key path
+  stays tested for adopters who use it.
+- **GCS:** `storage_custom_endpoint` pointing at floci-gcp's
+  `/storage/v1/` path and a dummy `access_token`.
 
 **What runs:**
 
@@ -1572,7 +1599,9 @@ workspace and the GCP `_Default` bucket.
    plan/apply on both engines. `aws/eks` creates an Auto Mode cluster and
    its IAM OIDC provider; the `k8s/eks-auto-mode` component sets up its
    NodeClass, NodePools and network policy (D2, D6). Also the CI state
-   backend on Floci (D7). Also the Kubernetes version rule and `compliance/k8s-support.yaml`
+   backend on Floci (D7). `aws/tfstate-backend` uses S3 native locking
+   (`use_lockfile`) and creates no DynamoDB table: native locking passed
+   on Floci under both engines, and both engines support it. Also the Kubernetes version rule and `compliance/k8s-support.yaml`
    (D5), and the D13 cluster settings and plan rules for EKS.
 4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and an Autopilot `gcp/gke`
    on floci-gcp,
@@ -1626,9 +1655,6 @@ workspace and the GCP `_Default` bucket.
 - **Engine pins:** should the engines follow the same latest-stable rule as the
   providers? The pins are Terraform 1.14.9 and OpenTofu 1.12.3, while
   Terraform 1.15 and OpenTofu 1.13 are GA.
-- **State locking:** use S3 native locking (`use_lockfile`) instead of
-  DynamoDB for `aws/tfstate-backend`? This needs checking on both engines
-  before PR 3.
 - **Organization tier (ADR 0002):** rewrite `organization`,
   `organizational-unit`, `account` and `account-map` as owned components, or
   retire them and leave account structure to adopters?

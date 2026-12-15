@@ -679,9 +679,9 @@ cluster on Floci, floci-az and floci-gcp.
 
   | | Floci (AWS) | floci-az | floci-gcp |
   |---|---|---|---|
-  | Object store and Velero setting | S3, `s3Url` + `s3ForcePathStyle` | Blob, `storageAccountURI` + `storageAccountKeyEnvVar` | GCS, `storeEndpoint` |
-  | Velero's credentials in CI | EKS Pod Identity or IRSA (both proven, with IAM enforcement on); no keys | the public Azurite development key | a dummy service-account JSON whose `token_uri` is floci-gcp's `/token` |
-  | Pods reach the emulator | by IP or container name (Floci's embedded DNS) | by IP only | by IP only |
+  | Object store and Velero setting | S3, `s3Url` + `s3ForcePathStyle` | Blob, `storageAccountURI` + `useAAD=true` + `caCert` | GCS, `storeEndpoint` |
+  | Velero's credentials in CI | EKS Pod Identity or IRSA (both proven, with IAM enforcement on); no keys | AKS workload identity, no keys; floci-az doesn't check the federated credential (see below) | a dummy service-account JSON whose `token_uri` is floci-gcp's `/token` |
+  | Pods reach the emulator | by IP or container name (Floci's embedded DNS) | by IP; by Azure's own host names through a CoreDNS override | by IP only |
   | Kopia repository | works through `s3Url` | works through `storageAccountURI` | Velero's Kopia GCS backend ignores `storeEndpoint` and calls real Google (401); works with `STORAGE_EMULATOR_HOST` set on Velero and its node agent |
   | Immutability enforced | yes: Object Lock compliance mode refused a version delete | no: blob immutability policies return 501 Not Implemented ([#988](https://github.com/floci-io/floci-az/issues/988)) | yes: a retention policy refused an object delete (403) |
   | Default storage class | off, as on EKS; CI sets `FLOCI_SERVICES_EKS_DEFAULT_STORAGE_CLASS=true` | local-path | local-path |
@@ -722,9 +722,47 @@ cluster on Floci, floci-az and floci-gcp.
   backup, for Kopia maintenance and for large uploads, which the spike
   didn't do. The CI test for D12 also deletes a backup and runs Kopia
   maintenance, so a missing permission there fails too.
+- **Workload identity on floci-az (2026-12-15).** Velero ran keyless on
+  floci-az: one AKS cluster backed up a namespace and a second restored it
+  with identical volume data, Kopia included. Velero's workload identity
+  credential exchanged a projected service-account token at floci-az's
+  Entra, and Blob, with strict storage access on, accepted the resulting
+  token and refused a request with no token or a forged one. What floci-az
+  doesn't emulate:
+  - **The trust check.** Entra issues a token for any client assertion
+    (even a string that isn't a JWT); federated identity credentials are
+    stored but never checked. A wrong issuer, subject or audience can't be
+    caught on floci-az, unlike IRSA on Floci. The plan-layer rules (D6)
+    check the federated credential's subject and audience instead.
+  - **The AKS settings.** floci-az drops `oidcIssuerProfile` and
+    `securityProfile.workloadIdentity` from a cluster, so it has no issuer
+    URL.
+  - **The webhook.** The emulator stacks add what the Azure workload
+    identity webhook would inject (client ID, tenant, authority host and a
+    projected token) to the Velero server and node agent.
+
+  What the floci-az emulator stacks need:
+  - `FLOCI_AZ_TLS_ENABLED=true`, `FLOCI_AZ_TLS_PUBLIC_HOSTS=true` and
+    `FLOCI_AZ_PARITY_OVERRIDES_STRICT_STORAGE_ACCESS=true`, the last so Blob
+    checks the token.
+  - A CoreDNS override (k3s `coredns-custom`) resolving
+    `login.microsoftonline.com` and `<account>.blob.core.windows.net` to
+    floci-az. Velero can't skip Microsoft's authority check, so with any
+    other authority host the token request first goes to the real
+    `login.microsoftonline.com` and is refused. Per-pod `hostAliases` aren't
+    enough: the pods Velero 1.19 starts for each volume backup don't copy
+    them.
+  - Velero's location set to `useAAD=true`,
+    `storageAccountURI=https://<account>.blob.core.windows.net` and floci-az's
+    CA as `caCert`. The certificate doesn't cover
+    `<account>.blob.localhost.floci.io`.
+  - No outbound route from the clusters to the internet, so a wiring
+    mistake fails instead of reaching real Azure. The spike's first
+    attempts, before the override, sent unauthenticated discovery requests
+    to `login.microsoftonline.com`.
 - **Emulator wiring stays in stack config (D7).** The emulator's address
   (an IP for floci-az and floci-gcp), `STORAGE_EMULATOR_HOST`, the Floci
-  settings above and the dummy credentials for floci-az and floci-gcp live
+  and floci-az settings above and the dummy credentials for floci-gcp live
   only in the emulator stacks. Production stacks use workload identity and
   the real endpoints.
 - **Rollout.** All three legs are expected to become required (D7). The
@@ -732,8 +770,9 @@ cluster on Floci, floci-az and floci-gcp.
   ([floci-io/floci-az#988](https://github.com/floci-io/floci-az/issues/988));
   until then that check is an exception with an expiry.
 - **Not yet proven on emulators:** Velero authenticating through workload
-  identity on Azure and GCP (floci-az and floci-gcp ran with keys),
-  cross-region replication (each emulator
+  identity on GCP (floci-gcp ran with a key), the Azure federated
+  credential's trust check (floci-az doesn't verify it), cross-region
+  replication (each emulator
   has one local store), and snapshot behavior. The plan-layer rules (D6)
   still check those settings; they are proven only in adopters' clouds.
 

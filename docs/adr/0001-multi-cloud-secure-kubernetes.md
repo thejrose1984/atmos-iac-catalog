@@ -63,9 +63,10 @@ the problems that led to requirement 2.
   provider `>= 6.42.0`. Meanwhile `account`, `organization`,
   `organizational-unit` and `vpc-flow-logs-bucket` still declare `< 6.0.0` at
   their latest releases. We found the caps are stale: with the constraint
-  overridden to `~> 6.75`, all seven current components initialize on AWS
-  6.75.0 under both engines. But each upgrade means overriding someone else's
-  metadata.
+  overridden to `~> 6.75`, all seven current components initialize on AWS 6.75.0
+  under both engines
+  ([evidence](0001-evidence.md#upstream-components-and-both-engines-2026-12-14)).
+  But each upgrade means overriding someone else's metadata.
 - **Resource shape.** The Azure Verified Module for AKS (0.9.0, released
   2026-12-10) is pre-1.0 and uses only `azapi`. Its plan is a generic `body`
   object, which makes plan-time policy brittle.
@@ -78,12 +79,13 @@ the problems that led to requirement 2.
   quietly.
 
 **OpenTofu behavior:** OpenTofu 1.12.3 (the toolchain pin) and 1.13.9 **ignore
-`required_version` in `.tf` files** and enforce it only from `.tofu` files.
-When `x.tf` and `x.tofu` both exist, OpenTofu loads only `x.tofu`, and
-Terraform ignores `.tofu` files entirely. So `required_providers` can live
-once in a `.tf` file that both engines read, while each engine's version pin
-lives where only that engine enforces it (D4). We verified this with both
-engines. Today's overlay pins nothing for OpenTofu.
+`required_version` in `.tf` files** and enforce it only from `.tofu` files. When
+`x.tf` and `x.tofu` both exist, OpenTofu loads only `x.tofu`, and Terraform
+ignores `.tofu` files entirely. So `required_providers` can live once in a `.tf`
+file that both engines read, while each engine's version pin lives where only
+that engine enforces it (D4). Both engines were checked
+([evidence](0001-evidence.md#upstream-components-and-both-engines-2026-12-14)).
+Today's overlay pins nothing for OpenTofu.
 
 **Testing works on both engines:** one `.tftest.hcl` file using
 `mock_provider` passes unchanged under Terraform 1.14.9 and OpenTofu 1.12.3.
@@ -146,11 +148,9 @@ registries. Latest stable on 2026-12-14: `hashicorp/aws` 6.75.0,
   AKS Automatic SKU, and `azurerm_kubernetes_cluster` still requires a
   system `default_node_pool`; its node autoprovisioning covers user nodes
   only.
-- **Emulators:** Floci stores Auto Mode's `computeConfig` and Fargate
-  profiles as metadata, floci-az returns the AKS `sku` as sent, and
-  floci-gcp round-trips `autopilot.enabled`. All three still run a plain
-  k3s cluster, so none of the platforms' admission restrictions apply in
-  CI.
+- **Emulators:** all three accept these modes' settings but run a plain k3s
+  cluster, so none of the platforms' admission restrictions apply in CI
+  ([evidence](0001-evidence.md#serverless-modes-on-the-emulators-2026-12-15)).
 
 **Emulators:** Floci (AWS), floci-az and floci-gcp back EKS, AKS and GKE with
 real k3s clusters in Docker. CI can therefore plan and apply clusters, and run
@@ -185,8 +185,8 @@ exceptions that expire. This ADR adopts that pattern.
 The catalog itself never applies to real clouds. Its deploy stacks are
 **validated examples** (`stacks/deploy/examples/`). "Deploy a secure cluster"
 means an adopter imports one `stacks/catalog/k8s/<cloud>` entry plus a
-compliance mixin and gets a cluster with that profile's controls. There are two supported ways to
-adopt it:
+compliance mixin and gets a cluster with that profile's controls. There are two
+supported ways to adopt it:
 
 | | Vendor | Fork |
 |---|---|---|
@@ -252,34 +252,25 @@ pinned to one `Microsoft.ContainerService/managedClusters` API version, and
 uses typed azurerm resources for everything around it (identities, Key
 Vault, diagnostic settings, role assignments).
 
-**azapi on floci-az (checked 2026-12-15).** Terraform 1.14.9 and OpenTofu
-1.12.3, with azapi 2.14.0, planned and applied an AKS Automatic cluster
-(`Microsoft.ContainerService/managedClusters@2025-10-01`, SKU `Automatic`,
-tier `Standard`) on floci-az, read it back with no changes, and destroyed
-it. floci-az ran a real k3s cluster for it.
-- The emulator stack points azapi at floci-az with its `endpoint` setting
-  (a list: `resource_manager_endpoint` and
-  `active_directory_authority_host` both floci-az's address) and
-  `disable_instance_discovery = true`, and authenticates with floci-az's
-  client secret. The engine runs in a Linux container that trusts floci-az's
-  CA, and reaches floci-az as `localhost.floci.io`, which floci-az's
-  certificate covers.
-- floci-az stored the SKU, the network profile (Azure CNI Overlay with
-  Cilium), the upgrade channels and the system pool, but dropped
-  `oidcIssuerProfile` and `securityProfile.workloadIdentity`
-  ([floci-io/floci-az#990](https://github.com/floci-io/floci-az/issues/990)),
-  and `nodeProvisioningProfile`, `disableLocalAccounts` and `aadProfile`
-  ([floci-io/floci-az#994](https://github.com/floci-io/floci-az/issues/994)).
-- **The plan didn't show it.** azapi's `ignore_missing_property` is on by
-  default, so a property the service doesn't return never appears as a
-  change. The plan rules still check those settings, since they read the
-  planned `body`. To catch an emulator or cloud that ignores a setting,
-  the Azure leg also reads the cluster back after apply and compares the
-  properties floci-az keeps; the dropped ones are exceptions with an expiry
-  until floci-az stores them.
+**azapi works on floci-az** under both engines
+([evidence](0001-evidence.md#azapi-on-floci-az-2026-12-15)), with two
+consequences:
 
-The plan rules for that one
-resource read its `body` at the pinned API version (D6). When azurerm can
+- **A dropped property doesn't show in the plan.** floci-az drops some of
+  the cluster's properties
+  ([floci-az#990](https://github.com/floci-io/floci-az/issues/990),
+  [floci-az#994](https://github.com/floci-io/floci-az/issues/994)), and
+  azapi's `ignore_missing_property`, on by default, hides a property the
+  service doesn't return. The plan rules read the planned `body`, and the
+  Azure leg also reads the cluster back after apply and compares the
+  properties floci-az keeps; the dropped ones are exceptions with an
+  expiry until floci-az stores them.
+- **azapi's emulator settings stay in the emulator stack** (D7): its
+  `endpoint` list, `disable_instance_discovery = true`, floci-az's CA and
+  the `localhost.floci.io` host name its certificate covers.
+
+The plan rules for that one resource read its `body` at the pinned API
+version (D6). When azurerm can
 create an AKS Automatic cluster, `azure/aks` moves to it in its own PR. The
 alternative, AKS Standard with node autoprovisioning, was rejected: it keeps
 a customer-managed system node pool, which requirement 10 rules out.
@@ -290,7 +281,7 @@ Rules:
   `terraform-aws-modules`, AVM, `terraform-google-modules`, …) is allowed only
   through its own ADR stating why provider resources aren't enough. It is then
   pinned exactly.
-- **Every component is self-contained,** so a adopter can vendor it alone:
+- **Every component is self-contained,** so an adopter can vendor it alone:
   no `../` module paths, no remote-state lookups, no role assumption inside the
   provider block. Credentials come from the environment (Atmos auth or the
   adopter's CI). Inputs from other components are wired in stack config with
@@ -373,7 +364,7 @@ inputs with the same names, types and defaults.
 
 Target layout:
 
-```
+```text
 components/terraform/{aws,azure,gcp}/<component>/   # catalog-owned HCL
   versions.tf  opentofu.tofu                        # providers + engine pins (D4)
   tests/*.tftest.hcl                                # mocked-provider tests (D7)
@@ -492,24 +483,24 @@ auditor judges both for a real assessment.
 
 Choices inside D6:
 
-- **One constraint library, delivered two ways.** On EKS and GKE,
-  Gatekeeper is installed by an Atmos helmfile component. We don't use GKE
-  Policy Controller, which brings its own Gatekeeper. AKS Automatic already
-  runs Gatekeeper through the Azure Policy add-on, and a second Gatekeeper
-  beside it isn't supported, so on AKS the same constraint templates are
-  delivered as Azure Policy custom definitions for Kubernetes and assigned
-  to the cluster. The Rego, the constraints and their tests are shared; only
-  the delivery differs, and the in-cluster deny tests run against both. The
-  AKS path is untested on floci-az, which has no Azure Policy add-on, and
-  Gatekeeper on GKE Autopilot is untested too, since floci-gcp doesn't apply
-  Autopilot's restrictions. Both are first-deployment checks (D12).
-  AKS Automatic's own deployment safeguards and baseline Pod Security stay
-  on; the catalog's constraints are stricter, and the `velero` namespace is
-  excluded from both, as in the Pod Security exemption below. Enforcement is `deny` on stacks with a compliance
-  profile and `warn` elsewhere. Rules that need other objects (a namespace's
-  network policies, role bindings) use Gatekeeper's replicated data and run
-  in audit, because admission can't see an object that doesn't exist yet;
-  their audit results are the evidence (D13).
+- **One constraint library, delivered two ways.** On EKS and GKE, Gatekeeper is
+  installed by an Atmos helmfile component. We don't use GKE Policy Controller,
+  which brings its own Gatekeeper. AKS Automatic already runs Gatekeeper through
+  the Azure Policy add-on, and a second Gatekeeper beside it isn't supported, so
+  on AKS the same constraint templates are delivered as Azure Policy custom
+  definitions for Kubernetes and assigned to the cluster. The Rego, the
+  constraints and their tests are shared; only the delivery differs, and the
+  in-cluster deny tests run against both. The AKS path is untested on floci-az,
+  which has no Azure Policy add-on, and Gatekeeper on GKE Autopilot is untested
+  too, since floci-gcp doesn't apply Autopilot's restrictions. Both are
+  first-deployment checks (D12). AKS Automatic's own deployment safeguards and
+  baseline Pod Security stay on; the catalog's constraints are stricter, and the
+  `velero` namespace is excluded from both, as in the Pod Security exemption
+  below. Enforcement is `deny` on stacks with a compliance profile and `warn`
+  elsewhere. Rules that need other objects (a namespace's network policies, role
+  bindings) use Gatekeeper's replicated data and run in audit, because admission
+  can't see an object that doesn't exist yet; their audit results are the
+  evidence (D13).
 - **Plan rules match typed resources** (`aws_eks_cluster`,
   `google_container_cluster`, and the azurerm resources around the AKS
   cluster). Owning the code means the resource shapes are known and stable.
@@ -565,6 +556,7 @@ own pipelines, in their fork or their own repo (D1).
 **Enforced by policy, not convention.** A Rego rule in
 `stacks/schemas/opa/ci/workflows.rego` checks every file in
 `.github/workflows/` and fails the PR if a workflow:
+
 - requests `id-token: write` or `permissions: write-all`;
 - reads a secret or variable named like a cloud credential (`AWS_*`, `ARM_*`,
   `AZURE_*`, `GOOGLE_*`, `GCP_*`, `CLOUDSDK_*`);
@@ -593,12 +585,12 @@ and only through OIDC (`id-token: write` with a cloud login action). Stored
 cloud keys stay forbidden everywhere, and every other rule above still applies
 to every workflow, the listed ones included.
 
-**Emulator wiring is stack configuration, not component code.** Emulator
-stacks (`stacks/deploy/<cloud>/floci.yaml`) point providers at the emulator.
-They use Atmos's `providers:` section, rendered as a `providers_override.tf.json`
-that both engines read, plus the providers' endpoint environment variables.
-Components contain no emulator branches. This replaces today's `floci-plan`
-hack that deletes the vendored `provider.tf`.
+**Emulator wiring is stack configuration, not component code.** Emulator stacks
+(`stacks/deploy/<cloud>/floci.yaml`) point providers at the emulator. They use
+Atmos's `providers:` section, rendered as a `providers_override.tf.json` that
+both engines read, plus the providers' endpoint environment variables.
+Components contain no emulator branches. This replaces today's `floci-plan` hack
+that deletes the vendored `provider.tf`.
 
 **CI state lives in the emulator.** Each emulator job first applies
 `<cloud>/tfstate-backend` to the emulator with local state, exactly as the
@@ -607,23 +599,11 @@ object store as its backend: S3 on Floci, Blob Storage on floci-az, GCS on
 floci-gcp. So `!terraform.output` wiring reads real state, and the
 bootstrap is tested on every run. The state lasts only as long as the job.
 
-**State backends on the emulators (checked 2026-12-15).** Terraform 1.14.9
-and OpenTofu 1.12.3 each ran init, apply and a no-change plan against every
-backend below. Each then held the lock with a long apply while a second
-`plan -lock-timeout=0s` ran. The second plan was refused every time, and the
-final plan showed no changes.
-
-| Backend | Emulator | Lock refusal seen |
-|---|---|---|
-| `s3` with `use_lockfile = true` | Floci | S3 conditional write, `PreconditionFailed` |
-| `s3` with `dynamodb_table` | Floci | DynamoDB conditional `PutItem` failed |
-| `azurerm` with an access key | floci-az | blob lease, "state blob is already locked" |
-| `azurerm` with `use_azuread_auth` (Entra ID, no key) | floci-az | blob lease |
-| `gcs` | floci-gcp | `412 conditionNotMet` on `ifGenerationMatch=0` |
-
-So there's no local-state fallback. The emulator settings live only in the
-CI backend override that the emulator jobs render, never in stacks or
-components:
+Every backend the catalog supports, S3 native locking and azurerm with Entra ID
+included, works with locking on its emulator under both engines
+([evidence](0001-evidence.md#state-backends-on-the-emulators-2026-12-15)), so
+there's no local-state fallback. The emulator settings live only in the CI
+backend override that the emulator jobs render, never in stacks or components:
 
 - **S3:** `endpoints.s3` (and `endpoints.dynamodb` if used),
   `use_path_style`, and the `skip_*` credential and region checks.
@@ -639,9 +619,9 @@ components:
 
 **What runs:**
 
-- Every engine-dependent job runs in a matrix over `engine: [terraform, opentofu]`,
-  selected through `ATMOS_COMPONENTS_TERRAFORM_COMMAND`. Both legs are required
-  checks.
+- Every engine-dependent job runs in a matrix over `engine: [terraform,
+  opentofu]`, selected through `ATMOS_COMPONENTS_TERRAFORM_COMMAND`. Both legs
+  are required checks.
 - **Every PR, per engine:**
   - `fmt -check`, `init -backend=false`, `validate` and `test`
     (mocked providers) for every catalog-owned component;
@@ -667,25 +647,24 @@ components:
     copy those platforms' documented restrictions, with the same
     exemptions the catalog configures in production (the `velero`
     allowlist), so CI fails where the real platform would.
-  - **The clusters have no internet access.** The job first pulls every
-    image it pins (the emulators, k3s, the k3s system images for each
-    pinned k3s release, and the test workloads), saves them to one
-    tarball, and adds a `DOCKER-USER` rule on the runner that rejects
-    container traffic to anything outside the private address ranges.
-    Then it starts the emulators and, as each cluster comes up, imports
-    the tarball into its node (`ctr -n k8s.io images import`); k3s retries
-    the system pods by itself once their images are there. So a wiring
-    mistake fails instead of reaching a real cloud, and an image the
+  - **The clusters have no internet access.** The job first pulls every image it
+    pins (the emulators, k3s, the k3s system images for each pinned k3s release,
+    and the test workloads), saves them to one tarball, and adds a `DOCKER-USER`
+    rule on the runner that rejects container traffic to anything outside the
+    private address ranges. Then it starts the emulators and, as each cluster
+    comes up, imports the tarball into its node (`ctr -n k8s.io images import`);
+    k3s retries the system pods by itself once their images are there. So a
+    wiring mistake fails instead of reaching a real cloud, and an image the
     stacks forgot to pin fails to pull. The rule, not a Docker `--internal`
-    network, is what cuts access: k3s exits on a network with no default
-    route, and Floci and floci-gcp also attach their k3s containers to
-    `bridge` and to networks they create themselves (Floci's VPC networks).
-    The rule covers every network, and doesn't touch the runner's own
-    traffic, so `terraform init` and the host's `docker pull` still work.
-    Each emulator's pods reach it by IP; Floci's also by container name.
-    The image list per k3s release is part of the pinned set, so a k3s
-    bump that needs a new system image fails the job until the list is
-    updated. Checked on all three emulators on 2026-12-15
+    network, is what cuts access: k3s exits on a network with no default route,
+    and Floci and floci-gcp also attach their k3s containers to `bridge` and to
+    networks they create themselves (Floci's VPC networks). The rule covers
+    every network, and doesn't touch the runner's own traffic, so `terraform
+    init` and the host's `docker pull` still work. Each emulator's pods reach it
+    by IP; Floci's also by container name. The image list per k3s release is
+    part of the pinned set, so a k3s bump that needs a new system image fails
+    the job until the list is updated. Checked on all three emulators on
+    2026-12-15
     ([evidence](0001-evidence.md#no-internet-access-for-emulator-clusters-2026-12-15)).
   - Each cloud's leg starts non-blocking, like today's `floci-smoke`, and
     becomes required once it is stable on both engines. Emulators are the only
@@ -729,7 +708,7 @@ prerequisite for a working or compliant cluster.
   through IaC would also write it into state. Some upstreams need no
   credential (for example ECR Public), but the feature stays opt-in as a whole
   so there is one switch to reason about.
-- **How:** `pull_through_cache.enabled` defaults to `false`. A adopter turns
+- **How:** `pull_through_cache.enabled` defaults to `false`. An adopter turns
   it on per stack and lists the upstreams. Each upstream that needs
   authentication names an **existing** secret by name or ARN. The components
   never create the secret and never hold its value. Adopters create it out
@@ -768,6 +747,7 @@ a scanner (below) is what detects that a fix is needed.
 | any tooling ecosystem we add (for example `gomod` for test helpers, `pip` for scripts) | | yes |
 
 Rules:
+
 - The `opentofu` ecosystem is not configured. Providers are declared only in
   `versions.tf` (D4), which the `terraform` ecosystem already covers.
 - The `terraform` ecosystem is enabled only for catalog-owned components, not
@@ -784,6 +764,7 @@ cooldown.
 
 **Detection.** Because the advisory database is blind to these ecosystems, a
 Trivy job scans on every PR and daily on `main`:
+
 - the emulator, Gatekeeper, Velero (server, plugins, node agent) and
   External Secrets Operator images, for CVEs;
 - the catalog-owned HCL, for misconfiguration.
@@ -795,6 +776,7 @@ with an owner and an expiry, the same as other gaps.
 
 **Human approval, no auto-merge.** Dependabot opens PRs automatically, and
 nothing merges automatically:
+
 - Branch protection on `main` requires the D7 checks and **one approving
   review** for every PR, Dependabot's included. Repository auto-merge stays
   disabled, and no workflow merges PRs (the D7 workflow rule enforces this).
@@ -913,6 +895,12 @@ cut a cluster off.
     cluster components enable what this needs (Pod Identity, which Auto
     Mode includes; the AKS OIDC issuer and workload identity; the GKE
     workload pool).
+  - **On AWS the default is EKS Pod Identity,** not IRSA: Auto Mode
+    includes its agent, a role needs no trust policy per cluster, and it
+    passed with Velero under IAM enforcement on Floci. `aws/eks` still
+    creates the cluster's IAM OIDC provider, so IRSA stays available to
+    workloads that need it and to forks that add Fargate, which has no Pod
+    Identity. Both paths are tested in CI.
   - **Velero's node agent needs an exemption on every platform.** It runs
     as a DaemonSet with `hostPath` volumes (D6). On GKE Autopilot that
     needs a customer-owned allowlist for the node agent, which the
@@ -943,8 +931,9 @@ cut a cluster off.
     Manager, Key Vault or Secret Manager, replicated to the DR region, and
     synced into `velero-repo-credentials` by External Secrets Operator
     (D13) before Velero starts. A
-    stack-layer rule fails a SOC 2 stack that doesn't name it. The 2026-12-15
-    spikes restored across clusters only because both used the default.
+    stack-layer rule fails a SOC 2 stack that doesn't name it. A restore
+    into a second cluster doesn't prove this, since both clusters can share
+    the default.
 - **Backup storage** (`<cloud>/backup-storage`):
   - The bucket is replicated to, or located in, a region other than the
     cluster's: S3 cross-region replication, Azure geo-redundant storage, or a
@@ -1030,13 +1019,14 @@ cut a cluster off.
 - **DNS failover** is how traffic moves between regions: health-checked
   records in Route 53, Traffic Manager or Front Door, or Cloud DNS. The
   catalog documents the pattern. A DNS component is deferred (open questions).
-- **Failed backups raise an alert (A1.2, CC7.2).** The Velero component
-  ships Prometheus alert rules on Velero's metrics: one fires when a
-  schedule's latest backup isn't `Completed` within its interval plus a
-  grace period, one when a backup ends `PartiallyFailed` or `Failed`, and one
-  when the backup storage location is `Unavailable`. The 2026-12-15 floci-gcp
-  spike showed why the first is needed: under a bucket retention policy a
-  backup retried in `FinalizingPartiallyFailed` forever and never failed.
+- **Failed backups raise an alert (A1.2, CC7.2).** The Velero component ships
+  Prometheus alert rules on Velero's metrics: one fires when a schedule's latest
+  backup isn't `Completed` within its interval plus a grace period, one when a
+  backup ends `PartiallyFailed` or `Failed`, and one when the backup storage
+  location is `Unavailable`. The first is needed because a backup can retry
+  forever without failing: under a GCS bucket retention policy, one stayed in
+  `FinalizingPartiallyFailed`
+  ([evidence](0001-evidence.md#immutability-with-velero-on-floci-gcp-2026-12-15)).
   Where the alerts are routed is the adopter's choice; a broader monitoring
   design is an open question.
 
@@ -1055,6 +1045,7 @@ the script working.
 real cloud, which the catalog never touches (D7). The adopter guide lists
 them, and each adopter runs them on its first deployment and after each
 platform change it is told about:
+
 - Velero's node agent under each platform's exemption (above);
 - Gatekeeper on GKE Autopilot, and the Azure Policy delivery of the
   constraint library on AKS Automatic (D6);
@@ -1143,17 +1134,17 @@ this design are in [0001-evidence.md](0001-evidence.md).
   - **floci-gcp:** `FLOCI_GCP_SERVICES_IAM_AUTHORIZATION_MODE=enforce` and
     `FLOCI_GCP_TLS_ENABLED=true`; a CoreDNS override resolving
     `storage.googleapis.com`, `sts.googleapis.com`,
-    `iamcredentials.googleapis.com` and `oauth2.googleapis.com` to
-    floci-gcp, with floci-gcp's CA in the Velero pods through
-    `SSL_CERT_FILE`, and neither `storeEndpoint` nor `STORAGE_EMULATOR_HOST`
-    (with the latter, Google's Go client sends no credentials). Velero uses
-    Workload Identity Federation for Kubernetes: a pool with one OIDC
-    provider per cluster, an `external_account` credential file, the
-    projected token's audience set to the provider, and direct bucket
-    access for the cluster's Kubernetes principal. floci-gcp has no GKE
-    metadata server ([floci-gcp#973](https://github.com/floci-io/floci-gcp/issues/973))
-    and refuses the scope Kopia asks for when impersonating a service
-    account ([floci-gcp#970](https://github.com/floci-io/floci-gcp/issues/970)).
+    `iamcredentials.googleapis.com` and `oauth2.googleapis.com` to floci-gcp,
+    with floci-gcp's CA in the Velero pods through `SSL_CERT_FILE`, and neither
+    `storeEndpoint` nor `STORAGE_EMULATOR_HOST` (with the latter, Google's Go
+    client sends no credentials). Velero uses Workload Identity Federation for
+    Kubernetes: a pool with one OIDC provider per cluster, an `external_account`
+    credential file, the projected token's audience set to the provider, and
+    direct bucket access for the cluster's Kubernetes principal. floci-gcp has
+    no GKE metadata server
+    ([floci-gcp#973](https://github.com/floci-io/floci-gcp/issues/973)) and
+    refuses the scope Kopia asks for when impersonating a service account
+    ([floci-gcp#970](https://github.com/floci-io/floci-gcp/issues/970)).
   - **All three:** no internet access from the clusters, with images
     preloaded (D7).
 - **Recovering a deleted backup rolls back Kopia too.** A Kopia delete
@@ -1178,20 +1169,25 @@ this design are in [0001-evidence.md](0001-evidence.md).
   can't test recovering a deleted bucket until
   [floci-io/floci-gcp#971](https://github.com/floci-io/floci-gcp/issues/971).
 - **Not yet proven on emulators:** Velero on Azure against version-level
-  immutability, and recovery from a deleted backup there. floci-az stores
-  the blob versioning and soft-delete settings but doesn't run them
-  (checked 2026-12-15): an overwrite keeps no previous version, a delete
-  is permanent and Undelete Blob is `501`. Versioning
-  ([#991](https://github.com/floci-io/floci-az/issues/991)) comes first; immutability itself is
-  [#988](https://github.com/floci-io/floci-az/issues/988). Velero through GKE's own workload
-  identity (the metadata server; floci-gcp has none, so CI uses
-  federation; [floci-gcp#973](https://github.com/floci-io/floci-gcp/issues/973)), Velero's Azure role assignment (floci-az
-  doesn't evaluate roles; [#993](https://github.com/floci-io/floci-az/issues/993)), Velero impersonating a service account on GCP (Kopia's
-  scope is refused; [floci-gcp#970](https://github.com/floci-io/floci-gcp/issues/970)), the Azure federated
-  credential's trust check (floci-az doesn't verify it; [#990](https://github.com/floci-io/floci-az/issues/990)), cross-region
-  replication (each emulator
-  has one local store), and snapshot behavior. The plan-layer rules (D6)
-  still check those settings; they are proven only in adopters' clouds.
+  immutability, and recovery from a deleted backup there. floci-az stores the
+  blob versioning and soft-delete settings but doesn't run them (checked
+  2026-12-15): an overwrite keeps no previous version, a delete is permanent and
+  Undelete Blob is `501`. Versioning
+  ([#991](https://github.com/floci-io/floci-az/issues/991)) comes first;
+  immutability itself is
+  [#988](https://github.com/floci-io/floci-az/issues/988). Velero through GKE's
+  own workload identity (the metadata server; floci-gcp has none, so CI uses
+  federation;
+  [floci-gcp#973](https://github.com/floci-io/floci-gcp/issues/973)), Velero's
+  Azure role assignment (floci-az doesn't evaluate roles;
+  [#993](https://github.com/floci-io/floci-az/issues/993)), Velero impersonating
+  a service account on GCP (Kopia's scope is refused;
+  [floci-gcp#970](https://github.com/floci-io/floci-gcp/issues/970)), the Azure
+  federated credential's trust check (floci-az doesn't verify it;
+  [#990](https://github.com/floci-io/floci-az/issues/990)), cross-region
+  replication (each emulator has one local store), and snapshot behavior. The
+  plan-layer rules (D6) still check those settings; they are proven only in
+  adopters' clouds.
 
 ### D13. CIS Level 1 is an optional layer
 
@@ -1347,7 +1343,7 @@ workspace and the GCP `_Default` bucket.
 
 ## Consequences
 
-**Positive**
+### Positive
 
 - No inherited architecture. No `account-map`, role assumption or remote-state
   coupling, so the sandbox on-ramp needs no provider-swap overlay.
@@ -1369,7 +1365,7 @@ workspace and the GCP `_Default` bucket.
   audited against CIS turn it on without forking component code, and the
   catalog itself needs no CIS account.
 
-**Negative / risks**
+### Negative / risks
 
 - **We own every line, and every bug.** Upstream modules carry years of fixes
   for edge cases; ours start from zero. The tests, the plan policy and the
@@ -1488,26 +1484,25 @@ workspace and the GCP `_Default` bucket.
    lint, and the matrix generator. Also the optional `cis-level1` mixin,
    the CIS mapping schema, and the mapping check with its fixture (D13).
 3. **AWS:** `aws/tfstate-backend`, `aws/network` (D11) and `aws/eks`, with
-   tests, plan rules, the `standard`/`minimal` profiles and a Floci
-   plan/apply on both engines. `aws/eks` creates an Auto Mode cluster and
-   its IAM OIDC provider; the `k8s/eks-auto-mode` component sets up its
-   NodeClass, NodePools and network policy (D2, D6). Also the CI state
-   backend on Floci and the no-internet setup with its preload list (D7).
-   `aws/tfstate-backend` uses S3 native locking
-   (`use_lockfile`) and creates no DynamoDB table: native locking passed
-   on Floci under both engines, and both engines support it. Also the Kubernetes version rule and `compliance/k8s-support.yaml`
-   (D5), and the D13 cluster settings and plan rules for EKS.
+   tests, plan rules, the `standard`/`minimal` profiles and a Floci plan/apply
+   on both engines. `aws/eks` creates an Auto Mode cluster and its IAM OIDC
+   provider; the `k8s/eks-auto-mode` component sets up its NodeClass, NodePools
+   and network policy (D2, D6). Also the CI state backend on Floci and the
+   no-internet setup with its preload list (D7). `aws/tfstate-backend` uses S3
+   native locking (`use_lockfile`) and creates no DynamoDB table: native locking
+   passed on Floci under both engines, and both engines support it. Also the
+   Kubernetes version rule and `compliance/k8s-support.yaml` (D5), and the D13
+   cluster settings and plan rules for EKS.
 4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and an Autopilot `gcp/gke`
    on floci-gcp,
    with the D13 settings and plan rules for GKE.
 5. **Azure:** `azure/tfstate-backend`, `azure/network` and an AKS Automatic
-   `azure/aks` (azapi for the cluster, D2) on floci-az, with the read-back
-   check for the properties floci-az keeps, after checking a StandardV2 NAT
-   gateway with AKS Automatic (D11). floci-az doesn't emulate `natGateways` today
+   `azure/aks` (azapi for the cluster, D2) on floci-az, with the read-back check
+   for the properties floci-az keeps, after checking a StandardV2 NAT gateway
+   with AKS Automatic (D11). floci-az doesn't emulate `natGateways` today
    ([floci-io/floci-az#985](https://github.com/floci-io/floci-az/issues/985)),
-   so either the
-   emulator gains it first or the NAT gateway is an expiring exception in
-   the Azure emulator leg. The D13 settings and plan rules for AKS.
+   so either the emulator gains it first or the NAT gateway is an expiring
+   exception in the Azure emulator leg. The D13 settings and plan rules for AKS.
 6. **Gatekeeper and namespaces:** the Gatekeeper helmfile component for EKS
    and GKE and the Azure Policy custom definitions for AKS, the platform
    parity constraints for the emulators (D7), the
@@ -1551,25 +1546,16 @@ workspace and the GCP `_Default` bucket.
 - **Organization tier (ADR 0002):** rewrite `organization`,
   `organizational-unit`, `account` and `account-map` as owned components, or
   retire them and leave account structure to adopters?
-- **Foundation tiers on Azure and GCP:** a follow-up ADR, or a adopter
+- **Foundation tiers on Azure and GCP:** a follow-up ADR, or an adopter
   concern?
 - **RTO and RPO targets:** what recovery time and data loss must the default
   meet? The draft assumes hours (`backup-restore`), with `warm-standby` for
   tighter targets, and leaves the backup schedule to each stack.
-- **Azure NAT on the emulator:** floci-az serves no `natGateways`
-  resource type (checked against its source on 2026-12-14), so the Azure
-  network can't be applied there as designed. Tracked in
-  [floci-io/floci-az#985](https://github.com/floci-io/floci-az/issues/985);
-  until it lands, the gap is an exception with an expiry (D7).
 - **DNS failover component:** ship one per cloud, or leave DNS to adopters?
 - **Monitoring and alerting (CC7.2):** D12 ships alert rules for backups
   only. Should the catalog ship a monitoring stack (Prometheus and
   Alertmanager, or each cloud's managed service) and alerts for the
   cluster itself, or leave both to adopters?
-- **Pod Identity or IRSA by default on AWS:** both work with Velero on
-  Floci (D12), and EKS Auto Mode supports both. Pod Identity needs no OIDC
-  provider; IRSA also works on Fargate, which a fork might add. Which one
-  should `aws/eks` wire up by default?
 - **Velero on GKE Autopilot:** will adopters' organizations approve a
   customer-owned allowlist for Velero's node agent, or should the catalog
   default to Backup for GKE for volume data on GCP (D12)?

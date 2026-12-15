@@ -1,4 +1,4 @@
-# ADR 0001 evidence: emulator runs
+# ADR 0001 evidence: checks and emulator runs
 
 The checks behind [ADR 0001](0001-multi-cloud-secure-kubernetes.md), with
 what was run and what came back. The ADR records the decisions; this file
@@ -79,16 +79,16 @@ floci-az doesn't emulate, tracked in
 - **The webhook.** The emulator stacks add what the Azure workload
   identity webhook would inject (client ID, tenant, authority host and a
   projected token) to the Velero server and node agent.
-- **Role assignments (checked 2026-12-15).** floci-az stores role
-  assignments but never evaluates them, as its RBAC docs say
-  ([floci-io/floci-az#993](https://github.com/floci-io/floci-az/issues/993)). With strict
-  storage access on, a token for a service principal with no role
-  assignment created a container and wrote, read and deleted a blob;
-  only a request with no token was refused (`401`). So the test that
-  fails Velero for a missing permission, which passes on Floci
-  (`AccessDenied`) and floci-gcp (`403`), can't fail on floci-az: a wrong
-  or missing `Storage Blob Data Contributor` assignment is caught only by
-  the plan-layer rules (D6) and in an adopter's subscription.
+- **Role assignments (checked 2026-12-15).** floci-az stores role assignments
+  but never evaluates them, as its RBAC docs say
+  ([floci-io/floci-az#993](https://github.com/floci-io/floci-az/issues/993)).
+  With strict storage access on, a token for a service principal with no role
+  assignment created a container and wrote, read and deleted a blob; only a
+  request with no token was refused (`401`). So the test that fails Velero for a
+  missing permission, which passes on Floci (`AccessDenied`) and floci-gcp
+  (`403`), can't fail on floci-az: a wrong or missing `Storage Blob Data
+  Contributor` assignment is caught only by the plan-layer rules (D6) and in an
+  adopter's subscription.
 
 What the floci-az emulator stacks need:
 
@@ -248,3 +248,72 @@ v1.37.2).
   Not yet checked on a GitHub-hosted runner, where the rule needs `sudo`
   and the runner's iptables rather than Docker Desktop's VM. PR 3 does
   that before the Floci leg relies on it.
+
+## Upstream components and both engines (2026-12-14)
+
+- **Stale provider caps.** `account`, `organization`,
+  `organizational-unit` and `vpc-flow-logs-bucket` declare AWS provider
+  `< 6.0.0` at their latest releases. With the constraint overridden to
+  `~> 6.75` in the root override file, all seven vendored components ran
+  `init` on `hashicorp/aws` 6.75.0 under Terraform 1.14.9 and OpenTofu
+  1.12.3.
+- **OpenTofu file loading.** OpenTofu 1.12.3 and 1.13.9 ignored
+  `required_version` in `.tf` files and enforced it only from `.tofu`
+  files; with `x.tf` and `x.tofu` both present, OpenTofu loaded only
+  `x.tofu`, and Terraform ignored `.tofu` files. A layout with providers
+  once in `versions.tf` and the OpenTofu pin alone in `opentofu.tofu`
+  initialized on both engines.
+- **Tests.** One `.tftest.hcl` file using `mock_provider` passed unchanged
+  under both engines.
+
+## Serverless modes on the emulators (2026-12-15)
+
+Floci stored EKS Auto Mode's `computeConfig` and Fargate profiles as
+metadata, floci-az returned the AKS `sku` as sent, and floci-gcp
+round-tripped `autopilot.enabled`. Each still ran a plain k3s cluster, so
+none of the platforms' admission restrictions applied.
+
+## azapi on floci-az (2026-12-15)
+
+Terraform 1.14.9 and OpenTofu
+1.12.3, with azapi 2.14.0, planned and applied an AKS Automatic cluster
+(`Microsoft.ContainerService/managedClusters@2025-10-01`, SKU `Automatic`,
+tier `Standard`) on floci-az, read it back with no changes, and destroyed
+it. floci-az ran a real k3s cluster for it.
+
+- The emulator stack points azapi at floci-az with its `endpoint` setting
+  (a list: `resource_manager_endpoint` and
+  `active_directory_authority_host` both floci-az's address) and
+  `disable_instance_discovery = true`, and authenticates with floci-az's
+  client secret. The engine runs in a Linux container that trusts floci-az's
+  CA, and reaches floci-az as `localhost.floci.io`, which floci-az's
+  certificate covers.
+- floci-az stored the SKU, the network profile (Azure CNI Overlay with
+  Cilium), the upgrade channels and the system pool, but dropped
+  `oidcIssuerProfile` and `securityProfile.workloadIdentity`
+  ([floci-io/floci-az#990](https://github.com/floci-io/floci-az/issues/990)),
+  and `nodeProvisioningProfile`, `disableLocalAccounts` and `aadProfile`
+  ([floci-io/floci-az#994](https://github.com/floci-io/floci-az/issues/994)).
+- **The plan didn't show it.** azapi's `ignore_missing_property` is on by
+  default, so a property the service doesn't return never appears as a
+  change. The plan rules still check those settings, since they read the
+  planned `body`. To catch an emulator or cloud that ignores a setting,
+  the Azure leg also reads the cluster back after apply and compares the
+  properties floci-az keeps; the dropped ones are exceptions with an expiry
+  until floci-az stores them.
+
+## State backends on the emulators (2026-12-15)
+
+Terraform 1.14.9
+and OpenTofu 1.12.3 each ran init, apply and a no-change plan against every
+backend below. Each then held the lock with a long apply while a second
+`plan -lock-timeout=0s` ran. The second plan was refused every time, and the
+final plan showed no changes.
+
+| Backend | Emulator | Lock refusal seen |
+|---|---|---|
+| `s3` with `use_lockfile = true` | Floci | S3 conditional write, `PreconditionFailed` |
+| `s3` with `dynamodb_table` | Floci | DynamoDB conditional `PutItem` failed |
+| `azurerm` with an access key | floci-az | blob lease, "state blob is already locked" |
+| `azurerm` with `use_azuread_auth` (Entra ID, no key) | floci-az | blob lease |
+| `gcs` | floci-gcp | `412 conditionNotMet` on `ifGenerationMatch=0` |

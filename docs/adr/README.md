@@ -13,4 +13,4 @@ Statuses: **Proposed** → **Accepted** | **Rejected**, then **Superseded**.
 
 | ADR | Title | Status |
 |---|---|---|
-| [0001](0001-multi-cloud-secure-kubernetes.md) | Multi-cloud secure Kubernetes on catalog-owned IaC, Atmos-driven, with OPA-enforced SOC 2 | Proposed |
+| [0001](0001-multi-cloud-secure-kubernetes.md) | Multi-cloud secure Kubernetes on catalog-owned IaC, Atmos-driven, with OPA-enforced SOC 2 and optional CIS Level 1 | Proposed |

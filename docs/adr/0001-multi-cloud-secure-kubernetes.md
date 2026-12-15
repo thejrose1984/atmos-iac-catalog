@@ -646,7 +646,11 @@ cut a cluster off.
       (below). Google's documentation (checked 2026-12-15) says no one can
       purge a soft-deleted object early, and shortening or disabling the
       policy doesn't shorten objects already soft-deleted; deleting the
-      bucket soft-deletes it too. Two gaps remain, and `gcp/backup-storage`
+      bucket soft-deletes it too. floci-gcp matches the object behavior
+      but deletes a bucket for good, so CI can't test recovering a
+      deleted bucket until
+      [floci-io/floci-gcp#971](https://github.com/floci-io/floci-gcp/issues/971)
+      is fixed. Two gaps remain, and `gcp/backup-storage`
       closes them:
       - Anyone with `storage.buckets.update` can set the duration to 0,
         and later deletes are then permanent. The adopter enforces the

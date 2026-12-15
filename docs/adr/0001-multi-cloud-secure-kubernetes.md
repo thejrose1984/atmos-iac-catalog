@@ -236,12 +236,26 @@ resources:
 Each cloud also gets a `<cloud>/backup-storage` component for cluster backups
 (D12). Networking and HA details are in D11 and D12.
 
+**EKS Auto Mode's Kubernetes-side settings are a component too.** Some of
+Auto Mode's configuration lives in Kubernetes objects, not in
+`aws_eks_cluster`: the NodeClass that chooses the network's private subnets
+and security groups and turns on network policy enforcement and its event
+logs, the NodePools that use it, and the setting that turns on Auto Mode's
+network policy controller. A `k8s/eks-auto-mode` helmfile component creates
+them from stack config, and `aws/eks` exposes the outputs they need. The
+exact objects are confirmed against AWS's documentation in PR 3.
+
 **AKS Automatic is the one resource not written with typed resources.**
 azurerm 5.16.0 can't create it (no Automatic SKU, and a required system node
 pool), so `azure/aks` creates the managed cluster with `azapi_resource`,
 pinned to one `Microsoft.ContainerService/managedClusters` API version, and
 uses typed azurerm resources for everything around it (identities, Key
-Vault, diagnostic settings, role assignments). The plan rules for that one
+Vault, diagnostic settings, role assignments). Two things are unverified
+and are the first checks in PR 5: that the azapi provider can be pointed at
+floci-az, and that floci-az creates a cluster from an AKS Automatic request
+rather than only echoing its `sku`. If either fails, the Azure emulator leg
+plans `azure/aks` but applies only the resources around the cluster, as an
+exception with an expiry and an issue upstream. The plan rules for that one
 resource read its `body` at the pinned API version (D6). When azurerm can
 create an AKS Automatic cluster, `azure/aks` moves to it in its own PR. The
 alternative, AKS Standard with node autoprovisioning, was rejected: it keeps
@@ -300,7 +314,7 @@ components:
       metadata:
         type: abstract
       vars:
-        kubernetes_version: "<minor>"
+        kubernetes_version: "<minor>"   # pinned on EKS; starting version on AKS and GKE (D5)
         api_public: false
         api_allowed_cidrs: []
         secrets_encryption: true
@@ -341,7 +355,7 @@ components/terraform/{aws,azure,gcp}/<component>/   # catalog-owned HCL
   versions.tf  opentofu.tofu                        # providers + engine pins (D4)
   tests/*.tftest.hcl                                # mocked-provider tests (D7)
 components/terraform/<legacy>/component.yaml        # vendored, legacy (D2)
-components/helmfile/k8s/{gatekeeper,velero,namespaces,external-secrets}/  # D6, D12, D13
+components/helmfile/k8s/{gatekeeper,velero,namespaces,external-secrets,eks-auto-mode}/  # D2, D6, D12, D13
 stacks/catalog/{aws,azure,gcp}/<component>.yaml
 stacks/catalog/k8s/{baseline,eks,aks,gke,gatekeeper,velero}.yaml
 stacks/mixins/compliance/{soc2,cis-level1}.yaml     # sets settings.compliance; cis-level1 is opt-in (D13)
@@ -403,18 +417,33 @@ resolve under `stacks/`.
   - Trailing behind is allowed only through a `compliance/exceptions.yaml`
     entry with an owner and an expiry.
 - **Kubernetes minor versions** follow a separate rule, because Dependabot
-  doesn't see them. `kubernetes_version` in `stacks/catalog/k8s/baseline.yaml`
-  is one minor for all three clouds: the newest minor that EKS, AKS and GKE all
-  offer in standard support. `compliance/k8s-support.yaml` records each
-  cloud's standard-support end date per minor, and:
-  - the `upstream-drift` workflow opens an issue when all three clouds offer a
-    newer minor;
-  - a stack-layer rule (D6) fails a SOC 2 stack whose minor is within 60 days
-    of the end of standard support on its cloud, so no cluster drifts into
-    EKS extended support (and its extra charge), AKS's paid long-term
-    support or a GKE forced upgrade;
-  - each minor bump is its own PR, tested on the emulators like a provider
-    major.
+  doesn't see them, and because two of the three platforms move the minor
+  themselves:
+  - **EKS Auto Mode** doesn't upgrade the control plane, so
+    `kubernetes_version` in `stacks/catalog/k8s/baseline.yaml` pins the
+    minor. A stack-layer rule (D6) fails a SOC 2 stack whose minor is within
+    60 days of the end of EKS standard support, so no cluster drifts into
+    extended support and its extra charge.
+  - **AKS Automatic** always upgrades the cluster, on the stable channel to
+    minor N-1 (Microsoft's AKS Automatic documentation), and **GKE
+    Autopilot** always upgrades within its release channel (Google's
+    Autopilot documentation). There, `kubernetes_version` is only the
+    version a new cluster starts on; the component then ignores the
+    cluster's version, so a plan never fights the platform. The stack picks
+    the GKE release channel (`regular` by default) and both platforms'
+    maintenance windows. Pausing upgrades (GKE maintenance exclusions) is
+    the adopter's call, recorded as an exception with an expiry.
+  - **The catalog tests a minor before the platforms reach it.**
+    `compliance/k8s-support.yaml` records, per cloud, each minor's
+    standard-support dates and when each channel moves to it. The
+    `upstream-drift` workflow opens an issue when any of the three is about
+    to offer or move to a minor the catalog hasn't tested, and that minor's
+    PR runs the emulator tests with the emulators' k3s image set to it
+    (floci-gcp's `FLOCI_GCP_SERVICES_GKE_DEFAULT_IMAGE`, and the
+    equivalent setting on Floci and floci-az where it exists; where it
+    doesn't, that is an emulator gap with an expiry). AKS Automatic also
+    stops an upgrade when the cluster uses deprecated APIs, which the
+    adopter must fix.
 
 ### D6. OPA enforces the SOC 2 controls at three layers
 
@@ -445,7 +474,9 @@ Choices inside D6:
   delivered as Azure Policy custom definitions for Kubernetes and assigned
   to the cluster. The Rego, the constraints and their tests are shared; only
   the delivery differs, and the in-cluster deny tests run against both. The
-  AKS path is untested on floci-az, which has no Azure Policy add-on.
+  AKS path is untested on floci-az, which has no Azure Policy add-on, and
+  Gatekeeper on GKE Autopilot is untested too, since floci-gcp doesn't apply
+  Autopilot's restrictions. Both are first-deployment checks (D12).
   AKS Automatic's own deployment safeguards and baseline Pod Security stay
   on; the catalog's constraints are stricter, and the `velero` namespace is
   excluded from both, as in the Pod Security exemption below. Enforcement is `deny` on stacks with a compliance
@@ -542,6 +573,16 @@ They use Atmos's `providers:` section, rendered as a `providers_override.tf.json
 that both engines read, plus the providers' endpoint environment variables.
 Components contain no emulator branches. This replaces today's `floci-plan`
 hack that deletes the vendored `provider.tf`.
+
+**CI state lives in the emulator.** Each emulator job first applies
+`<cloud>/tfstate-backend` to the emulator with local state, exactly as the
+bootstrap does (D2), then runs every other component with the emulator's
+object store as its backend: S3 on Floci, Blob Storage on floci-az, GCS on
+floci-gcp. So `!terraform.output` wiring reads real state, and the
+bootstrap is tested on every run. The state lasts only as long as the job.
+Each backend's endpoint setting is checked against its emulator in PRs 3–5;
+a backend that can't reach its emulator falls back to a local backend
+shared by the job's steps, as an exception with an expiry.
 
 **What runs:**
 
@@ -717,16 +758,19 @@ cut a cluster off.
     node subnets. StandardV2 is zone-redundant by default:
     Azure spreads it across every zone in the region, and `zones` must be
     left unset (azurerm `azurerm_nat_gateway` supports `StandardV2` from
-    4.67.0, inside the `~> 5.16` pin). Node subnets and node pools therefore
-    don't need to be split per zone for egress. (Checked 2026-12-14.)
-    - Fallback: in regions without StandardV2 (currently Canada East, India
-      South Central, Sweden South and West India), the network uses the
-      zonal Standard SKU, one gateway and one node subnet per zone, with
-      one AKS node pool per zone. The SKU is an input (`nat_sku`), and a
-      `validation` block rejects StandardV2 in regions known not to
-      support it.
-    - A Standard gateway can't be upgraded in place to StandardV2. Moving
-      an existing network means replacing the gateway and its public IPs.
+    4.67.0, inside the `~> 5.16` pin). Node subnets therefore don't need to
+    be split per zone for egress. (Checked 2026-12-14.)
+    - Microsoft lists a user-assigned NAT gateway as an option for AKS
+      Automatic on a custom virtual network. That it accepts a
+      **StandardV2** gateway is unverified, and is the first check in
+      PR 5.
+    - No fallback region support. In regions without StandardV2 (currently
+      Canada East, India South Central, Sweden South and West India), a
+      zone-redundant egress would need one zonal Standard gateway per zone
+      and the nodes pinned to each zone's subnet, and AKS Automatic has no
+      node pools to pin. The catalog therefore doesn't deploy AKS in those
+      regions: a `validation` block rejects them, and a fork that must use
+      one builds an AKS Standard cluster with zonal node pools (D1).
   - GCP: Cloud NAT is a regional service and needs no per-zone copies.
 - **Less dependence on egress.** The services a cluster needs are reached
   privately: AWS VPC endpoints (ECR, S3, KMS, CloudWatch Logs, STS), Azure
@@ -793,15 +837,18 @@ cut a cluster off.
     on Azure the user-assigned identity, its federated credential for
     `velero/velero` and the `Storage Blob Data Contributor` assignment; on
     GCP the bucket grant for the cluster's Kubernetes principal. The
-    cluster components enable what this needs (the Pod Identity agent, the
-    AKS OIDC issuer and workload identity, the GKE workload pool).
+    cluster components enable what this needs (Pod Identity, which Auto
+    Mode includes; the AKS OIDC issuer and workload identity; the GKE
+    workload pool).
   - **Velero's node agent needs an exemption on every platform.** It runs
     as a DaemonSet with `hostPath` volumes (D6). On GKE Autopilot that
     needs a customer-owned allowlist for the node agent, which the
     adopter's organization administrator approves through an organization
     policy; on AKS Automatic, the `velero` namespace is excluded from the
-    deployment safeguards and Pod Security; on EKS Auto Mode, DaemonSets
-    run as usual. None of this is proven yet: the emulators don't apply
+    deployment safeguards and Pod Security. On EKS Auto Mode, AWS
+    describes the platform as fully Kubernetes conformant, but whether its
+    managed nodes accept the node agent's privileged mounts is unverified.
+    None of this is proven yet: the emulators don't apply
     the platforms' restrictions (D7). If an adopter's organization won't
     approve the Autopilot allowlist, Velero still backs up the Kubernetes
     resources, and volume data needs Backup for GKE; that fallback is an
@@ -920,6 +967,31 @@ cut a cluster off.
   Where the alerts are routed is the adopter's choice; a broader monitoring
   design is an open question.
 
+**Restore drills in the adopter's cloud (A1.3).** SOC 2 needs restores of
+the adopter's own backups, tested on a schedule, with records kept for the
+audit period. The Velero component ships the drill as a script: restore the
+latest backup of each protected namespace into a temporary namespace of the
+DR cluster (or a temporary cluster in `backup-restore` mode), check the
+workload's own health probe, record the result and the backup's age, and
+clean up. The `soc2` profile requires a drill schedule (quarterly by
+default), and the adopter keeps the records, for example in the backup
+bucket under its own retention. The catalog's emulator test is what keeps
+the script working.
+
+**First-deployment checks.** Some of this design can only be proven in a
+real cloud, which the catalog never touches (D7). The adopter guide lists
+them, and each adopter runs them on its first deployment and after each
+platform change it is told about:
+- Velero's node agent under each platform's exemption (above);
+- Gatekeeper on GKE Autopilot, and the Azure Policy delivery of the
+  constraint library on AKS Automatic (D6);
+- AKS Automatic with a StandardV2 NAT gateway on a custom virtual network
+  (D11);
+- the providers' node-configuration statements behind the CIS node items
+  (D13).
+
+The catalog records what adopters report, with dates, in the adopter guide.
+
 **Profiles.** `stacks/mixins/availability/standard.yaml` is the default and
 sets everything above. `minimal.yaml` (one zone of subnets, one NAT gateway,
 backups optional) is for sandboxes and is rejected on stacks with the SOC 2
@@ -944,8 +1016,9 @@ infrastructure) and A1.3 (recovery testing):
 **Recovery is tested in CI, on emulators only (D7).** The emulator job backs
 up a workload, including a persistent volume, from one k3s cluster to the
 emulator's object storage, restores it into a second cluster, and checks the
-data. This is also the SOC 2 evidence that restores are tested, not just
-configured. The test then deletes the backup with `velero backup delete`,
+data. This proves the catalog's backup and restore code works; it is not
+an adopter's SOC 2 evidence (A1.3), which has to come from its own
+cloud. The test then deletes the backup with `velero backup delete`,
 runs Kopia maintenance, recovers the deleted backup with the restore
 runbook's script, and restores it again, on every emulator that supports
 the cloud's protection (today Floci and floci-gcp). The roll-back below is
@@ -1315,7 +1388,11 @@ workspace and the GCP `_Default` bucket.
   and that the platforms don't support. The worker node items are
   therefore `provider` items, and the adopter's evidence is the provider's
   documentation of its node configuration, together with Gatekeeper's
-  audit report for section 4. kube-bench has no profile for these
+  audit report for section 4. Whether AWS, Microsoft and Google each
+  publish such a statement for Auto Mode, AKS Automatic and Autopilot is
+  unverified (a first-deployment check, D12); where one doesn't, the item
+  is an `adopter` item that cites the provider's shared-responsibility
+  documentation, and the auditor decides. kube-bench has no profile for these
   benchmarks yet; CIS-CAT Pro, for adopters with a CIS SecureSuite
   membership, is the scanner to check first.
 - The cloud providers' own tools (GKE security posture and compliance
@@ -1466,14 +1543,18 @@ workspace and the GCP `_Default` bucket.
    the CIS mapping schema, and the mapping check with its fixture (D13).
 3. **AWS:** `aws/tfstate-backend`, `aws/network` (D11) and `aws/eks`, with
    tests, plan rules, the `standard`/`minimal` profiles and a Floci
-   plan/apply on both engines. `aws/eks` creates an Auto Mode cluster, its
-   IAM OIDC provider, and enables network policy (D6). Also the Kubernetes version rule and `compliance/k8s-support.yaml`
+   plan/apply on both engines. `aws/eks` creates an Auto Mode cluster and
+   its IAM OIDC provider; the `k8s/eks-auto-mode` component sets up its
+   NodeClass, NodePools and network policy (D2, D6). Also the CI state
+   backend on Floci (D7). Also the Kubernetes version rule and `compliance/k8s-support.yaml`
    (D5), and the D13 cluster settings and plan rules for EKS.
 4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and an Autopilot `gcp/gke`
    on floci-gcp,
    with the D13 settings and plan rules for GKE.
 5. **Azure:** `azure/tfstate-backend`, `azure/network` and an AKS Automatic
-   `azure/aks` (azapi for the cluster, D2) on floci-az. floci-az doesn't emulate `natGateways` today
+   `azure/aks` (azapi for the cluster, D2) on floci-az, after checking azapi
+   and the Automatic SKU against floci-az and a StandardV2 NAT gateway with
+   AKS Automatic (D2, D11). floci-az doesn't emulate `natGateways` today
    ([floci-io/floci-az#985](https://github.com/floci-io/floci-az/issues/985)),
    so either the
    emulator gains it first or the NAT gateway is an expiring exception in
@@ -1491,7 +1572,8 @@ workspace and the GCP `_Default` bucket.
    settings, the GCP lien, Velero's cloud identity and grant), the Velero
    helmfile component (workload identity, the repository-password secret
    through External Secrets Operator, alert rules, and the node agent's
-   Autopilot allowlist and AKS exclusions), the HA/DR policy
+   Autopilot allowlist and AKS exclusions), the restore drill script and
+   the first-deployment checks list, the HA/DR policy
    rules, the restore runbooks and their recovery scripts, and the emulator
    test (D12): backup, restore, delete, Kopia maintenance and recovery, with
    the emulator settings D12 lists (TLS, IAM enforcement, DNS overrides,

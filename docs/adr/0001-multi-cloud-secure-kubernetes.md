@@ -1,7 +1,7 @@
 # ADR 0001: Multi-cloud secure Kubernetes on catalog-owned IaC, Atmos-driven, with OPA-enforced SOC 2 controls and optional CIS Level 1
 
 - **Status:** Proposed
-- **Date:** 2026-12-14 (updated 2026-12-15)
+- **Date:** 2026-12-14 (updated 2026-12-16)
 - **Deciders:** @thejrose1984
 - **Supersedes:** the README's "no committed Terraform" model for new
   components, and its note that the OpenTofu CI leg was dropped
@@ -482,7 +482,7 @@ resolve under `stacks/`.
 - **Every tool is pinned, not only the engines.** `.tool-versions` holds an
   exact version of each CLI that the Make targets and CI run: Terraform,
   OpenTofu, helmfile, Helm, kubectl, OPA, tflint, Trivy, the Velero CLI,
-  `promtool`, `cosign` and `notation`.
+  `promtool`, `gator`, `cosign` and `notation`.
   The Atmos toolchain installs them from the Aqua registry, so local runs
   and CI use the same binaries. PR 1 confirms each is in that registry; one
   that isn't is installed in CI by a pinned, checksum-verified download, as
@@ -569,7 +569,7 @@ physical security.
 | A1.1: capacity | shared | serverless compute the platform scales, and per-namespace quotas and limit ranges (D6); cloud quotas and capacity planning are the adopter's |
 | A1.2: backup and recovery infrastructure | catalog | Velero, protected and replicated backup storage, surviving state (D12) |
 | A1.3: recovery testing | shared | the restore drill script and the required schedule (D12); the adopter runs drills and keeps the records |
-| C1.1, C1.2: protecting and disposing of confidential information | shared | encryption at rest and retention settings; the adopter classifies its data and sets retention |
+| C1.1, C1.2: protecting and disposing of confidential information | shared | encryption at rest, retention settings, and a decommissioning order that disposes of data by deleting its keys once retention ends (D12); the adopter classifies its data, sets retention and runs the decommissioning |
 | Processing Integrity, Privacy | adopter | nothing; they depend on the applications |
 
 `docs/compliance.md` refines this per control and per cloud.
@@ -781,10 +781,22 @@ backend override that the emulator jobs render, never in stacks or components:
   - `tflint` with the AWS, Azure and Google rulesets;
   - `atmos validate stacks` (layer 1), `opa test` on all Rego, and the
     shared-interface lint (D3).
-- **Emulator job:** plan, the plan policy (layer 2), apply where the emulator
-  supports it, then destroy. It runs per engine and per cloud. The k3s-backed
+- **Every PR, once:** `gator verify` on the Gatekeeper constraint
+  library (layer 3). Each template and constraint has suites of allowed
+  and denied manifests, including the `velero` and threat-detection
+  exemptions, so a broken template fails in seconds without a cluster,
+  before the emulator job runs it.
+- **Emulator job:** plan, the plan policy (layer 2), and apply where the
+  emulator supports it. It runs per engine and per cloud. The k3s-backed
   clusters also run the Gatekeeper install, a known-bad manifest that must be
   denied (layer 3), and the backup-and-restore test (D12).
+  - **No destroy step.** GitHub discards the runner after each job, and
+    the emulators and everything in them go with it. The emulator
+    stacks therefore keep the production protections
+    (`deletion_protection`, locked retention, key deletion windows), so
+    CI tests the settings adopters deploy. Where an emulator enforces a
+    protection, CI checks that a delete is refused (D12, D15). Local
+    emulators are left running until the developer removes them.
   - **Which clouds run is derived, not hard-coded.** A setup step reads
     `atmos describe stacks` and starts a leg only for the clouds whose
     components the deploy stacks actually use. In the catalog, the examples
@@ -826,7 +838,7 @@ backend override that the emulator jobs render, never in stacks or components:
     integration signal, so every leg is expected to become required.
 - **CD is the release gate.** On the release-please Release PR, the full
   emulator end-to-end run (apply every example stack, Gatekeeper deny tests,
-  backup and restore, destroy) must pass on both engines for every cloud the
+  backup and restore) must pass on both engines for every cloud the
   repo deploys to before the PR can merge and tag a version. For the catalog
   that is all three clouds, since it ships all three; a fork gates on its own
   set. "Deployed" in this repo's CD always means deployed
@@ -1036,6 +1048,16 @@ same procedure covers a lost cluster, a failed upgrade and a lost region:
 - **Regional failover is fork territory (D1).** A warm standby cluster,
   DNS failover and active-active designs depend on the applications and
   their data, so a fork builds them. The catalog creates no DNS records.
+- **Decommissioning is an ordered procedure, not a destroy.** The
+  protections here and in D13 and D15 stop deletes, so taking a cluster
+  out of service is a series of reviewed changes spread over the
+  retention periods: deletion protection comes off with an exception,
+  backups go when their lock ends, evidence when
+  `audit_log_retention_days` ends, and keys last, which disposes of
+  any copy of the data they encrypted (C1.2). The order is in
+  [`docs/disaster-recovery.md`](../disaster-recovery.md#decommissioning-a-cluster).
+  CI never runs it (D7), so the adopter's first decommissioning is its
+  test.
 - **Velero on every cloud,** installed by an Atmos helmfile component like
   Gatekeeper and for the same reason: one backup tool and one restore
   procedure on every cloud, instead of AWS Backup, Azure Backup for AKS and
@@ -1334,7 +1356,8 @@ protects the clusters: EKS's `deletion_protection` (AWS documentation,
 checked 2026-12-15), GKE's `deletion_protection`, and a `CanNotDelete`
 management lock on the AKS cluster. Deleting a cluster then takes a
 reviewed change that turns protection off first, so a rebuild (D12) can't
-be run destructively by mistake.
+be run destructively by mistake. D12 gives the full decommissioning
+order.
 
 **Log retention.** Audit logs, and the compliance evidence (D15), are kept
 for `audit_log_retention_days`, a shared input (D3) that defaults to 365.
@@ -1678,6 +1701,10 @@ platform are first-deployment checks (D12).
 - **Locked evidence can't be removed early.** The evidence buckets'
   locks can't be shortened or lifted, so evidence written by mistake, and
   its storage cost, stay until retention ends (D15).
+- **Decommissioning takes as long as the longest retention.** Backups,
+  evidence and keys outlive the cluster by their lock and deletion
+  windows, a year for evidence by default, and the procedure isn't
+  tested in CI (D7, D12).
 - **Purge protection is permanent.** A Key Vault with purge protection
   can't be purged before its retention ends, so a mistaken vault or key
   occupies its name for up to 90 days (D13).
@@ -1751,6 +1778,10 @@ platform are first-deployment checks (D12).
 - **Live-account CI/CD, alone or alongside emulators** (OIDC into sandbox
   accounts). Rejected by requirement 6: it brings credentials, trust policies
   and cloud cost into the repo, and a public catalog can't safely hold them.
+- **Destroy the emulator stacks at the end of each CI job.** Rejected: the
+  runner is discarded anyway, and a destroy would need weaker protections
+  on the emulator stacks, so CI would test settings adopters don't
+  deploy (D7).
 
 ## Implementation plan (one PR each)
 
@@ -1826,7 +1857,8 @@ platform are first-deployment checks (D12).
    signing tests on all three emulators (D16),
    the External
    Secrets Operator components, in-cluster deny tests on all three
-   emulators (D13).
+   emulators (D13), and the `gator verify` suites for every constraint
+   (D7).
 7. **Opt-in pull-through cache** (D9) on all three clouds, with its validation,
    stack rules and the plan-only CI fixture.
 8. **DR:** `<cloud>/backup-storage` (protection, lifecycle and replica
@@ -1846,7 +1878,8 @@ platform are first-deployment checks (D12).
 10. **Adoption:** the fork/vendor path split and its lint, the
     `live-deploy-workflows.yaml` allowance, and the adopter guide: both
     adoption modes and how to pick clouds (D1), the first-deployment checks
-    (D12), the options for reaching a private API, and turning on CIS
+    (D12), the decommissioning procedure (D12), the options for
+    reaching a private API, and turning on CIS
     Level 1 and building the mapping (D13). The DR and CIS notes link to it.
 11. **Docs:** `docs/compliance.md` matrix, the README and `CLAUDE.md` rewrite
    for the new model, and the migration guide.

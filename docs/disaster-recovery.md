@@ -266,6 +266,62 @@ all the time. These facts were checked on 2026-12-15:
 - **Short TTLs on the failover records** (60 seconds, for example) count
   toward the RTO, and the fork's drills should include a failover.
 
+## Decommissioning a cluster
+
+The protections in this note and in ADR D13 and D15 exist to stop deletes,
+so taking a cluster out of service is a series of reviewed changes spread
+over the retention periods, not one `atmos terraform destroy`. Each step
+is an apply with its approval, so `make evidence` records it like any other
+change (ADR D15), and those records are the disposal evidence C1.2 asks
+for. CI never runs this procedure: the emulators are discarded with the
+runner instead (ADR D7). The order:
+
+1. **Decide what must be kept.** If the workloads' data has to outlive the
+   cluster, take a final Velero backup; it stays restorable for
+   `backup.ttl`. Audit logs and evidence are kept anyway (step 5).
+2. **Turn off deletion protection** with a reviewed change that sets
+   `deletion_protection: false` on the stack, which also removes the AKS
+   `CanNotDelete` lock. SOC 2 stacks require `true`, so the change carries
+   an entry in `compliance/exceptions.yaml` with an owner and an expiry.
+3. **Empty the cluster, then destroy it and its network.** First delete
+   the workload namespaces and the Gateways, so the CSI driver deletes the
+   volumes and the controllers delete the internal load balancers. On EKS
+   and GKE, deleting a cluster leaves behind volumes created through PVCs
+   and load balancers created by controllers, and a leftover load balancer
+   blocks the network's destroy. On AKS, deleting the cluster deletes its
+   node resource group with whatever is in it. Then run `atmos terraform
+   destroy` in reverse dependency order. The helmfile components
+   (Gatekeeper, Ratify, Velero and the rest) live in the cluster and go
+   with it.
+4. **Destroy the backup storage when its lock ends,** `backup.ttl` after
+   the last backup:
+   - **AWS:** Object Lock in compliance mode keeps every version until its
+     retention date, in the replica too; the lifecycle rules empty both
+     buckets after that, and only then can they be destroyed.
+   - **Azure:** blobs under the locked version-level policy can't be
+     deleted until their immutability period passes, so the container and
+     storage account go after it. Whether Azure refuses to delete the
+     storage account itself before then is to be confirmed against
+     Microsoft's documentation in PR 8.
+   - **GCP:** an owner of the backup project removes the lien. Deleting the
+     bucket soft-deletes it, and its objects stay for the 90-day window.
+5. **Keep the evidence storage until `audit_log_retention_days` ends**
+   (365 by default). It is the audit record for the period the cluster ran,
+   so it outlives the cluster by design, and the stack keeps the evidence
+   and log-export components until then. Exported audit logs follow the
+   same retention.
+6. **Delete the keys last.** Schedule each key's deletion only after
+   everything it encrypts is gone: the cluster keys after step 3, the
+   backup keys after step 4, the evidence keys after step 5. Each deletion
+   waits out its window (30 days on AWS KMS, 30 days or more on Cloud KMS)
+   and raises the key-deletion alert (ADR D15), which the on-call person
+   matches to the change. In Key Vault, purge protection keeps a deleted
+   vault and its keys for the 90-day soft-delete period, and the vault's
+   name can't be reused until then. A deleted key makes any leftover copy
+   of the data it encrypted unreadable, such as a snapshot or a replica.
+7. **Destroy the state backend last of all,** once no component still has
+   state in it.
+
 ## First-deployment checks
 
 Some of this design can only be proven in a real cloud, which the catalog

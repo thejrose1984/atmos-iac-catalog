@@ -1,6 +1,6 @@
 # ADR 0001: Multi-cloud secure Kubernetes on catalog-owned IaC, Atmos-driven, with OPA-enforced SOC 2 controls and optional CIS Level 1
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-16)
 - **Date:** 2026-12-14 (updated 2026-12-16)
 - **Deciders:** @thejrose1984
 - **Supersedes:** the README's "no committed Terraform" model for new

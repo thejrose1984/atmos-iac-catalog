@@ -335,6 +335,7 @@ components:
         audit_logs: true
         local_accounts: false
         audit_log_retention_days: 365   # D13
+        kms_rotation_days: 365          # D13
         operator_groups: []    # D13: namespace-scoped access
         break_glass_group: ""  # D13: cluster-admin, alerted on use
         zone_count: 3          # D12
@@ -360,7 +361,8 @@ components:
 
 `aks.yaml` and `gke.yaml` look the same, apart from their own cloud-specific
 inputs. A CI lint checks that every cluster component declares the shared
-inputs with the same names, types and defaults.
+inputs with the same names, types and defaults. `<cloud>/backup-storage`
+takes `kms_rotation_days` too, under the same rule.
 
 Target layout:
 
@@ -433,6 +435,26 @@ resolve under `stacks/`.
   - A new major is adopted in its own PR once the D7 checks pass on it.
   - Trailing behind is allowed only through a `compliance/exceptions.yaml`
     entry with an owner and an expiry.
+- **Every tool is pinned, not only the engines.** `.tool-versions` holds an
+  exact version of each CLI that the Make targets and CI run: Terraform,
+  OpenTofu, helmfile, Helm, kubectl, OPA, tflint, Trivy and the Velero CLI.
+  The Atmos toolchain installs them from the Aqua registry, so local runs
+  and CI use the same binaries. PR 1 confirms each is in that registry; one
+  that isn't is installed in CI by a pinned, checksum-verified download, as
+  an exception with an expiry. Dependabot has no ecosystem for
+  `.tool-versions` (GitHub's supported-ecosystems list, checked
+  2026-12-15), so `upstream-drift` watches every entry, as it already does
+  for the engines, and opens an issue when one falls behind; a maintainer
+  raises the bump PR, which runs the full D7 checks.
+- **Atmos itself has a floor.** `atmos.yaml`'s `version` constraint is the
+  oldest Atmos release with every feature this ADR uses: the `providers`
+  section rendered as an override file, `settings.validation` with OPA,
+  `!terraform.output`, helmfile components, stack `dependencies.tools`,
+  `atmos describe stacks`, and `ATMOS_COMPONENTS_TERRAFORM_COMMAND`. PR 1
+  sets it from Atmos's changelog. CI runs `atmos validate stacks` and one
+  emulator plan on the floor as well as on the version the catalog develops
+  against, so a feature from a newer release fails until the floor is
+  raised in its own PR. `upstream-drift` reports new Atmos releases.
 - **Kubernetes minor versions** follow a separate rule, because Dependabot
   doesn't see them, and because two of the three platforms move the minor
   themselves:
@@ -781,8 +803,9 @@ Rules:
 - The `terraform` ecosystem is enabled only for catalog-owned components, not
   `overlays/`. The `CLAUDE.md` note that it is deliberately disabled is
   replaced.
-- The engine pins (`.tool-versions`) and the legacy overrides stay with
-  `upstream-drift` (D5).
+- The tool pins (`.tool-versions`, every CLI, D5), the Atmos floor and the
+  legacy overrides stay with `upstream-drift` (D5), since Dependabot has no
+  ecosystem for them. Its issues get the same human-approved bump PRs.
 
 **Schedule.** Version updates run daily for `terraform`, `docker-compose` and
 `helm`. A provider, image or chart fix then lands within a day of its release,
@@ -934,7 +957,8 @@ the decisions.
     secret manager, replicated to the DR region and synced by External
     Secrets Operator (D13). Velero's default is a fixed, published value,
     and a password kept only in the lost cluster can't decrypt the backups.
-- **Backups survive a region loss and a hostile delete** (`<cloud>/backup-storage`):
+- **Backups survive a region loss and a hostile delete**
+  (`<cloud>/backup-storage`):
   - The bucket is replicated to, or located in, another region.
   - Backups are protected for their retention period by a control that
     keeps old versions rather than refusing writes, since Velero and Kopia
@@ -1221,6 +1245,16 @@ workspace and the GCP `_Default` bucket.
   emulators nor the adopter can scan serverless nodes.
 - **Some Level 1 items are judgment calls** (minimizing access to Secrets,
   wildcard roles). The catalog reports them; the adopter decides.
+- **SOC 2 is mostly the adopter's.** The scope table (D6) marks most
+  criteria `shared` or `adopter`, so the catalog shortens an audit but
+  doesn't pass one.
+- **The no-internet CI job needs an image list per k3s release** (D7). A
+  k3s bump that needs a new system image fails until the list is updated.
+- **Rotated keys keep their old versions.** Data encrypted under an earlier
+  version stays readable only while that version is enabled, so versions
+  are destroyed by a reviewed step, never automatically (D13).
+- **Tools Dependabot can't see wait on a person.** CLI and Atmos bumps
+  arrive as `upstream-drift` issues, not PRs (D5, D10).
 - Without the opt-in cache, clusters pull straight from upstream registries.
   They are exposed to upstream rate limits and outages, and private clusters
   need egress to those registries.
@@ -1335,52 +1369,55 @@ workspace and the GCP `_Default` bucket.
 
 ## Open questions
 
-- **Cluster tenancy:** one shared cluster per environment, or one per
-  workload? This affects node-pool defaults and the Gatekeeper namespace
-  policies.
-- **Customer-managed keys beyond Secrets:** Kubernetes Secrets are
-  encrypted with customer-managed keys on all three clouds (D13). Should
-  node boot disks and persistent volumes use them too (GKE Level 2 items;
-  EBS and managed-disk equivalents), at the cost of key management in every
-  region?
-- **Engine pins:** should the engines follow the same latest-stable rule as the
-  providers? The pins are Terraform 1.14.9 and OpenTofu 1.12.3, while
-  Terraform 1.15 and OpenTofu 1.13 are GA.
-- **Organization tier (ADR 0002):** rewrite `organization`,
-  `organizational-unit`, `account` and `account-map` as owned components, or
-  retire them and leave account structure to adopters?
-- **Foundation tiers on Azure and GCP:** a follow-up ADR, or an adopter
-  concern?
-- **RTO and RPO targets:** what recovery time and data loss must the default
-  meet? The draft assumes hours (`backup-restore`), with `warm-standby` for
-  tighter targets, and leaves the backup schedule to each stack.
-- **DNS failover component:** ship one per cloud, or leave DNS to adopters?
-- **Monitoring, threat detection and incident response (CC7.2–CC7.4):**
-  D12 ships alert rules for backups only, and D13 an alert on break-glass
-  use. Should the catalog ship a monitoring stack (Prometheus and
-  Alertmanager, or each cloud's managed service) and alerts for the
-  cluster itself? Should the cluster components turn on each cloud's
-  runtime threat detection (GuardDuty EKS Runtime Monitoring, Microsoft
-  Defender for Containers, GKE threat detection in Security Command Center),
-  on by default in the `soc2` profile or opt-in? And should audit logs be
-  exported to a destination outside the cluster's account, subscription or
-  project that the adopter's SIEM reads?
-- **Workload exposure and TLS (CC6.6, CC6.7):** how workloads are exposed
-  is undecided: each platform's Gateway API or ingress (EKS Auto Mode's
-  load balancing, AKS application routing, GKE Gateway), whether SOC 2
-  stacks may expose anything publicly, and whether a WAF is required when
-  they do. TLS at the edge needs a certificate source (each cloud's managed
-  certificates, or cert-manager). Encrypting traffic between services
-  (mTLS or a service mesh) could be left to adopters, but that should be
-  stated.
-- **Image signing (CC6.8, CC7.1):** today only the registry is checked.
-  Should SOC 2 stacks require signed images or digest-pinned references,
-  through GKE Binary Authorization, AKS Image Integrity, or a verifier
-  such as Sigstore's policy-controller or Ratify with Gatekeeper on EKS
-  (and on all three, for one mechanism), or should it be the adopter's
-  choice?
-- **Velero on GKE Autopilot:** will adopters' organizations approve a
-  customer-owned allowlist for Velero's node agent, or should the catalog
-  default to Backup for GKE for volume data on GCP (D12)?
-- **azurerm and AKS Automatic:** when azurerm supports the Automatic SKU,
-  `azure/aks` moves off azapi (D2). Track it in `upstream-drift`?
+Each question says when it must be settled: before a PR in the
+implementation plan, or deferred to a later ADR. This ADR can be accepted
+once every "before PR" question is decided or explicitly deferred.
+
+- **Cluster tenancy:** *Before PR 3.* One shared cluster per environment, or one
+  per workload? This affects the namespace component's
+  defaults and the Gatekeeper namespace policies.
+- **Customer-managed keys beyond Secrets:** *Before PR 3.* Kubernetes Secrets
+  are encrypted with customer-managed keys on all three clouds (D13). Should
+  node boot disks and persistent volumes use them too (GKE Level 2 items; EBS
+  and managed-disk equivalents), at the cost of key management in every region?
+- **Engine pins:** *Before PR 1.* Should the engines follow the same
+  latest-stable rule as the providers? The pins are Terraform 1.14.9 and
+  OpenTofu 1.12.3, while Terraform 1.15 and OpenTofu 1.13 are GA.
+- **Organization tier (ADR 0002):** *Deferred to ADR 0002.* Rewrite
+  `organization`, `organizational-unit`, `account` and `account-map` as owned
+  components, or retire them and leave account structure to adopters?
+- **Foundation tiers on Azure and GCP:** *Deferred to a later ADR.* A follow-up
+  ADR, or an adopter concern?
+- **RTO and RPO targets:** *Before PR 8.* What recovery time and data loss must
+  the default meet? The draft assumes hours (`backup-restore`), with
+  `warm-standby` for tighter targets, and leaves the backup schedule to each
+  stack.
+- **DNS failover component:** *Before PR 8, since `warm-standby` relies on it.*
+  Ship one per cloud, or leave DNS to adopters?
+- **Monitoring, threat detection and incident response (CC7.2–CC7.4):** *Before
+  PR 3.* D12 ships alert rules for backups only, and D13 an alert on break-glass
+  use. Should the catalog ship a monitoring stack (Prometheus and Alertmanager,
+  or each cloud's managed service) and alerts for the cluster itself? Should the
+  cluster components turn on each cloud's runtime threat detection (GuardDuty
+  EKS Runtime Monitoring, Microsoft Defender for Containers, GKE threat
+  detection in Security Command Center), on by default in the `soc2` profile or
+  opt-in? And should audit logs be exported to a destination outside the
+  cluster's account, subscription or project that the adopter's SIEM reads?
+- **Workload exposure and TLS (CC6.6, CC6.7):** *Before PR 3.* How workloads are
+  exposed is undecided: each platform's Gateway API or ingress (EKS Auto Mode's
+  load balancing, AKS application routing, GKE Gateway), whether SOC 2 stacks
+  may expose anything publicly, and whether a WAF is required when they do. TLS
+  at the edge needs a certificate source (each cloud's managed certificates, or
+  cert-manager). Encrypting traffic between services (mTLS or a service mesh)
+  could be left to adopters, but that should be stated.
+- **Image signing (CC6.8, CC7.1):** *Before PR 6.* Today only the registry is
+  checked. Should SOC 2 stacks require signed images or digest-pinned
+  references, through GKE Binary Authorization, AKS Image Integrity, or a
+  verifier such as Sigstore's policy-controller or Ratify with Gatekeeper on EKS
+  (and on all three, for one mechanism), or should it be the adopter's choice?
+- **Velero on GKE Autopilot:** *Before PR 8.* Will adopters' organizations
+  approve a customer-owned allowlist for Velero's node agent, or should the
+  catalog default to Backup for GKE for volume data on GCP (D12)?
+- **azurerm and AKS Automatic:** *Deferred; tracking only.* When azurerm
+  supports the Automatic SKU, `azure/aks` moves off azapi (D2). Track it in
+  `upstream-drift`?

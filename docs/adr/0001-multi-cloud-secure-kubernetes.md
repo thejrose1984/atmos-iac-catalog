@@ -331,7 +331,9 @@ Rules:
   code. An adopter that already has a backend, such as HCP Terraform or an
   existing bucket, points a mixin at it and never deploys the catalog's
   `tfstate-backend`. The SOC 2 profile requires the backend to be remote,
-  encrypted and versioned, whoever owns it.
+  versioned, encrypted with a customer-managed key and readable only by
+  the deploy identity and break-glass, whoever owns it; secret values
+  never go into it (D13).
 
 Identity and account structure on Azure (subscriptions) and GCP (projects) is
 **out of scope**. Components take subscription and project IDs as inputs.
@@ -665,7 +667,10 @@ Choices inside D6:
     the service account a cloud identity that reads only that
     namespace's secrets: an IRSA role per namespace on AWS, limited to
     secrets named `<cluster>/<namespace>/*`; a Key Vault per namespace on
-    Azure, since Key Vault roles can't be limited to a name prefix; and on
+    Azure, since Key Vault roles can't be limited to a name prefix (each
+    vault needs its own private endpoint and DNS record (D14), and purge
+    protection keeps a removed namespace's vault and its name for 90 days
+    (D13)); and on
     GCP a Secret Manager grant to the namespace's Kubernetes service
     account with an IAM condition on the secret name. EKS Pod Identity
     tags each session with the pod's namespace (AWS documentation,
@@ -686,7 +691,8 @@ Choices inside D6:
     unique across namespaces, through a catalog-owned constraint, since
     there are no `Ingress` objects (D14).
   - **A plan rule** fails a workload identity binding (a Pod Identity
-    association, a federated credential's subject, a GKE principal) whose
+    association, the `sub` condition in an IRSA role's trust policy, a
+    federated credential's subject, a GKE principal) whose
     Kubernetes namespace and service account aren't a namespace the stack
     declares, so one namespace's workload can't take another's cloud
     identity.
@@ -1424,6 +1430,43 @@ reviewed change that turns protection off first, so a rebuild (D12) can't
 be run destructively by mistake. D12 gives the full decommissioning
 order.
 
+**Secret values never enter Terraform state (CC6.1).** Anyone who can
+read state could read a secret stored in it, so the catalog keeps them out,
+in this order of preference:
+
+1. **A reference, not a value.** Where a service reads its secret from the
+   cloud secret store, Terraform passes the secret's ID or ARN. For example,
+   FSx for Windows joins a self-managed directory through
+   `domain_join_service_account_secret`, a Secrets Manager ARN, instead of
+   `password` (aws provider 6.75 documentation, checked 2026-12-16), and
+   Velero gets Kopia's password through External Secrets Operator (D12).
+2. **Otherwise, write-only.** A value Terraform must set comes from an
+   ephemeral resource (for example `ephemeral "random_password"`) and is
+   written through a write-only attribute (`secret_string_wo` on AWS,
+   `value_wo` on Azure, `secret_data_wo` on GCP, FSx's `password_wo`),
+   which neither the state nor the plan keeps. PR 1's mocked tests confirm
+   that both pinned engines handle ephemeral resources and write-only
+   attributes.
+3. **Otherwise, an exception that has to justify itself.** The entry in
+   `compliance/exceptions.yaml` names the exact resource address and
+   attribute, why neither a reference nor a write-only attribute exists
+   for it, and its compensating controls (rotating the secret after the
+   apply, for example), with an owner and an expiry of at most one year.
+   The file is code-owned, so the entry also gets code-owner review (D10).
+
+Enforcement:
+
+- **Plan rule:** it fails any sensitive value that the plan would store in
+  state (the plan JSON's `after_sensitive`), and any non-ephemeral
+  `random_password`, `tls_private_key` or secret version set through its
+  plain attribute, unless an exception names that address and attribute.
+- **Stack rule:** it fails secret values in stack configuration, and
+  `!terraform.output` wiring never carries secrets.
+- **State is still protected.** Without secrets, state still maps the
+  whole environment, so the SOC 2 profile requires the backend to use a
+  catalog customer-managed key under the rules above, and only the deploy
+  identity and the break-glass group can read it.
+
 **Log retention.** Audit logs, and the compliance evidence (D15), are kept
 for `audit_log_retention_days`, a shared input (D3) that defaults to 365.
 The `soc2` profile requires at least 365, and the plan layer checks the
@@ -1773,6 +1816,10 @@ platform are first-deployment checks (D12).
   evidence and keys outlive the cluster by their lock and deletion
   windows, a year for evidence by default, and the procedure isn't
   tested in CI (D7, D12).
+- **Azure costs a Key Vault per namespace.** Each has a private endpoint,
+  and a removed namespace's vault stays for 90 days under purge
+  protection (D6, D13). One vault with a role assignment per secret would
+  avoid that, but only if every secret were declared in the stack.
 - **Purge protection is permanent.** A Key Vault with purge protection
   can't be purged before its retention ends, so a mistaken vault or key
   occupies its name for up to 90 days (D13).
@@ -1870,7 +1917,9 @@ platform are first-deployment checks (D12).
      turned on, top-level `permissions:` in every workflow, and the
      matching `ci/workflows.rego` checks (D7);
    - emulator images pinned by digest (D7);
-   - the engine matrix in `validate` (fmt, validate, test, tflint);
+   - the engine matrix in `validate` (fmt, validate, test, tflint), with a
+     mocked test of an ephemeral value written through a write-only
+     attribute on both engines (D13);
    - the `ci/workflows.rego` no-live-accounts rule, with its tests;
    - legacy components raised to AWS `~> 6.75` through their override files;
    - the provider-currency check in `upstream-drift`;
@@ -1884,8 +1933,9 @@ platform are first-deployment checks (D12).
      and the CI leg that validates and plans on it (D5);
    - the `account-map` `included_paths` fix.
 2. **Policy scaffolding:** `schemas.opa` in `atmos.yaml`, the control catalog,
-   the exceptions file, stack-layer Rego with `opa test`, the shared-interface
-   lint, and the matrix generator. Also the optional `cis-level1` mixin,
+   the exceptions file, the secrets-in-state plan and stack rules (D13),
+   stack-layer Rego with `opa test`, the shared-interface lint, and the
+   matrix generator. Also the optional `cis-level1` mixin,
    the CIS mapping schema, and the mapping check with its fixture (D13).
 3. **AWS:** `aws/tfstate-backend`, `aws/network` (D11) and `aws/eks`, with
    tests, plan rules, the `standard`/`minimal` profiles and a Floci plan/apply

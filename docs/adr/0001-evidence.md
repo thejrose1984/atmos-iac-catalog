@@ -317,3 +317,11 @@ final plan showed no changes.
 | `azurerm` with an access key | floci-az | blob lease, "state blob is already locked" |
 | `azurerm` with `use_azuread_auth` (Entra ID, no key) | floci-az | blob lease |
 | `gcs` | floci-gcp | `412 conditionNotMet` on `ifGenerationMatch=0` |
+
+## Network policy on the emulators (2026-12-15)
+
+None of Floci, floci-az or floci-gcp starts k3s (1.37) with
+`--disable-network-policy`, and on all three a default-deny policy blocked
+pod-to-pod traffic, by Service name and by pod IP. Adding an allow policy
+for one labelled client (to the server, plus DNS) let that client through
+and kept a second client blocked.

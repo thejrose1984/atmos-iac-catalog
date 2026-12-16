@@ -475,6 +475,38 @@ The controls list is the configuration standard SOC 2's CC7.1 asks for, and
 the mapping is the catalog's own reading of the criteria. The adopter's
 auditor judges both for a real assessment.
 
+**SOC 2 scope.** The catalog addresses the Security (common criteria) and
+Availability categories, and part of Confidentiality. `catalog` means a
+catalog component and its rules meet the criterion's technical part;
+`shared` means the catalog supplies the mechanism and the adopter supplies
+the people, process or decision; `adopter` means the catalog has no part in
+it. The cloud provider's own SOC 2 report covers what it runs, such as
+physical security.
+
+| Criteria | Scope | What the catalog supplies |
+|---|---|---|
+| CC1–CC4: control environment, communication, risk assessment, monitoring of controls | adopter | nothing |
+| CC5: control activities | shared | the control list and its rules (CC5.2, technology controls); the adopter selects and owns them |
+| CC6.1: logical access, encryption at rest | catalog | workload identity, cloud-identity cluster access with local accounts off, private endpoints, customer-managed keys with rotation (D13) |
+| CC6.2, CC6.3: granting, changing and removing access | shared | operator and break-glass group inputs and the break-glass alert (D13); group membership and access reviews are the adopter's |
+| CC6.4, CC6.5: physical access, disposal of assets | adopter | nothing; the provider's report covers the data centers |
+| CC6.6: boundary protection | catalog | private networking and endpoints, NAT, deny-all default security groups (D2, D11), default-deny network policies (below) |
+| CC6.7: data in transit | shared | encrypted cloud APIs and backup traffic; TLS for workload traffic is open (open questions) |
+| CC6.8: unauthorized or malicious software | shared | allowed registries, Pod Security `restricted`, Gatekeeper; image signing is open (open questions) |
+| CC7.1: configuration and vulnerability detection | catalog | the control list as the configuration standard, plan rules, Gatekeeper audit, Dependabot and Trivy (D10) |
+| CC7.2: monitoring for anomalies | shared | control-plane audit logs with retention (D13), backup and break-glass alerts; threat detection is open (open questions) |
+| CC7.3–CC7.5: incident evaluation, response, recovery | shared | restore runbooks and scripts (D12); incident response is the adopter's |
+| CC8.1: change management | shared | for the catalog's own changes, branch protection, required checks and human approval (D10) and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own |
+| CC9.1: business disruption | shared | HA by default and DR by rebuild and restore (D12); the adopter sets RTO and RPO |
+| CC9.2: vendors and partners | adopter | nothing |
+| A1.1: capacity | shared | serverless compute the platform scales; quotas and capacity planning are the adopter's |
+| A1.2: backup and recovery infrastructure | catalog | Velero, protected and replicated backup storage, surviving state (D12) |
+| A1.3: recovery testing | shared | the restore drill script and the required schedule (D12); the adopter runs drills and keeps the records |
+| C1.1, C1.2: protecting and disposing of confidential information | shared | encryption at rest and retention settings; the adopter classifies its data and sets retention |
+| Processing Integrity, Privacy | adopter | nothing; they depend on the applications |
+
+`docs/compliance.md` refines this per control and per cloud.
+
 | Layer | Tool | Checks | Runs |
 |---|---|---|---|
 | 1. Stack | Atmos `settings.validation` (`schema_type: opa`) | the shared cluster inputs, for stacks whose `settings.compliance` lists `soc2` | `atmos validate stacks` (existing CI job), and automatically before every plan/apply |
@@ -525,13 +557,9 @@ Choices inside D6:
   cloud secret store). In the GKE 2.0.0 benchmark this is a Level 2 item,
   and Level 1 asks only that the CNI enforces network policies; the
   mapping files record its level on each cloud (D13).
-  - **Enforced on the emulators (checked 2026-12-15).** None of Floci,
-    floci-az or floci-gcp starts k3s (1.37) with `--disable-network-policy`,
-    and on all three a default-deny policy blocked pod-to-pod traffic, by
-    Service name and by pod IP. Adding an allow policy for one labelled
-    client (to the server, plus DNS) let that client through and kept a
-    second client blocked. The in-cluster deny tests (PR 6) can therefore
-    test network policy on every emulator.
+  - **Network policy is enforced on every emulator,** so the in-cluster
+    deny tests (PR 6) test it on all three
+    ([evidence](0001-evidence.md#network-policy-on-the-emulators-2026-12-15)).
 - **Pod Security exemptions are explicit.** Velero's node agent mounts
   `hostPath` volumes (the pods' volume directories) to back them up, which
   the `restricted` and `baseline` Pod Security levels refuse. The `velero`
@@ -1066,6 +1094,27 @@ detailed in the note:
   an alert whenever break-glass is used;
 - External Secrets Operator for secrets, through workload identity.
 
+**Key rotation.** Every customer-managed key the catalog creates (for
+Kubernetes Secrets and for backups, and any a stack adds through a catalog
+input) rotates automatically, every `kms_rotation_days` (a shared input,
+D3, default 365; the `soc2` profile requires 365 or less). The plan layer
+checks it:
+
+- **AWS:** `enable_key_rotation` with `rotation_period_in_days` on each KMS
+  key. EKS Secrets encryption and S3 keep working across rotations, since
+  AWS keeps the earlier key material.
+- **Azure:** a Key Vault key `rotation_policy` with automatic rotation. AKS
+  takes the key's versionless ID, so it uses the latest version without a
+  cluster update; this needs Kubernetes 1.33 or later and a managed cluster
+  identity, which AKS Automatic has (Microsoft's KMS data encryption docs,
+  checked 2026-12-15). Earlier versions stay enabled for at least seven
+  days after a rotation, as those docs require.
+- **GCP:** `rotation_period` on each Cloud KMS key. New writes use the new
+  version, and earlier versions stay enabled so existing data can still be
+  decrypted.
+
+Destroying a key version is a manual, reviewed step, never automatic.
+
 **Log retention.** Audit logs are kept for `audit_log_retention_days`, a
 shared input (D3) that defaults to 365. The `soc2` profile requires at least
 365, and the plan layer checks the CloudWatch log group, the Log Analytics
@@ -1277,10 +1326,11 @@ workspace and the GCP `_Default` bucket.
 9. **Release gate:** the end-to-end emulator run on Release PRs, with the
    cloud set derived from the deploy stacks, both engines.
 10. **Adoption:** the fork/vendor path split and its lint, the
-    `live-deploy-workflows.yaml` allowance, and an adopter guide covering both
-    modes and how to pick clouds (D1).
-11. **Docs:** `docs/compliance.md` matrix, a guide to turning on CIS Level 1
-    and building the mapping, the README and `CLAUDE.md` rewrite
+    `live-deploy-workflows.yaml` allowance, and the adopter guide: both
+    adoption modes and how to pick clouds (D1), the first-deployment checks
+    (D12), the options for reaching a private API, and turning on CIS
+    Level 1 and building the mapping (D13). The DR and CIS notes link to it.
+11. **Docs:** `docs/compliance.md` matrix, the README and `CLAUDE.md` rewrite
    for the new model, and the migration guide.
 
 ## Open questions
@@ -1305,10 +1355,30 @@ workspace and the GCP `_Default` bucket.
   meet? The draft assumes hours (`backup-restore`), with `warm-standby` for
   tighter targets, and leaves the backup schedule to each stack.
 - **DNS failover component:** ship one per cloud, or leave DNS to adopters?
-- **Monitoring and alerting (CC7.2):** D12 ships alert rules for backups
-  only. Should the catalog ship a monitoring stack (Prometheus and
+- **Monitoring, threat detection and incident response (CC7.2–CC7.4):**
+  D12 ships alert rules for backups only, and D13 an alert on break-glass
+  use. Should the catalog ship a monitoring stack (Prometheus and
   Alertmanager, or each cloud's managed service) and alerts for the
-  cluster itself, or leave both to adopters?
+  cluster itself? Should the cluster components turn on each cloud's
+  runtime threat detection (GuardDuty EKS Runtime Monitoring, Microsoft
+  Defender for Containers, GKE threat detection in Security Command Center),
+  on by default in the `soc2` profile or opt-in? And should audit logs be
+  exported to a destination outside the cluster's account, subscription or
+  project that the adopter's SIEM reads?
+- **Workload exposure and TLS (CC6.6, CC6.7):** how workloads are exposed
+  is undecided: each platform's Gateway API or ingress (EKS Auto Mode's
+  load balancing, AKS application routing, GKE Gateway), whether SOC 2
+  stacks may expose anything publicly, and whether a WAF is required when
+  they do. TLS at the edge needs a certificate source (each cloud's managed
+  certificates, or cert-manager). Encrypting traffic between services
+  (mTLS or a service mesh) could be left to adopters, but that should be
+  stated.
+- **Image signing (CC6.8, CC7.1):** today only the registry is checked.
+  Should SOC 2 stacks require signed images or digest-pinned references,
+  through GKE Binary Authorization, AKS Image Integrity, or a verifier
+  such as Sigstore's policy-controller or Ratify with Gatekeeper on EKS
+  (and on all three, for one mechanism), or should it be the adopter's
+  choice?
 - **Velero on GKE Autopilot:** will adopters' organizations approve a
   customer-owned allowlist for Velero's node agent, or should the catalog
   default to Backup for GKE for volume data on GCP (D12)?

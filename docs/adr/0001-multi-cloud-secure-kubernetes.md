@@ -589,9 +589,11 @@ Choices inside D6:
   definitions on AKS Automatic, whose add-on already runs Gatekeeper. The
   Rego, constraints and tests are shared. Enforcement is `deny` on stacks
   with a compliance profile and `warn` elsewhere; rules that need other
-  objects run in audit, and their results are evidence (D15). Neither
-  delivery is testable on its emulator, so both are first-deployment
-  checks (D12).
+  objects run in audit, and their results are evidence (D15). The
+  helmfile delivery runs on every emulator's k3s cluster; the Azure Policy
+  delivery (floci-az has no Azure Policy add-on) and Gatekeeper under
+  Autopilot's restrictions (floci-gcp doesn't apply them) are
+  first-deployment checks (D12).
 - **Gatekeeper fails closed on SOC 2 stacks.** The chart defaults to
   `failurePolicy: Ignore`, so SOC 2 stacks set
   `validatingWebhookFailurePolicy: Fail`, with at least three replicas
@@ -685,7 +687,8 @@ locking, under both engines
   (layer 3), with allowed and denied manifests for every constraint and
   exemption.
 - **Emulator job, per engine and cloud:** plan, the plan policy (layer 2),
-  apply, a known-bad manifest that Gatekeeper must deny (layer 3), and the
+  apply where the emulator supports it, a known-bad manifest that
+  Gatekeeper must deny (layer 3), and the
   backup-and-restore test (D12). In it:
   - **no destroy step:** the runner is discarded, so emulator stacks keep
     the production protections, and CI checks that deletes are refused
@@ -946,7 +949,9 @@ same procedure covers a lost cluster, a failed upgrade and a lost region:
   - Workload identity, no static keys (EKS Pod Identity on AWS).
   - Volume data goes into the backup bucket through the CSI snapshot data
     mover, with the node agent's `hostPath` off on every cloud, so no
-    privileged workload and no Autopilot allowlist is needed. The data
+    privileged workload and no Autopilot allowlist is expected; whether
+    Autopilot and AKS Automatic admit the pods unchanged is a
+    first-deployment check (below). The data
     mover pods run as root, which the `velero` namespace's `baseline` label
     allows (D6). On GKE the fallbacks, each an expiring exception, are a
     customer-owned allowlist, then Backup for GKE.

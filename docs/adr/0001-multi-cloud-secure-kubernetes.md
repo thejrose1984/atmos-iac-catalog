@@ -563,7 +563,7 @@ physical security.
 | CC7.1: configuration and vulnerability detection | shared | the control list as the configuration standard, plan rules, Gatekeeper audit with daily evidence snapshots (D15), Dependabot and Trivy for the catalog's own images (D10); scanning the adopter's images is the adopter's, and SOC 2 stacks must name the scanner (D15) |
 | CC7.2: monitoring for anomalies | shared | control-plane audit logs with retention (D13) and export outside the cluster's account, baseline alerts on each cloud's managed Prometheus, and room for the adopter's threat detection, which SOC 2 stacks must name (D15) |
 | CC7.3–CC7.5: incident evaluation, response, recovery | shared | restore runbooks and scripts (D12); incident response is the adopter's |
-| CC8.1: change management | shared | for the catalog's own changes, branch protection, required checks and human approval (D10) and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own, and `make evidence` keeps their results in write-once storage (D15) |
+| CC8.1: change management | shared | for the catalog's own changes, required checks, code owners on control files, a required AI review and the maintainer's logged bypass, since the catalog has one maintainer (D10), and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own, and `make evidence` keeps their results in write-once storage (D15) |
 | CC9.1: business disruption | shared | HA by default, protected backups and a tested restore into a new cluster (D12); recovery targets, regional failover and continuity planning are the adopter's |
 | CC9.2: vendors and partners | adopter | nothing |
 | A1.1: capacity | shared | serverless compute the platform scales, and per-namespace quotas and limit ranges (D6); cloud quotas and capacity planning are the adopter's |
@@ -634,10 +634,11 @@ Choices inside D6:
   namespace by the `k8s/namespaces` component (D13), together with a DNS
   egress rule to kube-dns, since egress is denied too; the constraint runs
   in audit and reports any namespace created another way. The catalog's own
-  namespaces (`gatekeeper-system`, `velero`, `external-secrets`) get
-  allow rules for what they need (the API server, and object storage or the
-  cloud secret store). In the GKE 2.0.0 benchmark this is a Level 2 item,
-  and Level 1 asks only that the CNI enforces network policies; the
+  namespaces (`gatekeeper-system`, `velero`, `external-secrets`,
+  `compliance-evidence`) get allow rules for what they need (the API
+  server, and object storage or the cloud secret store). In the GKE 2.0.0
+  benchmark this is a Level 2 item, and Level 1 asks only that the CNI
+  enforces network policies; the
   mapping files record its level on each cloud (D13).
 - **Tenancy: one cluster per stack, soft isolation inside it.** A cluster is
   a component instance in one `{tenant}-{environment}-{stage}` stack, so it
@@ -657,6 +658,25 @@ Choices inside D6:
     entry whose access policy is scoped to that namespace, an Azure RBAC
     role assignment at the namespace's scope, or a RoleBinding to the
     Google Group on GKE. There is no cluster-wide operator role.
+  - **A secrets identity per namespace.** External Secrets Operator reads
+    the cloud secret store through a namespaced `SecretStore` that
+    `k8s/namespaces` creates in each namespace, using that namespace's
+    service account (`serviceAccountRef`). The cluster component gives
+    the service account a cloud identity that reads only that
+    namespace's secrets: an IRSA role per namespace on AWS, limited to
+    secrets named `<cluster>/<namespace>/*`; a Key Vault per namespace on
+    Azure, since Key Vault roles can't be limited to a name prefix; and on
+    GCP a Secret Manager grant to the namespace's Kubernetes service
+    account with an IAM condition on the secret name. EKS Pod Identity
+    tags each session with the pod's namespace (AWS documentation,
+    checked 2026-12-16), but External Secrets Operator calls AWS from its
+    own pod, so the tag would always name `external-secrets`; IRSA is
+    used for this, which is why `aws/eks` keeps its OIDC provider. A
+    Gatekeeper constraint denies `ClusterSecretStore`, since one store
+    for the whole cluster would let any namespace that can create an
+    `ExternalSecret` read every secret its identity reaches (CC6.1,
+    CC6.3). Velero's store follows the same pattern in `velero`. Each
+    cloud's store authentication is checked first in PR 6.
   - **A `ResourceQuota` and `LimitRange`** in every workload namespace,
     with catalog defaults a stack can raise, so one workload can't starve
     the others (A1.1).
@@ -956,15 +976,59 @@ with an owner and an expiry, the same as other gaps.
 **Human approval, no auto-merge.** Dependabot opens PRs automatically, and
 nothing merges automatically:
 
-- Branch protection on `main` requires the D7 checks and **one approving
-  review** for every PR, Dependabot's included. Repository auto-merge stays
-  disabled, and no workflow merges PRs (the D7 workflow rule enforces this).
+- Branch protection on `main` is two repository rulesets. The first
+  requires the D7 checks and the AI review check (below), and nothing
+  bypasses it. The second requires **one approving review** for every PR,
+  Dependabot's included, and code-owner review. Repository auto-merge
+  stays disabled, and no workflow merges PRs (the D7 workflow rule
+  enforces this).
+- **Code owners for the files that can weaken a control.** `CODEOWNERS`
+  covers `compliance/exceptions.yaml` and `compliance/exceptions.d/`,
+  `compliance/trusted-images.yaml`, `compliance/controls.yaml`, the stack
+  and plan Rego, the Gatekeeper constraint library, `ci/workflows.rego`,
+  `.github/workflows/` and `CODEOWNERS` itself. The catalog's copy names
+  the maintainer; a fork names its security owner.
 - The reviewer checks that the D7 checks passed, reads the changelog of the
   bumped dependency, and gives a major version extra scrutiny, since a new
   major is adopted only in its own PR (D5).
 - Security updates are labelled `security` and reviewed first.
-- Dependabot is the PR author, so a sole maintainer can approve its PRs.
-  GitHub only blocks approving your own PRs.
+- Dependabot is the PR author, so a sole maintainer can approve its PRs,
+  and the same holds for release-please's Release PRs. GitHub only blocks
+  approving your own PRs.
+
+**One maintainer: a logged bypass and a required AI review.** The catalog
+has one maintainer, and GitHub doesn't count an author's approval of their
+own PR, so the maintainer's own PRs could never be approved. The
+review ruleset therefore lets the repository owner bypass it for pull
+requests only. The checks ruleset still applies, and GitHub records every
+bypass. To make up for the missing second person:
+
+- **Every PR gets an AI code review as a required check.** The maintainer
+  fixes or answers each finding before merging. On code-owner files the
+  review also asks whether the change widens a control and whether the PR
+  says why.
+- **The AI reviews; it doesn't approve.** The maintainer configures and
+  starts it, so it isn't separation of duties, and it reads text the PR's
+  author wrote, so a PR could steer an approval. It is recorded as a
+  compensating control, not as a second reviewer.
+- **Its credentials stay out of the workflows where possible.** The
+  preferred reviewer is a GitHub App, which needs no secret in the repo.
+  If it runs as a workflow instead, only that workflow reads its API key,
+  and the D7 workflow rule checks that the workflow is triggered by
+  `pull_request` (never `pull_request_target`) and has read-only
+  permissions. The key isn't a cloud credential, so the no-live-accounts
+  rule is unaffected.
+- **Forks replace the bypass with a second person.** An adopter takes
+  catalog releases through its own PRs, and its review of them is its
+  CC8.1 control. The adopter guide tells it to remove the owner bypass and
+  require an approval from someone other than the author, with its
+  security team as code owners.
+
+**Reporting vulnerabilities.** `SECURITY.md` names the supported version
+(the latest release) and the route for reports: GitHub's private
+vulnerability reporting, turned on for the repository, so a report never
+starts as a public issue. A fix ships as a patch release with a GitHub
+security advisory.
 
 **Reaching adopters.** Adopters take releases (by tag or by merging a
 release into their fork, D1), so a fix on `main` doesn't
@@ -1268,7 +1332,8 @@ detailed in the note:
   Level 1 items that are judgment calls;
 - a namespace-scoped owner group per namespace and one break-glass group
   per cluster, with an alert whenever break-glass is used;
-- External Secrets Operator for secrets, through workload identity.
+- External Secrets Operator for secrets, through a namespaced
+  `SecretStore` and identity per namespace (D6).
 
 **Node disks and persistent volumes use customer-managed keys.**
 `disk_encryption_cmk` (D3) is on by default and the `soc2` profile requires
@@ -1490,7 +1555,10 @@ long, so the catalog keeps its own:
 - **admission denials** come from the control-plane audit logs, which
   record each denial and its message (confirmed on k3s in PR 6);
 - **audit violations** come from a `k8s/evidence` CronJob that snapshots
-  every constraint's status daily, the same way on all three clouds;
+  every constraint's status daily, the same way on all three clouds. It
+  runs in the `compliance-evidence` namespace, which D6's network policy
+  lets reach the API server and the evidence bucket, and its image is in
+  `compliance/trusted-images.yaml` like the other catalog images (D16);
 - **deployment evidence** comes from a `make evidence` target that the
   adopter's pipeline calls after each apply, recording the stack and plan
   rules' OPA results, the plan's hash, the commit and the approver (CC8.1);
@@ -1711,6 +1779,10 @@ platform are first-deployment checks (D12).
 - **Rotated keys keep their old versions.** Data encrypted under an earlier
   version stays readable only while that version is enabled, so versions
   are destroyed by a reviewed step, never automatically (D13).
+- **The catalog's own changes have one person behind them.** The
+  required AI review and the logged bypass make up for a second reviewer
+  only in part, so adopters keep their own two-person review of each
+  release they take (D10).
 - **Tools Dependabot can't see wait on a person.** CLI and Atmos bumps
   arrive as `upstream-drift` issues, not PRs (D5, D10).
 - **Ratify is a CNCF sandbox project on the admission path.** Because the
@@ -1788,8 +1860,11 @@ platform are first-deployment checks (D12).
 1. **Foundations** (`refactor!`):
    - the new layout;
    - the `versions.tf` + `opentofu.tofu` convention and its lint;
-   - Dependabot configuration, branch protection (required checks plus one
-     approval) and the scanners (D10);
+   - Dependabot configuration, the two rulesets (required checks with no
+     bypass; one approval and code-owner review with the owner's
+     pull-request bypass), `CODEOWNERS`, the required AI review,
+     `SECURITY.md` with private vulnerability reporting turned on, and the
+     scanners (D10);
    - immutable releases turned on, before the first release (D8);
    - every workflow action pinned by commit SHA, the SHA-pinning setting
      turned on, top-level `permissions:` in every workflow, and the
@@ -1824,11 +1899,13 @@ platform are first-deployment checks (D12).
    cluster settings and plan rules for EKS, and the D15 inputs, export and
    plan rules. Also the `snapshot-controller` add-on and the Auto Mode
    VolumeSnapshotClass (D2), the optional `egress.next_hop` (D11), and the
-   key deletion windows, the key-deletion alert and cluster deletion
+   per-namespace secrets identities (D6), the key deletion windows, the
+   key-deletion alert and cluster deletion
    protection (D13).
 4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and an Autopilot `gcp/gke`
    on floci-gcp,
-   with the D13 settings and plan rules for GKE, and D15's, and
+   with the D13 settings and plan rules for GKE, and D15's, the
+   per-namespace secrets grants (D6), and
    `egress.next_hop` (D11).
 5. **Azure:** `azure/tfstate-backend`, `azure/network` and an AKS Automatic
    `azure/aks` (azapi for the cluster, D2) on floci-az, with the read-back check
@@ -1837,7 +1914,8 @@ platform are first-deployment checks (D12).
    ([floci-io/floci-az#985](https://github.com/floci-io/floci-az/issues/985)),
    so either the emulator gains it first or the NAT gateway is an expiring
    exception in the Azure emulator leg. The D13 settings and plan rules for AKS,
-   and D15's, including Key Vault purge protection, and `egress.next_hop`
+   and D15's, including Key Vault purge protection, a Key Vault per
+   namespace (D6), and `egress.next_hop`
    (D11).
 6. **Gatekeeper and namespaces:** the Gatekeeper helmfile component for EKS
    and GKE and the Azure Policy custom definitions for AKS, the platform
@@ -1856,7 +1934,9 @@ platform are first-deployment checks (D12).
    their Azure Policy definitions, `compliance/trusted-images.yaml` and the
    signing tests on all three emulators (D16),
    the External
-   Secrets Operator components, in-cluster deny tests on all three
+   Secrets Operator components with a `SecretStore` per namespace and
+   the `ClusterSecretStore` denial (D6), the `compliance-evidence`
+   namespace (D15), in-cluster deny tests on all three
    emulators (D13), and the `gator verify` suites for every constraint
    (D7).
 7. **Opt-in pull-through cache** (D9) on all three clouds, with its validation,
@@ -1878,7 +1958,8 @@ platform are first-deployment checks (D12).
 10. **Adoption:** the fork/vendor path split and its lint, the
     `live-deploy-workflows.yaml` allowance, and the adopter guide: both
     adoption modes and how to pick clouds (D1), the first-deployment checks
-    (D12), the decommissioning procedure (D12), the options for
+    (D12), the decommissioning procedure (D12), replacing the owner
+    bypass with a second reviewer (D10), the options for
     reaching a private API, and turning on CIS
     Level 1 and building the mapping (D13). The DR and CIS notes link to it.
 11. **Docs:** `docs/compliance.md` matrix, the README and `CLAUDE.md` rewrite

@@ -95,11 +95,12 @@ Kopia encrypts volume data with the password in the
 that exists only in the lost cluster, the DR cluster can't read the backups.
 
 The Velero component therefore requires a generated password kept in AWS
-Secrets Manager, Key Vault or Secret Manager, replicated to the DR region,
-and synced into `velero-repo-credentials` by External Secrets Operator (ADR
-D13) before Velero starts. A stack-layer rule fails a SOC 2 stack that
-doesn't name it. A restore into a second cluster doesn't prove this, since
-both clusters can share the default.
+Secrets Manager, Key Vault or Secret Manager, replicated to the DR region, and
+synced into `velero-repo-credentials` by External Secrets Operator (ADR D13)
+before Velero starts, through a `SecretStore` in the `velero` namespace whose
+identity reads only that namespace's secrets (ADR D6). A stack-layer rule
+fails a SOC 2 stack that doesn't name it. A restore into a second cluster
+doesn't prove this, since both clusters can share the default.
 
 ### Alerts
 

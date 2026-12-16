@@ -82,6 +82,7 @@ The section numbers are those the three benchmarks share.
   management API. GKE's DNS-based endpoint is off, because it is reachable
   from the internet. The adopter guide covers the options.
 - **External Secrets Operator** is installed by its own helmfile component
-  and reads the cloud secret store through workload identity. It is how
+  and reads the cloud secret store through a namespaced `SecretStore`
+  whose identity reads only that namespace's secrets (ADR D6). It is how
   Kopia's repository password reaches Velero (D12), and how adopters are
   expected to deliver secrets.

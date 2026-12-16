@@ -712,7 +712,16 @@ own pipelines, in their fork or their own repo (D1).
   `release-please.yml`, which needs them to open the Release PR and tag
   releases (matched by path). It still can't merge;
 - sets a cloud endpoint variable (such as `AWS_ENDPOINT_URL` or
-  `ARM_METADATA_HOSTNAME`) to anything other than a local emulator address.
+  `ARM_METADATA_HOSTNAME`) to anything other than a local emulator address;
+- references an action by tag or branch instead of a full-length commit
+  SHA (with the version as a comment, which Dependabot's `github-actions`
+  updates keep current, D10). A tag can be moved to other code, which is
+  the same risk D8 and D16 close for releases and images. The repository
+  also turns on GitHub's "require actions to be pinned to a full-length
+  commit SHA" setting (`sha_pinning_required`; GitHub's documentation,
+  checked 2026-12-15), and the rule gives forks the same check without it;
+- has no top-level `permissions:` block, so no workflow falls back to the
+  repository's default token permissions.
 
 Literal dummy credentials that emulators expect (for example
 `AWS_ACCESS_KEY_ID: test`, as `floci-smoke` sets today) are allowed. They are
@@ -822,8 +831,8 @@ backend override that the emulator jobs render, never in stacks or components:
   that is all three clouds, since it ships all three; a fork gates on its own
   set. "Deployed" in this repo's CD always means deployed
   to an emulator.
-- **Emulator versions are pinned** (image tag or digest) like any other
-  dependency, and bumped in their own PRs.
+- **Emulator versions are pinned** by digest, with the tag as a comment,
+  like every image the catalog runs (D16), and bumped in their own PRs.
 - **The pull-through cache (D9) is off in every CI stack.** One plan-only
   fixture turns it on with a placeholder secret reference.
 
@@ -1587,6 +1596,14 @@ So the catalog keeps its own evidence:
   snapshot job's workload identity and the pipeline's identity can write
   objects but not delete them, and plan rules check the lock, the
   retention and the grants.
+- **Evidence survives its key and its region.** Each evidence bucket is
+  encrypted with a catalog customer-managed key under D13's rules
+  (rotation, the longest deletion window, the deletion alert), so
+  destroying a key can't erase it unnoticed. Like backups (D12), evidence
+  is copied out of its region: S3 replication to a bucket in the other
+  region that also has Object Lock in compliance mode, a dual-region GCS
+  bucket with the same locked retention, and geo-redundant storage on
+  Azure. Plan rules check the replica's lock as well as the source's.
 - **The catalog's own CI runs aren't evidence.** They prove the catalog's
   code works, not the adopter's controls (as for restores, D12), so their
   90-day limit doesn't matter.
@@ -1894,6 +1911,10 @@ high-availability setup on each serverless platform.
    - Dependabot configuration, branch protection (required checks plus one
      approval) and the scanners (D10);
    - immutable releases turned on, before the first release (D8);
+   - every workflow action pinned by commit SHA, the SHA-pinning setting
+     turned on, top-level `permissions:` in every workflow, and the
+     matching `ci/workflows.rego` checks (D7);
+   - emulator images pinned by digest (D7);
    - the engine matrix in `validate` (fmt, validate, test, tflint);
    - the `ci/workflows.rego` no-live-accounts rule, with its tests;
    - legacy components raised to AWS `~> 6.75` through their override files;

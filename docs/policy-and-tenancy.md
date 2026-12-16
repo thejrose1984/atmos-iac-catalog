@@ -1,0 +1,140 @@
+# Policy enforcement and tenancy
+
+The design detail behind [ADR 0001](adr/0001-multi-cloud-secure-kubernetes.md),
+decision D6. The ADR records the decisions: one constraint library
+delivered two ways, Gatekeeper failing closed on SOC 2 stacks, default-deny
+network policy, one cluster per stack with soft isolation by namespace, and
+explicit, expiring exceptions. This note keeps the reasoning and the
+per-cloud detail. It can change as the components are built, but a change
+that contradicts D6 needs a new ADR.
+
+## Choices in detail
+
+- **One constraint library, delivered two ways.** On EKS and GKE, Gatekeeper is
+  installed by an Atmos helmfile component. We don't use GKE Policy Controller,
+  which brings its own Gatekeeper. AKS Automatic already runs Gatekeeper through
+  the Azure Policy add-on, and a second Gatekeeper beside it isn't supported, so
+  on AKS the same constraint templates are delivered as Azure Policy custom
+  definitions for Kubernetes and assigned to the cluster. The Rego, the
+  constraints and their tests are shared; only the delivery differs, and the
+  in-cluster deny tests run against both. The AKS path is untested on floci-az,
+  which has no Azure Policy add-on, and Gatekeeper on GKE Autopilot is untested
+  too, since floci-gcp doesn't apply Autopilot's restrictions. Both are
+  first-deployment checks (ADR D12). AKS Automatic's own deployment safeguards and
+  baseline Pod Security stay on; the catalog's constraints are stricter, and the
+  `velero` namespace is excluded from both, as in the Pod Security exemption
+  below. Enforcement is `deny` on stacks with a compliance profile and `warn`
+  elsewhere. Rules that need other objects (a namespace's network policies, role
+  bindings) use Gatekeeper's replicated data and run in audit, because admission
+  can't see an object that doesn't exist yet; their audit results are the
+  evidence (ADR D13), kept by the daily evidence snapshot (ADR D15).
+- **Gatekeeper fails closed on SOC 2 stacks.** The Gatekeeper chart's
+  validating webhook defaults to `failurePolicy: Ignore` (Gatekeeper's
+  documentation, checked 2026-12-15), so while Gatekeeper is unreachable
+  nothing is enforced, ADR D16's signature check included. SOC 2 stacks set
+  `validatingWebhookFailurePolicy: Fail` and run Gatekeeper with at least
+  three replicas spread across zones and a PodDisruptionBudget.
+  `kube-system`, `gatekeeper-system` and the platform agents' namespaces
+  are excluded, so the cluster and Gatekeeper itself can always recover,
+  and webhook errors raise an alert (ADR D15). Other stacks keep the default.
+  On AKS Automatic the Azure Policy add-on manages its own Gatekeeper,
+  whose failure policy the catalog can't set; its setting is a
+  first-deployment check (ADR D12), and if it fails open that is a stated
+  limitation on Azure.
+- **Plan rules match typed resources** (`aws_eks_cluster`,
+  `google_container_cluster`, and the azurerm resources around the AKS
+  cluster). Owning the code means the resource shapes are known and stable.
+  The AKS cluster itself is an `azapi_resource` (ADR D2), so its rules read the
+  `body` at the pinned API version, and a test fails if the API version
+  changes without the rules being reviewed.
+- **Image-source rules don't assume a cache.** The Gatekeeper allowed-registries
+  constraint takes its list from stack config. That list holds the upstream
+  registries, plus the cache endpoint only when ADR D9 is turned on. Where an
+  image comes from and whether it can be trusted are separate checks: ADR D16
+  verifies digests and signatures whichever registry serves the image.
+- **Default-deny network policy (CC6.6).** Each cluster component turns on
+  NetworkPolicy enforcement: Auto Mode's network policy controller on
+  EKS, Azure CNI Overlay powered by Cilium on AKS Automatic, and Dataplane
+  V2 on GKE Autopilot. A Gatekeeper
+  constraint requires every namespace outside the system namespaces to hold
+  a default-deny `NetworkPolicy` for ingress and egress, so traffic is
+  allowed only by explicit policies. The policies are created with the
+  namespace by the `k8s/namespaces` component (ADR D13), together with a DNS
+  egress rule to kube-dns, since egress is denied too; the constraint runs
+  in audit and reports any namespace created another way. The catalog's own
+  namespaces (`gatekeeper-system`, `velero`, `external-secrets`,
+  `compliance-evidence`) get allow rules for what they need (the API
+  server, and object storage or the cloud secret store). In the GKE 2.0.0
+  benchmark this is a Level 2 item, and Level 1 asks only that the CNI
+  enforces network policies; the
+  mapping files record its level on each cloud (ADR D13).
+- **Tenancy: one cluster per stack, soft isolation inside it.** A cluster is
+  a component instance in one `{tenant}-{environment}-{stage}` stack, so it
+  never spans stages, which keeps production apart from everything else
+  (CC8.1). Inside a cluster, the workloads of one tenant share it by
+  namespace. Namespaces are not a hard security boundary (the Kubernetes
+  multi-tenancy documentation), and on the serverless platforms pods from
+  different namespaces can share a node the provider chose. The catalog
+  therefore promises soft isolation within a cluster, between workloads
+  that trust each other, and nothing stronger. Untrusted tenants, different
+  data classifications or separate audit scopes get separate stacks, and so
+  separate clusters, with no catalog code; the adopter guide says so. Each
+  namespace is declared once in the stack's `namespaces` map (ADR D3), which
+  both the cluster component and `k8s/namespaces` read:
+  - **An owner group per namespace.** The cluster component grants it
+    namespace-scoped access through the cloud's mechanism: an EKS access
+    entry whose access policy is scoped to that namespace, an Azure RBAC
+    role assignment at the namespace's scope, or a RoleBinding to the
+    Google Group on GKE. There is no cluster-wide operator role.
+  - **A secrets identity per namespace.** External Secrets Operator reads
+    the cloud secret store through a namespaced `SecretStore` that
+    `k8s/namespaces` creates in each namespace, using that namespace's
+    service account (`serviceAccountRef`). The cluster component gives
+    the service account a cloud identity that reads only that
+    namespace's secrets: an IRSA role per namespace on AWS, limited to
+    secrets named `<cluster>/<namespace>/*`; a Key Vault per namespace on
+    Azure, since Key Vault roles can't be limited to a name prefix (each
+    vault needs its own private endpoint and DNS record (ADR D14), and purge
+    protection keeps a removed namespace's vault and its name for 90 days
+    (ADR D17)); and on
+    GCP a Secret Manager grant to the namespace's Kubernetes service
+    account with an IAM condition on the secret name. EKS Pod Identity
+    tags each session with the pod's namespace (AWS documentation,
+    checked 2026-12-16), but External Secrets Operator calls AWS from its
+    own pod, so the tag would always name `external-secrets`; IRSA is
+    used for this, which is why `aws/eks` keeps its OIDC provider. A
+    Gatekeeper constraint denies `ClusterSecretStore`, since one store
+    for the whole cluster would let any namespace that can create an
+    `ExternalSecret` read every secret its identity reaches (CC6.1,
+    CC6.3). Velero's store follows the same pattern in `velero`. Each
+    cloud's store authentication is checked first in PR 6.
+  - **A `ResourceQuota` and `LimitRange`** in every workload namespace,
+    with catalog defaults a stack can raise, so one workload can't starve
+    the others (A1.1).
+  - **Gatekeeper rules:** a namespace without the label `k8s/namespaces`
+    sets is denied, apart from the system and catalog namespaces, so
+    namespaces come only from stack config; and route hostnames must be
+    unique across namespaces, through a catalog-owned constraint, since
+    there are no `Ingress` objects (ADR D14).
+  - **A plan rule** fails a workload identity binding (a Pod Identity
+    association, the `sub` condition in an IRSA role's trust policy, a
+    federated credential's subject, a GKE principal) whose
+    Kubernetes namespace and service account aren't a namespace the stack
+    declares, so one namespace's workload can't take another's cloud
+    identity.
+  - **Network policy is enforced on every emulator,** so the in-cluster
+    deny tests (PR 6) test it on all three
+    ([evidence](adr/0001-evidence.md#network-policy-on-the-emulators-2026-12-15)).
+- **Pod Security exemptions are explicit.** Velero backs up volumes with
+  its CSI snapshot data mover and the node agent's `hostPath` turned off
+  (ADR D12), so nothing in the `velero` namespace mounts the host. Its data
+  mover pods must run as root (Velero's documentation, checked
+  2026-12-15), which `restricted` refuses, so the namespace is labelled
+  `baseline`, not `privileged`, and is excluded only from the Gatekeeper
+  constraints that require a non-root user. That exemption is an entry in
+  `compliance/exceptions.yaml` like any other, with the controls it
+  affects. No other catalog namespace is exempt.
+- **Accepted gaps go in `compliance/exceptions.yaml`** (the catalog's) or
+  `compliance/exceptions.d/<adopter>.yaml` (an adopter's, ADR D1), with an owner,
+  the controls affected and an expiry date of at most one year. A CI rule
+  reads both and fails on expired or malformed entries.

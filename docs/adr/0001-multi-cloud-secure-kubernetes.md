@@ -533,16 +533,16 @@ resolve under `stacks/`.
 
 ### D6. OPA enforces the SOC 2 controls at three layers
 
-SOC 2 is a set of criteria, not a technical benchmark. Each rule cites the
-**SOC 2 criterion** (CC6.x, CC7.x, and so on) and the **catalog control** it
-implements. `compliance/controls.yaml` lists the catalog controls, the
-criteria each supports, and the CIS benchmark section it addresses (D13),
-without CIS item numbers. Citations are written in `# METADATA`
-`custom.controls`. Every ID cited must exist in `compliance/controls.yaml`,
-and a generated matrix in `docs/compliance.md` shows coverage per cloud.
-The controls list is the configuration standard SOC 2's CC7.1 asks for, and
-the mapping is the catalog's own reading of the criteria. The adopter's
-auditor judges both for a real assessment.
+SOC 2 is a set of criteria, not a technical benchmark. Each rule cites, in
+`# METADATA` `custom.controls`, the **SOC 2 criterion** (CC6.x, CC7.x, and
+so on) and the **catalog control** it implements. `compliance/controls.yaml`
+lists the controls, the criteria each supports and the CIS benchmark
+section it addresses (D13), without CIS item numbers; every ID cited must
+exist there, and a generated matrix in `docs/compliance.md` shows coverage
+per cloud. The controls list is the configuration standard SOC 2's CC7.1
+asks for, and the mapping is the catalog's own reading of the criteria,
+which the adopter's auditor judges. The reasoning and per-cloud detail are
+in [`docs/policy-and-tenancy.md`](../policy-and-tenancy.md).
 
 **SOC 2 scope.** The catalog addresses the Security (common criteria) and
 Availability categories, and part of Confidentiality. `catalog` means a
@@ -584,136 +584,63 @@ physical security.
 
 Choices inside D6:
 
-- **One constraint library, delivered two ways.** On EKS and GKE, Gatekeeper is
-  installed by an Atmos helmfile component. We don't use GKE Policy Controller,
-  which brings its own Gatekeeper. AKS Automatic already runs Gatekeeper through
-  the Azure Policy add-on, and a second Gatekeeper beside it isn't supported, so
-  on AKS the same constraint templates are delivered as Azure Policy custom
-  definitions for Kubernetes and assigned to the cluster. The Rego, the
-  constraints and their tests are shared; only the delivery differs, and the
-  in-cluster deny tests run against both. The AKS path is untested on floci-az,
-  which has no Azure Policy add-on, and Gatekeeper on GKE Autopilot is untested
-  too, since floci-gcp doesn't apply Autopilot's restrictions. Both are
-  first-deployment checks (D12). AKS Automatic's own deployment safeguards and
-  baseline Pod Security stay on; the catalog's constraints are stricter, and the
-  `velero` namespace is excluded from both, as in the Pod Security exemption
-  below. Enforcement is `deny` on stacks with a compliance profile and `warn`
-  elsewhere. Rules that need other objects (a namespace's network policies, role
-  bindings) use Gatekeeper's replicated data and run in audit, because admission
-  can't see an object that doesn't exist yet; their audit results are the
-  evidence (D13), kept by the daily evidence snapshot (D15).
-- **Gatekeeper fails closed on SOC 2 stacks.** The Gatekeeper chart's
-  validating webhook defaults to `failurePolicy: Ignore` (Gatekeeper's
-  documentation, checked 2026-12-15), so while Gatekeeper is unreachable
-  nothing is enforced, D16's signature check included. SOC 2 stacks set
-  `validatingWebhookFailurePolicy: Fail` and run Gatekeeper with at least
-  three replicas spread across zones and a PodDisruptionBudget.
-  `kube-system`, `gatekeeper-system` and the platform agents' namespaces
-  are excluded, so the cluster and Gatekeeper itself can always recover,
-  and webhook errors raise an alert (D15). Other stacks keep the default.
-  On AKS Automatic the Azure Policy add-on manages its own Gatekeeper,
-  whose failure policy the catalog can't set; its setting is a
-  first-deployment check (D12), and if it fails open that is a stated
-  limitation on Azure.
-- **Plan rules match typed resources** (`aws_eks_cluster`,
-  `google_container_cluster`, and the azurerm resources around the AKS
-  cluster). Owning the code means the resource shapes are known and stable.
-  The AKS cluster itself is an `azapi_resource` (D2), so its rules read the
-  `body` at the pinned API version, and a test fails if the API version
-  changes without the rules being reviewed.
-- **Image-source rules don't assume a cache.** The Gatekeeper allowed-registries
-  constraint takes its list from stack config. That list holds the upstream
-  registries, plus the cache endpoint only when D9 is turned on. Where an
-  image comes from and whether it can be trusted are separate checks: D16
-  verifies digests and signatures whichever registry serves the image.
-- **Default-deny network policy (CC6.6).** Each cluster component turns on
-  NetworkPolicy enforcement: Auto Mode's network policy controller on
-  EKS, Azure CNI Overlay powered by Cilium on AKS Automatic, and Dataplane
-  V2 on GKE Autopilot. A Gatekeeper
-  constraint requires every namespace outside the system namespaces to hold
-  a default-deny `NetworkPolicy` for ingress and egress, so traffic is
-  allowed only by explicit policies. The policies are created with the
-  namespace by the `k8s/namespaces` component (D13), together with a DNS
-  egress rule to kube-dns, since egress is denied too; the constraint runs
-  in audit and reports any namespace created another way. The catalog's own
-  namespaces (`gatekeeper-system`, `velero`, `external-secrets`,
-  `compliance-evidence`) get allow rules for what they need (the API
-  server, and object storage or the cloud secret store). In the GKE 2.0.0
-  benchmark this is a Level 2 item, and Level 1 asks only that the CNI
-  enforces network policies; the
-  mapping files record its level on each cloud (D13).
-- **Tenancy: one cluster per stack, soft isolation inside it.** A cluster is
-  a component instance in one `{tenant}-{environment}-{stage}` stack, so it
-  never spans stages, which keeps production apart from everything else
-  (CC8.1). Inside a cluster, the workloads of one tenant share it by
-  namespace. Namespaces are not a hard security boundary (the Kubernetes
-  multi-tenancy documentation), and on the serverless platforms pods from
-  different namespaces can share a node the provider chose. The catalog
-  therefore promises soft isolation within a cluster, between workloads
-  that trust each other, and nothing stronger. Untrusted tenants, different
-  data classifications or separate audit scopes get separate stacks, and so
-  separate clusters, with no catalog code; the adopter guide says so. Each
-  namespace is declared once in the stack's `namespaces` map (D3), which
-  both the cluster component and `k8s/namespaces` read:
-  - **An owner group per namespace.** The cluster component grants it
-    namespace-scoped access through the cloud's mechanism: an EKS access
-    entry whose access policy is scoped to that namespace, an Azure RBAC
-    role assignment at the namespace's scope, or a RoleBinding to the
-    Google Group on GKE. There is no cluster-wide operator role.
-  - **A secrets identity per namespace.** External Secrets Operator reads
-    the cloud secret store through a namespaced `SecretStore` that
-    `k8s/namespaces` creates in each namespace, using that namespace's
-    service account (`serviceAccountRef`). The cluster component gives
-    the service account a cloud identity that reads only that
-    namespace's secrets: an IRSA role per namespace on AWS, limited to
-    secrets named `<cluster>/<namespace>/*`; a Key Vault per namespace on
-    Azure, since Key Vault roles can't be limited to a name prefix (each
-    vault needs its own private endpoint and DNS record (D14), and purge
-    protection keeps a removed namespace's vault and its name for 90 days
-    (D17)); and on
-    GCP a Secret Manager grant to the namespace's Kubernetes service
-    account with an IAM condition on the secret name. EKS Pod Identity
-    tags each session with the pod's namespace (AWS documentation,
-    checked 2026-12-16), but External Secrets Operator calls AWS from its
-    own pod, so the tag would always name `external-secrets`; IRSA is
-    used for this, which is why `aws/eks` keeps its OIDC provider. A
-    Gatekeeper constraint denies `ClusterSecretStore`, since one store
-    for the whole cluster would let any namespace that can create an
-    `ExternalSecret` read every secret its identity reaches (CC6.1,
-    CC6.3). Velero's store follows the same pattern in `velero`. Each
-    cloud's store authentication is checked first in PR 6.
-  - **A `ResourceQuota` and `LimitRange`** in every workload namespace,
-    with catalog defaults a stack can raise, so one workload can't starve
-    the others (A1.1).
-  - **Gatekeeper rules:** a namespace without the label `k8s/namespaces`
-    sets is denied, apart from the system and catalog namespaces, so
-    namespaces come only from stack config; and route hostnames must be
-    unique across namespaces, through a catalog-owned constraint, since
-    there are no `Ingress` objects (D14).
-  - **A plan rule** fails a workload identity binding (a Pod Identity
-    association, the `sub` condition in an IRSA role's trust policy, a
-    federated credential's subject, a GKE principal) whose
-    Kubernetes namespace and service account aren't a namespace the stack
-    declares, so one namespace's workload can't take another's cloud
-    identity.
-  - **Network policy is enforced on every emulator,** so the in-cluster
-    deny tests (PR 6) test it on all three
-    ([evidence](0001-evidence.md#network-policy-on-the-emulators-2026-12-15)).
-- **Pod Security exemptions are explicit.** Velero backs up volumes with
-  its CSI snapshot data mover and the node agent's `hostPath` turned off
-  (D12), so nothing in the `velero` namespace mounts the host. Its data
-  mover pods must run as root (Velero's documentation, checked
-  2026-12-15), which `restricted` refuses, so the namespace is labelled
-  `baseline`, not `privileged`, and is excluded only from the Gatekeeper
-  constraints that require a non-root user. That exemption is an entry in
-  `compliance/exceptions.yaml` like any other, with the controls it
-  affects. No other catalog namespace is exempt.
+- **One constraint library, delivered two ways.** Gatekeeper, installed by
+  an Atmos helmfile component, on EKS and GKE; Azure Policy custom
+  definitions on AKS Automatic, whose add-on already runs Gatekeeper. The
+  Rego, constraints and tests are shared. Enforcement is `deny` on stacks
+  with a compliance profile and `warn` elsewhere; rules that need other
+  objects run in audit, and their results are evidence (D15). Neither
+  delivery is testable on its emulator, so both are first-deployment
+  checks (D12).
+- **Gatekeeper fails closed on SOC 2 stacks.** The chart defaults to
+  `failurePolicy: Ignore`, so SOC 2 stacks set
+  `validatingWebhookFailurePolicy: Fail`, with at least three replicas
+  across zones and a PodDisruptionBudget. System and Gatekeeper namespaces
+  are excluded so the cluster can recover, and webhook errors raise an
+  alert (D15). AKS's managed Gatekeeper sets its own failure policy, a
+  first-deployment check and, if it fails open, a stated limitation.
+- **Plan rules match typed resources,** and the AKS cluster's `azapi` body
+  at its pinned API version, with a test that fails if the version changes
+  without the rules being reviewed (D2).
+- **Image-source rules don't assume a cache.** The allowed registries come
+  from stack config, with the cache only when D9 is on; whether an image
+  can be trusted is D16's check.
+- **Default-deny network policy (CC6.6).** Every workload namespace holds a
+  default-deny policy for ingress and egress, plus a DNS rule, created by
+  `k8s/namespaces`; the catalog's own namespaces (`gatekeeper-system`,
+  `velero`, `external-secrets`, `compliance-evidence`) get only the allow
+  rules they need. Each cluster component turns enforcement on, and every
+  emulator enforces it too
+  ([evidence](0001-evidence.md#network-policy-on-the-emulators-2026-12-15)).
+- **Tenancy: one cluster per stack, soft isolation inside it.** A cluster
+  never spans stages (CC8.1). Namespaces aren't a hard boundary, so
+  untrusted tenants, different data classifications or separate audit
+  scopes get separate stacks. Each namespace is declared once in the
+  stack's `namespaces` map (D3) and gets:
+  - an owner group with namespace-scoped access, and no cluster-wide
+    operator role;
+  - its own secrets identity: a namespaced `SecretStore` whose cloud
+    identity reads only that namespace's secrets (an IRSA role on AWS, a
+    Key Vault on Azure, a conditioned Secret Manager grant on GCP), with
+    `ClusterSecretStore` denied (CC6.1, CC6.3);
+  - a `ResourceQuota` and `LimitRange` (A1.1);
+  - Gatekeeper rules that admit only namespaces from stack config and keep
+    route hostnames unique (D14);
+  - a plan rule that ties every workload identity binding to a declared
+    namespace and service account.
+- **Pod Security exemptions are explicit.** Only `velero` is exempt, at
+  `baseline`, because Velero's data mover pods run as root (D12); the
+  exemption is an exceptions-file entry like any other.
 - **Accepted gaps go in `compliance/exceptions.yaml`** (the catalog's) or
   `compliance/exceptions.d/<adopter>.yaml` (an adopter's, D1), with an owner,
   the controls affected and an expiry date of at most one year. A CI rule
   reads both and fails on expired or malformed entries.
 
 ### D7. CI/CD runs on Floci emulators only, on both engines
+
+The detail (the workflow rule's full list, the backend settings per
+emulator, the no-internet setup) is in
+[`docs/ci-emulators.md`](../ci-emulators.md).
 
 **No live cloud accounts.** Every pipeline that plans, applies, deploys or
 releases targets Floci, floci-az or floci-gcp running in the CI job's own
@@ -722,157 +649,64 @@ up, and no account IDs, subscription IDs or project IDs are stored in the
 repo's secrets or variables. Live-cloud deployment happens only in adopters'
 own pipelines, in their fork or their own repo (D1).
 
-**Enforced by policy, not convention.** A Rego rule in
-`stacks/schemas/opa/ci/workflows.rego` checks every file in
-`.github/workflows/` and fails the PR if a workflow:
+**Enforced by policy, not convention.** A Rego rule,
+`stacks/schemas/opa/ci/workflows.rego`, fails a PR whose workflows:
 
-- requests `id-token: write` or `permissions: write-all`;
-- reads a secret or variable named like a cloud credential (`AWS_*`, `ARM_*`,
-  `AZURE_*`, `GOOGLE_*`, `GCP_*`, `CLOUDSDK_*`);
-- uses a cloud login action (`aws-actions/configure-aws-credentials`,
-  `azure/login`, `google-github-actions/auth`);
-- triggers on `pull_request_target`;
-- merges PRs or turns on auto-merge (`gh pr merge`, auto-merge actions,
-  `enablePullRequestAutoMerge`). No workflow merges anything (D10);
-- grants `contents: write` or `pull-requests: write`, except
-  `release-please.yml`, which needs them to open the Release PR and tag
-  releases (matched by path). It still can't merge;
-- sets a cloud endpoint variable (such as `AWS_ENDPOINT_URL` or
-  `ARM_METADATA_HOSTNAME`) to anything other than a local emulator address;
-- references an action by tag or branch instead of a full-length commit
-  SHA (with the version as a comment, which Dependabot's `github-actions`
-  updates keep current, D10). A tag can be moved to other code, which is
-  the same risk D8 and D16 close for releases and images. The repository
-  also turns on GitHub's "require actions to be pinned to a full-length
-  commit SHA" setting (`sha_pinning_required`; GitHub's documentation,
-  checked 2026-12-15), and the rule gives forks the same check without it;
-- has no top-level `permissions:` block, so no workflow falls back to the
-  repository's default token permissions.
+- request OIDC tokens or `write-all`, read cloud-credential secrets, use a
+  cloud login action, or point a cloud endpoint anywhere but a local
+  emulator;
+- trigger on `pull_request_target`, merge PRs or turn on auto-merge (D10),
+  or grant write permissions outside `release-please.yml`;
+- reference an action by tag or branch instead of a full commit SHA (the
+  repository's `sha_pinning_required` setting is on too), or lack a
+  top-level `permissions:` block.
 
-Literal dummy credentials that emulators expect (for example
-`AWS_ACCESS_KEY_ID: test`, as `floci-smoke` sets today) are allowed. They are
-plain values, not secret or variable reads, and they're useless against a real
-cloud. The rule has its own `opa test` fixtures, and the exceptions file can't
-waive it.
+Literal dummy credentials that emulators expect are allowed. The rule has
+its own tests, and the exceptions file can't waive it. A fork that deploys
+lists its deploy workflows in `.github/live-deploy-workflows.yaml` (empty in
+the catalog); only those may log in to a cloud, and only through OIDC.
 
-**Forks that deploy.** A fork that deploys to real clouds from its own
-pipelines needs credentials, which this rule forbids. The rule therefore reads
-an adopter-owned list of deploy workflows (`.github/live-deploy-workflows.yaml`,
-empty in the catalog). Only the workflows listed there may log in to a cloud,
-and only through OIDC (`id-token: write` with a cloud login action). Stored
-cloud keys stay forbidden everywhere, and every other rule above still applies
-to every workflow, the listed ones included.
-
-**Emulator wiring is stack configuration, not component code.** Emulator stacks
-(`stacks/deploy/<cloud>/floci.yaml`) point providers at the emulator. They use
-Atmos's `providers:` section, rendered as a `providers_override.tf.json` that
-both engines read, plus the providers' endpoint environment variables.
-Components contain no emulator branches. This replaces today's `floci-plan` hack
-that deletes the vendored `provider.tf`.
-
-**CI state lives in the emulator.** Each emulator job first applies
-`<cloud>/tfstate-backend` to the emulator with local state, exactly as the
-bootstrap does (D2), then runs every other component with the emulator's
-object store as its backend: S3 on Floci, Blob Storage on floci-az, GCS on
-floci-gcp. So `!terraform.output` wiring reads real state, and the
-bootstrap is tested on every run. The state lasts only as long as the job.
-
-Every backend the catalog supports, S3 native locking and azurerm with Entra ID
-included, works with locking on its emulator under both engines
-([evidence](0001-evidence.md#state-backends-on-the-emulators-2026-12-15)), so
-there's no local-state fallback. The emulator settings live only in the CI
-backend override that the emulator jobs render, never in stacks or components:
-
-- **S3:** `endpoints.s3` (and `endpoints.dynamodb` if used),
-  `use_path_style`, and the `skip_*` credential and region checks.
-- **azurerm:** the backend has no endpoint setting, so the job maps
-  `<account>.blob.core.windows.net` and `login.microsoftonline.com` to
-  floci-az (container `--add-host` or the runner's hosts file), sets
-  `SSL_CERT_FILE` to floci-az's certificate, and sets `use_cli = false`.
-  Entra ID auth is the default, so CI state needs no storage account key,
-  the same as a real stack using workload identity; the access-key path
-  stays tested for adopters who use it.
-- **GCS:** `storage_custom_endpoint` pointing at floci-gcp's
-  `/storage/v1/` path and a dummy `access_token`.
+**Emulator wiring and state are stack configuration.** Emulator stacks point
+providers at the emulator through Atmos's `providers:` section, so
+components contain no emulator branches. Each job bootstraps
+`<cloud>/tfstate-backend` in the emulator and keeps all state there, with
+locking, under both engines
+([evidence](0001-evidence.md#state-backends-on-the-emulators-2026-12-15)).
 
 **What runs:**
 
-- Every engine-dependent job runs in a matrix over `engine: [terraform,
-  opentofu]`, selected through `ATMOS_COMPONENTS_TERRAFORM_COMMAND`. Both legs
-  are required checks.
-- **Every PR, per engine:**
-  - `fmt -check`, `init -backend=false`, `validate` and `test`
-    (mocked providers) for every catalog-owned component;
-  - the same `init` + `validate` for each legacy vendored component;
-  - `tflint` with the AWS, Azure and Google rulesets;
-  - `atmos validate stacks` (layer 1), `opa test` on all Rego, and the
-    shared-interface lint (D3).
-- **Every PR, once:** `gator verify` on the Gatekeeper constraint
-  library (layer 3). Each template and constraint has suites of allowed
-  and denied manifests, including the `velero` and threat-detection
-  exemptions, so a broken template fails in seconds without a cluster,
-  before the emulator job runs it.
-- **Emulator job:** plan, the plan policy (layer 2), and apply where the
-  emulator supports it. It runs per engine and per cloud. The k3s-backed
-  clusters also run the Gatekeeper install, a known-bad manifest that must be
-  denied (layer 3), and the backup-and-restore test (D12).
-  - **No destroy step.** GitHub discards the runner after each job, and
-    the emulators and everything in them go with it. The emulator
-    stacks therefore keep the production protections
-    (`deletion_protection`, locked retention, key deletion windows), so
-    CI tests the settings adopters deploy. Where an emulator enforces a
-    protection, CI checks that a delete is refused (D12, D15). Local
-    emulators are left running until the developer removes them.
-  - **Which clouds run is derived, not hard-coded.** A setup step reads
-    `atmos describe stacks` and starts a leg only for the clouds whose
-    components the deploy stacks actually use. In the catalog, the examples
-    cover all three, so all three run. In a fork that deploys only to Azure,
-    only the floci-az leg runs, and AWS and GCP never block its PRs.
-  - Emulator gaps are tracked as exceptions with an expiry, not skipped
-    silently.
-  - **Platform admission rules are reproduced in CI.** The emulators run
-    plain k3s, so a workload that GKE Autopilot or AKS Automatic would
-    refuse (a privileged container, a write-mode `hostPath`) would pass
-    there. The emulator stacks therefore add Gatekeeper constraints that
-    copy those platforms' documented restrictions, with the same
-    exemptions the catalog configures in production (root for the
-    `velero` data mover), so CI fails where the real platform would. The
-    one emulator-only exemption is the node agent's `hostPath` for
-    file-system backup, which CI uses because the emulators have no CSI
-    snapshots (D12).
-  - **The clusters have no internet access.** The job first pulls every image it
-    pins (the emulators, k3s, the k3s system images for each pinned k3s release,
-    and the test workloads), saves them to one tarball, and adds a `DOCKER-USER`
-    rule on the runner that rejects container traffic to anything outside the
-    private address ranges. Then it starts the emulators and, as each cluster
-    comes up, imports the tarball into its node (`ctr -n k8s.io images import`);
-    k3s retries the system pods by itself once their images are there. So a
-    wiring mistake fails instead of reaching a real cloud, and an image the
-    stacks forgot to pin fails to pull. The rule, not a Docker `--internal`
-    network, is what cuts access: k3s exits on a network with no default route,
-    and Floci and floci-gcp also attach their k3s containers to `bridge` and to
-    networks they create themselves (Floci's VPC networks). The rule covers
-    every network, and doesn't touch the runner's own traffic, so `terraform
-    init` and the host's `docker pull` still work. Each emulator's pods reach it
-    by IP; Floci's also by container name. The image list per k3s release is
-    part of the pinned set, so a k3s bump that needs a new system image fails
-    the job until the list is updated. Checked on all three emulators on
-    2026-12-15
-    ([evidence](0001-evidence.md#no-internet-access-for-emulator-clusters-2026-12-15)).
-  - Each cloud's leg starts non-blocking, like today's `floci-smoke`, and
-    becomes required once it is stable on both engines. Emulators are the only
-    integration signal, so every leg is expected to become required.
-- **CD is the release gate.** On the release-please Release PR, the full
-  emulator end-to-end run (apply every example stack, Gatekeeper deny tests,
-  backup and restore) must pass on both engines for every cloud the
-  repo deploys to before the PR can merge and tag a version. For the catalog
-  that is all three clouds, since it ships all three; a fork gates on its own
-  set. "Deployed" in this repo's CD always means deployed
-  to an emulator.
-- **Emulator versions are pinned** by digest, with the tag as a comment,
-  like every image the catalog runs (D16), and bumped in their own PRs.
-- **The pull-through cache (D9) is off in every CI stack.** One plan-only
-  fixture turns it on with a placeholder secret reference.
+- **Both engines** (`engine: [terraform, opentofu]`) on every
+  engine-dependent job, both legs required.
+- **Every PR, per engine:** `fmt -check`, `init`, `validate` and mocked
+  `test` for every catalog-owned component, `init` + `validate` for legacy
+  vendored ones, `tflint`, `atmos validate stacks` (layer 1), `opa test`,
+  and the shared-interface lint (D3).
+- **Every PR, once:** `gator verify` on the Gatekeeper constraint library
+  (layer 3), with allowed and denied manifests for every constraint and
+  exemption.
+- **Emulator job, per engine and cloud:** plan, the plan policy (layer 2),
+  apply, a known-bad manifest that Gatekeeper must deny (layer 3), and the
+  backup-and-restore test (D12). In it:
+  - **no destroy step:** the runner is discarded, so emulator stacks keep
+    the production protections, and CI checks that deletes are refused
+    where an emulator enforces them;
+  - **only the clouds the deploy stacks use** run, derived from
+    `atmos describe stacks`;
+  - **the platforms' admission rules are copied** as Gatekeeper
+    constraints, since the emulators run plain k3s; the one emulator-only
+    exemption is the node agent's `hostPath` for file-system backup (D12);
+  - **the clusters have no internet access:** images are preloaded and a
+    `DOCKER-USER` rule rejects container traffic to public addresses
+    ([evidence](0001-evidence.md#no-internet-access-for-emulator-clusters-2026-12-15));
+  - emulator gaps are exceptions with an expiry, and each cloud's leg
+    starts non-blocking and becomes required once stable on both engines.
+- **CD is the release gate.** The Release PR merges only after the full
+  emulator end-to-end run passes on both engines for every cloud the repo
+  deploys to. "Deployed" in this repo's CD always means deployed to an
+  emulator.
+- **Emulator versions are pinned** by digest, like every image (D16).
+- **The pull-through cache (D9) is off in every CI stack,** apart from one
+  plan-only fixture.
 
 ### D8. Release and migration
 
@@ -1082,42 +916,54 @@ cut a cluster off. The per-cloud detail is in
 ### D12. High availability and disaster recovery
 
 The design detail (per-cloud protection, Velero's identity and permissions,
-the runbooks, drills and the CI test's emulator settings) is in
-[`docs/disaster-recovery.md`](../disaster-recovery.md). This section records
-the decisions.
+the runbooks, drills, the policy rules and the CI test's emulator settings)
+is in [`docs/disaster-recovery.md`](../disaster-recovery.md). This section
+records the decisions.
 
-**HA (zone failure) is the default.**
-
-- **Control plane:**
-  - EKS's control plane is managed across zones; nothing to configure.
-  - AKS Automatic includes the uptime SLA.
-  - GKE Autopilot clusters are regional.
-- **Compute:** the platform places nodes across the network's zones, using
-  every zone's subnets, and replaces, patches and upgrades them. AKS and
-  GKE get maintenance windows; EKS Auto Mode's node replacement is bounded
-  by its disruption settings and the workloads' PodDisruptionBudgets.
-- **Workloads:** Gatekeeper (D6) requires a PodDisruptionBudget and zone
-  topology spread for workloads with more than one replica, using
-  `gatekeeper-library` templates where they exist and catalog-owned templates
-  where they don't.
+**HA (zone failure) is the default.** The control planes are managed across
+zones (EKS), SLA-backed (AKS Automatic) or regional (GKE Autopilot); the
+platforms place, patch and replace nodes across every zone's subnets; and
+Gatekeeper requires a PodDisruptionBudget and zone topology spread for
+workloads with more than one replica (D6).
 
 **Recovery means rebuilding the cluster and restoring its backups.** The
 same procedure covers a lost cluster, a failed upgrade and a lost region:
 
-- **A new cluster comes from the same stack.** The catalog imports with
-  another `environment` (for example `use1` and `usw2`) produce a second
+- **A new cluster comes from the same stack.** Importing the catalog with
+  another `environment` (for example `use1` and `usw2`) builds a second
   network and cluster from the same code, so rebuilding is an `atmos`
-  apply, not a runbook of manual steps. Recovery stays within the
-  adopter's cloud; failing over to a different cloud is out of scope.
+  apply. Recovery stays within the adopter's cloud; failing over to a
+  different cloud is out of scope.
 - **Recovery targets are the adopter's.** The catalog sets no RTO or RPO.
-  It exposes the backup schedule and retention (`backup.schedule`, daily by
-  default, and `backup.ttl`, 30 days, D3), and the RPO the backups give is the
-  schedule's interval plus the time the bucket takes to copy them to the
-  other region. The restore drill records how long each phase took, so
-  the adopter can measure its RTO.
+  It exposes `backup.schedule` (daily) and `backup.ttl` (30 days, D3), and
+  the restore drill times each phase, so the adopter can measure its RTO.
 - **Regional failover is fork territory (D1).** A warm standby cluster,
-  DNS failover and active-active designs depend on the applications and
-  their data, so a fork builds them. The catalog creates no DNS records.
+  DNS failover and active-active designs depend on the applications, so a
+  fork builds them. The catalog creates no DNS records.
+- **Velero on every cloud,** installed by an Atmos helmfile component: one
+  backup tool and one restore procedure, instead of AWS Backup, Azure
+  Backup for AKS and Backup for GKE, which each work differently.
+  - Workload identity, no static keys (EKS Pod Identity on AWS).
+  - Volume data goes into the backup bucket through the CSI snapshot data
+    mover, with the node agent's `hostPath` off on every cloud, so no
+    privileged workload and no Autopilot allowlist is needed. The data
+    mover pods run as root, which the `velero` namespace's `baseline` label
+    allows (D6). On GKE the fallbacks, each an expiring exception, are a
+    customer-owned allowlist, then Backup for GKE.
+  - Kopia's repository password is generated, kept in the cloud's secret
+    manager, replicated to the DR region and synced by External Secrets
+    Operator (D13), never left at Velero's published default.
+- **Backups survive a region loss and a hostile delete**
+  (`<cloud>/backup-storage`): replicated to or located in another region;
+  protected for their retention by a control that keeps old versions (S3
+  Object Lock in compliance mode, a locked version-level immutability
+  policy on Azure, 90-day soft delete on GCS); written by an identity that
+  can't change that protection; and encrypted with a key that stays usable
+  when the primary region is lost.
+- **State survives too:** each region's stacks keep state in their own
+  region, versioned and replicated to the other.
+- **Failed backups raise an alert (A1.2, CC7.2)** through each cloud's
+  managed Prometheus (D15).
 - **Decommissioning is an ordered procedure, not a destroy.** The
   protections here and in D15 and D17 stop deletes, so taking a cluster
   out of service is a series of reviewed changes spread over the
@@ -1128,68 +974,6 @@ same procedure covers a lost cluster, a failed upgrade and a lost region:
   [`docs/disaster-recovery.md`](../disaster-recovery.md#decommissioning-a-cluster).
   CI never runs it (D7), so the adopter's first decommissioning is its
   test.
-- **Velero on every cloud,** installed by an Atmos helmfile component like
-  Gatekeeper and for the same reason: one backup tool and one restore
-  procedure on every cloud, instead of AWS Backup, Azure Backup for AKS and
-  Backup for GKE, which each work differently.
-  - **Workload identity, no static keys.** The cloud side is Terraform in
-    `<cloud>/backup-storage`, next to the bucket it grants access to. On
-    AWS the default is EKS Pod Identity, not IRSA: Auto Mode includes its
-    agent and a role needs no trust policy per cluster. `aws/eks` still
-    creates the cluster's IAM OIDC provider, so IRSA stays available.
-  - **Volume data goes into the backup bucket** through Velero's CSI
-    snapshot data mover, since a CSI snapshot stays in its own region. On
-    all three clouds the node agent runs with its `hostPath` turned off
-    (`--node-agent-disable-host-path`), which Velero documents as possible
-    for the data mover; only file-system backup needs it. Each platform's
-    disk CSI driver supports snapshots, so file-system backup is used only
-    on the emulators (below).
-  - **No privileged workload, so no Autopilot allowlist.** Autopilot
-    refuses privileged containers and write-mode `hostPath` volumes
-    unless an allowlist matches, and allowlists a customer writes are off
-    for every organization until an administrator enables them through an
-    organization policy (Google's documentation, checked 2026-12-15). The
-    data mover asks for neither; its pods run as root, which the `velero`
-    namespace's `baseline` label allows (D6). Whether Autopilot and AKS
-    Automatic admit the node agent and data mover pods unchanged is a
-    first-deployment check, as is the pinned Velero chart's node-agent
-    security context.
-  - **Fallbacks on GKE, in order,** each an exception with an owner and an
-    expiry: a customer-owned allowlist that the adopter's organization
-    enables; then Backup for GKE for volume data. Backup for GKE is the
-    weaker fallback: a second restore procedure on one cloud, and Google
-    warns that a restore can fail when the disk's key isn't in the
-    backup's region, which D17's per-region disk keys make likely in a
-    cross-region rebuild.
-  - **Kopia's repository password is generated,** kept in the cloud's
-    secret manager, replicated to the DR region and synced by External
-    Secrets Operator (D13). Velero's default is a fixed, published value,
-    and a password kept only in the lost cluster can't decrypt the backups.
-- **Backups survive a region loss and a hostile delete**
-  (`<cloud>/backup-storage`):
-  - The bucket is replicated to, or located in, another region.
-  - Backups are protected for their retention period by a control that
-    keeps old versions rather than refusing writes, since Velero and Kopia
-    overwrite and delete in normal operation: S3 Object Lock in compliance
-    mode, a locked version-level immutability policy on Azure, and 90-day
-    soft delete on GCS, with an organization policy and a project lien
-    closing the gaps soft delete leaves.
-  - Velero's identity gets object access only, never the bucket's
-    configuration, so it can't change the protection.
-  - The lock period equals `backup.ttl`, which a stack rule checks, and
-    lifecycle rules free storage
-    once it passes; on GCS deleted data is billed for the full 90 days.
-  - Backups are encrypted with a key that stays usable when the primary
-    region is lost.
-- **State must survive too.** Rebuilding needs Terraform state. Each region's
-  stacks keep state in a backend in their own region, so losing the primary
-  region doesn't block applying the DR stack. Backends are versioned and
-  replicated to the other region, so the primary's state isn't lost either.
-- **Failed backups raise an alert (A1.2, CC7.2).** The Velero component ships
-  Prometheus alert rules for a schedule that hasn't completed in time, a
-  failed or partly failed backup, and an unavailable backup location. They
-  are evaluated by each cloud's managed Prometheus and routed to the
-  stack's alert destination (D15).
 
 **Restore drills in the adopter's cloud (A1.3).** SOC 2 needs restores of
 the adopter's own backups, tested on a schedule, with records kept for the
@@ -1223,36 +1007,18 @@ backups optional) is for sandboxes and is rejected on stacks with the SOC 2
 profile. The serverless modes keep their control planes regional or
 SLA-backed in every profile.
 
-**Enforced by policy.** On SOC 2 stacks, rules cite A1.2 (backup and recovery
-infrastructure) and A1.3 (recovery testing):
+**Enforced by policy.** On SOC 2 stacks, stack and plan rules citing A1.2
+and A1.3 require three zones, the `standard` profile, backups to another
+region with the cloud's protection, a named Kopia password secret, and
+versioned state backends; the full list is in the DR note.
 
-- the stack layer requires `zone_count >= 3`, the `standard` profile,
-  `backup.enabled`, a backup location outside the cluster's region, and a
-  named Kopia repository password secret;
-- the plan layer checks resource shapes: Auto Mode on, the AKS Automatic
-  SKU, Autopilot on, NAT that survives a zone (one gateway
-  per zone on AWS and Azure Standard, a StandardV2 gateway on Azure, Cloud
-  NAT on GCP), and, on the backup bucket, replication plus the cloud's
-  protection: Object Lock in compliance mode on AWS, a locked version-level
-  immutability policy on Azure, and 90-day soft delete with *no* retention
-  policy on GCP. State backends need versioning, and the same rule applies
-  to them: a GCS retention policy on a state bucket would refuse the
-  state overwrite every `apply` makes.
-
-**Recovery is tested in CI, on emulators only (D7).** The emulator job backs
-up a workload with a persistent volume from one k3s cluster, restores it
-into a second, and checks the data. The emulators have no CSI snapshots, so
-it uses file-system backup; PR 8 also tries the CSI hostpath driver, which
-supports snapshots, on k3s, so the data mover path is tested too. If that
-doesn't work, the data mover path is an emulator gap with an expiry. Then,
-on every emulator that enforces the cloud's protection (today Floci and
-floci-gcp), it deletes the backup, recovers it with the restore runbook's
-script, and restores it again. This
-proves the catalog's backup and restore code works; it is not an adopter's
-SOC 2 evidence (A1.3), which has to come from its own cloud. Emulator gaps
-(floci-az versioning and immutability, floci-gcp bucket recovery, and the
-identity checks the emulators skip) are exceptions with an expiry, and the
-plan-layer rules (D6) check those settings meanwhile.
+**Recovery is tested in CI, on emulators only (D7).** The emulator job
+backs up a workload with a persistent volume from one k3s cluster, restores
+it into a second and checks the data; where the emulator enforces the
+cloud's protection, it also deletes the backup and recovers it with the
+runbook's script. This proves the catalog's code, not an adopter's SOC 2
+evidence (A1.3), which has to come from its own cloud. Emulator gaps are
+exceptions with an expiry.
 
 ### D13. CIS Level 1 is an optional layer
 

@@ -1,0 +1,163 @@
+# CI on the emulators
+
+The design detail behind [ADR 0001](adr/0001-multi-cloud-secure-kubernetes.md),
+decision D7. The ADR records the decisions: no live cloud accounts, a
+workflow rule that enforces it, emulator wiring and state in stack
+configuration, both engines on every PR, and the emulator end-to-end run as
+the release gate. This note keeps the reasoning and the per-emulator
+detail. It can change as the components are built, but a change that
+contradicts D7 needs a new ADR.
+
+## Detail
+
+**Enforced by policy, not convention.** A Rego rule in
+`stacks/schemas/opa/ci/workflows.rego` checks every file in
+`.github/workflows/` and fails the PR if a workflow:
+
+- requests `id-token: write` or `permissions: write-all`;
+- reads a secret or variable named like a cloud credential (`AWS_*`, `ARM_*`,
+  `AZURE_*`, `GOOGLE_*`, `GCP_*`, `CLOUDSDK_*`);
+- uses a cloud login action (`aws-actions/configure-aws-credentials`,
+  `azure/login`, `google-github-actions/auth`);
+- triggers on `pull_request_target`;
+- merges PRs or turns on auto-merge (`gh pr merge`, auto-merge actions,
+  `enablePullRequestAutoMerge`). No workflow merges anything (ADR D10);
+- grants `contents: write` or `pull-requests: write`, except
+  `release-please.yml`, which needs them to open the Release PR and tag
+  releases (matched by path). It still can't merge;
+- sets a cloud endpoint variable (such as `AWS_ENDPOINT_URL` or
+  `ARM_METADATA_HOSTNAME`) to anything other than a local emulator address;
+- references an action by tag or branch instead of a full-length commit
+  SHA (with the version as a comment, which Dependabot's `github-actions`
+  updates keep current, ADR D10). A tag can be moved to other code, which is
+  the same risk ADR D8 and ADR D16 close for releases and images. The repository
+  also turns on GitHub's "require actions to be pinned to a full-length
+  commit SHA" setting (`sha_pinning_required`; GitHub's documentation,
+  checked 2026-12-15), and the rule gives forks the same check without it;
+- has no top-level `permissions:` block, so no workflow falls back to the
+  repository's default token permissions.
+
+Literal dummy credentials that emulators expect (for example
+`AWS_ACCESS_KEY_ID: test`, as `floci-smoke` sets today) are allowed. They are
+plain values, not secret or variable reads, and they're useless against a real
+cloud. The rule has its own `opa test` fixtures, and the exceptions file can't
+waive it.
+
+**Forks that deploy.** A fork that deploys to real clouds from its own
+pipelines needs credentials, which this rule forbids. The rule therefore reads
+an adopter-owned list of deploy workflows (`.github/live-deploy-workflows.yaml`,
+empty in the catalog). Only the workflows listed there may log in to a cloud,
+and only through OIDC (`id-token: write` with a cloud login action). Stored
+cloud keys stay forbidden everywhere, and every other rule above still applies
+to every workflow, the listed ones included.
+
+**Emulator wiring is stack configuration, not component code.** Emulator stacks
+(`stacks/deploy/<cloud>/floci.yaml`) point providers at the emulator. They use
+Atmos's `providers:` section, rendered as a `providers_override.tf.json` that
+both engines read, plus the providers' endpoint environment variables.
+Components contain no emulator branches. This replaces today's `floci-plan` hack
+that deletes the vendored `provider.tf`.
+
+**CI state lives in the emulator.** Each emulator job first applies
+`<cloud>/tfstate-backend` to the emulator with local state, exactly as the
+bootstrap does (ADR D2), then runs every other component with the emulator's
+object store as its backend: S3 on Floci, Blob Storage on floci-az, GCS on
+floci-gcp. So `!terraform.output` wiring reads real state, and the
+bootstrap is tested on every run. The state lasts only as long as the job.
+
+Every backend the catalog supports, S3 native locking and azurerm with Entra ID
+included, works with locking on its emulator under both engines
+([evidence](adr/0001-evidence.md#state-backends-on-the-emulators-2026-12-15)), so
+there's no local-state fallback. The emulator settings live only in the CI
+backend override that the emulator jobs render, never in stacks or components:
+
+- **S3:** `endpoints.s3` (and `endpoints.dynamodb` if used),
+  `use_path_style`, and the `skip_*` credential and region checks.
+- **azurerm:** the backend has no endpoint setting, so the job maps
+  `<account>.blob.core.windows.net` and `login.microsoftonline.com` to
+  floci-az (container `--add-host` or the runner's hosts file), sets
+  `SSL_CERT_FILE` to floci-az's certificate, and sets `use_cli = false`.
+  Entra ID auth is the default, so CI state needs no storage account key,
+  the same as a real stack using workload identity; the access-key path
+  stays tested for adopters who use it.
+- **GCS:** `storage_custom_endpoint` pointing at floci-gcp's
+  `/storage/v1/` path and a dummy `access_token`.
+
+**What runs:**
+
+- Every engine-dependent job runs in a matrix over `engine: [terraform,
+  opentofu]`, selected through `ATMOS_COMPONENTS_TERRAFORM_COMMAND`. Both legs
+  are required checks.
+- **Every PR, per engine:**
+  - `fmt -check`, `init -backend=false`, `validate` and `test`
+    (mocked providers) for every catalog-owned component;
+  - the same `init` + `validate` for each legacy vendored component;
+  - `tflint` with the AWS, Azure and Google rulesets;
+  - `atmos validate stacks` (layer 1), `opa test` on all Rego, and the
+    shared-interface lint (ADR D3).
+- **Every PR, once:** `gator verify` on the Gatekeeper constraint
+  library (layer 3). Each template and constraint has suites of allowed
+  and denied manifests, including the `velero` and threat-detection
+  exemptions, so a broken template fails in seconds without a cluster,
+  before the emulator job runs it.
+- **Emulator job:** plan, the plan policy (layer 2), and apply where the
+  emulator supports it. It runs per engine and per cloud. The k3s-backed
+  clusters also run the Gatekeeper install, a known-bad manifest that must be
+  denied (layer 3), and the backup-and-restore test (ADR D12).
+  - **No destroy step.** GitHub discards the runner after each job, and
+    the emulators and everything in them go with it. The emulator
+    stacks therefore keep the production protections
+    (`deletion_protection`, locked retention, key deletion windows), so
+    CI tests the settings adopters deploy. Where an emulator enforces a
+    protection, CI checks that a delete is refused (ADR D12, ADR D15). Local
+    emulators are left running until the developer removes them.
+  - **Which clouds run is derived, not hard-coded.** A setup step reads
+    `atmos describe stacks` and starts a leg only for the clouds whose
+    components the deploy stacks actually use. In the catalog, the examples
+    cover all three, so all three run. In a fork that deploys only to Azure,
+    only the floci-az leg runs, and AWS and GCP never block its PRs.
+  - Emulator gaps are tracked as exceptions with an expiry, not skipped
+    silently.
+  - **Platform admission rules are reproduced in CI.** The emulators run
+    plain k3s, so a workload that GKE Autopilot or AKS Automatic would
+    refuse (a privileged container, a write-mode `hostPath`) would pass
+    there. The emulator stacks therefore add Gatekeeper constraints that
+    copy those platforms' documented restrictions, with the same
+    exemptions the catalog configures in production (root for the
+    `velero` data mover), so CI fails where the real platform would. The
+    one emulator-only exemption is the node agent's `hostPath` for
+    file-system backup, which CI uses because the emulators have no CSI
+    snapshots (ADR D12).
+  - **The clusters have no internet access.** The job first pulls every image it
+    pins (the emulators, k3s, the k3s system images for each pinned k3s release,
+    and the test workloads), saves them to one tarball, and adds a `DOCKER-USER`
+    rule on the runner that rejects container traffic to anything outside the
+    private address ranges. Then it starts the emulators and, as each cluster
+    comes up, imports the tarball into its node (`ctr -n k8s.io images import`);
+    k3s retries the system pods by itself once their images are there. So a
+    wiring mistake fails instead of reaching a real cloud, and an image the
+    stacks forgot to pin fails to pull. The rule, not a Docker `--internal`
+    network, is what cuts access: k3s exits on a network with no default route,
+    and Floci and floci-gcp also attach their k3s containers to `bridge` and to
+    networks they create themselves (Floci's VPC networks). The rule covers
+    every network, and doesn't touch the runner's own traffic, so `terraform
+    init` and the host's `docker pull` still work. Each emulator's pods reach it
+    by IP; Floci's also by container name. The image list per k3s release is
+    part of the pinned set, so a k3s bump that needs a new system image fails
+    the job until the list is updated. Checked on all three emulators on
+    2026-12-15
+    ([evidence](adr/0001-evidence.md#no-internet-access-for-emulator-clusters-2026-12-15)).
+  - Each cloud's leg starts non-blocking, like today's `floci-smoke`, and
+    becomes required once it is stable on both engines. Emulators are the only
+    integration signal, so every leg is expected to become required.
+- **CD is the release gate.** On the release-please Release PR, the full
+  emulator end-to-end run (apply every example stack, Gatekeeper deny tests,
+  backup and restore) must pass on both engines for every cloud the
+  repo deploys to before the PR can merge and tag a version. For the catalog
+  that is all three clouds, since it ships all three; a fork gates on its own
+  set. "Deployed" in this repo's CD always means deployed
+  to an emulator.
+- **Emulator versions are pinned** by digest, with the tag as a comment,
+  like every image the catalog runs (ADR D16), and bumped in their own PRs.
+- **The pull-through cache (ADR D9) is off in every CI stack.** One plan-only
+  fixture turns it on with a placeholder secret reference.

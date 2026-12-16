@@ -9,6 +9,34 @@ It can change as the components are built, but a change that contradicts D12
 needs a new ADR. The runs this design relies on are in
 [the evidence file](adr/0001-evidence.md).
 
+## High availability
+
+- **Control plane:**
+  - EKS's control plane is managed across zones; nothing to configure.
+  - AKS Automatic includes the uptime SLA.
+  - GKE Autopilot clusters are regional.
+- **Compute:** the platform places nodes across the network's zones, using
+  every zone's subnets, and replaces, patches and upgrades them. AKS and
+  GKE get maintenance windows; EKS Auto Mode's node replacement is bounded
+  by its disruption settings and the workloads' PodDisruptionBudgets.
+- **Workloads:** Gatekeeper (ADR D6) requires a PodDisruptionBudget and zone
+  topology spread for workloads with more than one replica, using
+  `gatekeeper-library` templates where they exist and catalog-owned templates
+  where they don't.
+
+## Recovery targets and state
+
+- **Recovery targets are the adopter's.** The catalog sets no RTO or RPO.
+  It exposes the backup schedule and retention (`backup.schedule`, daily by
+  default, and `backup.ttl`, 30 days, ADR D3), and the RPO the backups give is the
+  schedule's interval plus the time the bucket takes to copy them to the
+  other region. The restore drill records how long each phase took, so
+  the adopter can measure its RTO.
+- **State must survive too.** Rebuilding needs Terraform state. Each region's
+  stacks keep state in a backend in their own region, so losing the primary
+  region doesn't block applying the DR stack. Backends are versioned and
+  replicated to the other region, so the primary's state isn't lost either.
+
 ## Velero
 
 ### Identity
@@ -85,6 +113,16 @@ the non-root constraints (ADR D6):
 None of this is proven yet, because the emulators don't apply the
 platforms' restrictions (ADR D7). Each is a first-deployment check, and so
 is the node-agent security context in the pinned Velero chart.
+
+The order of the GKE fallbacks, as ADR D12 sets it:
+
+- **Fallbacks on GKE, in order,** each an exception with an owner and an
+  expiry: a customer-owned allowlist that the adopter's organization
+  enables; then Backup for GKE for volume data. Backup for GKE is the
+  weaker fallback: a second restore procedure on one cloud, and Google
+  warns that a restore can fail when the disk's key isn't in the
+  backup's region, which ADR D17's per-region disk keys make likely in a
+  cross-region rebuild.
 
 ### Kopia's repository password
 
@@ -352,6 +390,24 @@ about:
   (ADR D13).
 
 The catalog records what adopters report, with dates, in the adopter guide.
+
+## Policy rules
+
+**Enforced by policy.** On SOC 2 stacks, rules cite A1.2 (backup and recovery
+infrastructure) and A1.3 (recovery testing):
+
+- the stack layer requires `zone_count >= 3`, the `standard` profile,
+  `backup.enabled`, a backup location outside the cluster's region, and a
+  named Kopia repository password secret;
+- the plan layer checks resource shapes: Auto Mode on, the AKS Automatic
+  SKU, Autopilot on, NAT that survives a zone (one gateway
+  per zone on AWS and Azure Standard, a StandardV2 gateway on Azure, Cloud
+  NAT on GCP), and, on the backup bucket, replication plus the cloud's
+  protection: Object Lock in compliance mode on AWS, a locked version-level
+  immutability policy on Azure, and 90-day soft delete with *no* retention
+  policy on GCP. State backends need versioning, and the same rule applies
+  to them: a GCS retention policy on a state bucket would refuse the
+  state overwrite every `apply` makes.
 
 ## The CI recovery test
 

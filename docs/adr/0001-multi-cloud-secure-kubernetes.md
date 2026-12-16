@@ -400,7 +400,7 @@ components/terraform/{aws,azure,gcp}/<component>/   # catalog-owned HCL
   versions.tf  opentofu.tofu                        # providers + engine pins (D4)
   tests/*.tftest.hcl                                # mocked-provider tests (D7)
 components/terraform/<legacy>/component.yaml        # vendored, legacy (D2)
-components/helmfile/k8s/{gatekeeper,velero,namespaces,external-secrets,eks-auto-mode,gateway,ratify}/  # D2, D6, D12, D13, D14, D16
+components/helmfile/k8s/{gatekeeper,velero,namespaces,external-secrets,eks-auto-mode,gateway,ratify,evidence}/  # D2, D6, D12-D16
 stacks/catalog/{aws,azure,gcp}/<component>.yaml
 stacks/catalog/k8s/{baseline,eks,aks,gke,gatekeeper,velero}.yaml
 stacks/mixins/compliance/{soc2,cis-level1}.yaml     # sets settings.compliance; cis-level1 is opt-in (D13)
@@ -560,10 +560,10 @@ physical security.
 | CC6.6: boundary protection | catalog | no public interfaces (D14), private networking and endpoints, NAT, deny-all default security groups (D2, D11), default-deny network policies (below) |
 | CC6.7: data in transit | shared | encrypted cloud APIs and backup traffic, and TLS on the internal Gateways (D14); encryption between services is the adopter's |
 | CC6.8: unauthorized or malicious software | shared | allowed registries, digest-pinned images and signature verification (D16), Pod Security `restricted`, Gatekeeper; signing the adopter's images and protecting the signing keys are the adopter's |
-| CC7.1: configuration and vulnerability detection | shared | the control list as the configuration standard, plan rules, Gatekeeper audit, Dependabot and Trivy for the catalog's own images (D10); scanning the adopter's images is the adopter's, and SOC 2 stacks must name the scanner (D15) |
+| CC7.1: configuration and vulnerability detection | shared | the control list as the configuration standard, plan rules, Gatekeeper audit with daily evidence snapshots (D15), Dependabot and Trivy for the catalog's own images (D10); scanning the adopter's images is the adopter's, and SOC 2 stacks must name the scanner (D15) |
 | CC7.2: monitoring for anomalies | shared | control-plane audit logs with retention (D13) and export outside the cluster's account, baseline alerts on each cloud's managed Prometheus, and room for the adopter's threat detection, which SOC 2 stacks must name (D15) |
 | CC7.3–CC7.5: incident evaluation, response, recovery | shared | restore runbooks and scripts (D12); incident response is the adopter's |
-| CC8.1: change management | shared | for the catalog's own changes, branch protection, required checks and human approval (D10) and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own |
+| CC8.1: change management | shared | for the catalog's own changes, branch protection, required checks and human approval (D10) and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own, and `make evidence` keeps their results in write-once storage (D15) |
 | CC9.1: business disruption | shared | HA by default, protected backups and a tested restore into a new cluster (D12); recovery targets, regional failover and continuity planning are the adopter's |
 | CC9.2: vendors and partners | adopter | nothing |
 | A1.1: capacity | shared | serverless compute the platform scales, and per-namespace quotas and limit ranges (D6); cloud quotas and capacity planning are the adopter's |
@@ -599,7 +599,7 @@ Choices inside D6:
   elsewhere. Rules that need other objects (a namespace's network policies, role
   bindings) use Gatekeeper's replicated data and run in audit, because admission
   can't see an object that doesn't exist yet; their audit results are the
-  evidence (D13).
+  evidence (D13), kept by the daily evidence snapshot (D15).
 - **Gatekeeper fails closed on SOC 2 stacks.** The Gatekeeper chart's
   validating webhook defaults to `failurePolicy: Ignore` (Gatekeeper's
   documentation, checked 2026-12-15), so while Gatekeeper is unreachable
@@ -1356,10 +1356,11 @@ management lock on the AKS cluster. Deleting a cluster then takes a
 reviewed change that turns protection off first, so a rebuild (D12) can't
 be run destructively by mistake.
 
-**Log retention.** Audit logs are kept for `audit_log_retention_days`, a
-shared input (D3) that defaults to 365. The `soc2` profile requires at least
-365, and the plan layer checks the CloudWatch log group, the Log Analytics
-workspace and the GCP `_Default` bucket.
+**Log retention.** Audit logs, and the compliance evidence (D15), are kept
+for `audit_log_retention_days`, a shared input (D3) that defaults to 365.
+The `soc2` profile requires at least 365, and the plan layer checks the
+CloudWatch log group, the Log Analytics workspace, the GCP `_Default`
+bucket and the evidence buckets.
 
 **Measuring compliance.**
 
@@ -1458,7 +1459,7 @@ catalog's clusters, in a fork (D1) or in its own stacks.
   with no cloud load balancers, so CI tests the plan rules and the
   Gatekeeper denials (D7).
 
-### D15. Monitoring, threat detection and audit-log export
+### D15. Monitoring, threat detection, audit-log export and evidence
 
 **Monitoring uses each cloud's managed Prometheus,** with no self-hosted
 Prometheus or Alertmanager in the clusters (Amazon, Microsoft and Google
@@ -1543,6 +1544,65 @@ These are deliveries between cloud services, so they add no public
 interface (D14). A stack rule requires the input on SOC 2 stacks, and a
 plan rule checks that the subscription, diagnostic setting or sink exists.
 Retention in the cluster's own account stays as D13 sets it.
+
+**Compliance evidence is kept in write-once storage for the audit
+period.** A SOC 2 Type II report covers a period, usually twelve months,
+and the places controls report to don't keep results that long
+(documentation checked 2026-12-15):
+
+- Gatekeeper's audit results live only in each constraint's status. Its
+  violation export (Dapr or a disk sidecar) and `--emit-audit-events` are
+  alpha, the export can drop messages, and none of them can be set on AKS
+  Automatic's managed Gatekeeper.
+- Azure Policy doesn't document how long it keeps compliance history; its
+  queries default to the last day.
+- GitHub Actions keeps logs and artifacts 90 days by default, and at most
+  90 days in a public repository.
+
+So the catalog keeps its own evidence:
+
+- **Admission denials come from the audit logs.** Kubernetes audit events
+  record each request's response status at every level, so a webhook
+  denial and its message are in the control-plane audit logs that D13
+  keeps and this section exports. PR 6 confirms it on k3s with the API
+  server's audit log turned on.
+- **Audit violations come from a daily snapshot.** A `k8s/evidence`
+  CronJob reads every constraint's status, with read-only access to the
+  constraint resources (Gatekeeper's on EKS and GKE, the Azure Policy
+  add-on's on AKS), and writes one JSON file a day. It works the same on
+  all three clouds and uses no alpha feature. Gatekeeper's metrics still
+  drive the alerts above; the snapshots are the record.
+- **Deployment evidence comes from the adopter's pipeline.** The catalog
+  ships a `make evidence` target that the pipeline calls after each apply.
+  It uploads the stack and plan rules' OPA results as JSON, the plan's
+  hash, the commit SHA and the approver (CC8.1).
+- **Evidence goes to write-once storage.** A `<cloud>/evidence-storage`
+  component creates a bucket per stack region, separate from the backup
+  bucket. Evidence is written once and never rewritten, so it can take a
+  *locked* retention, which Velero's bucket can't (D12): S3 Object Lock in
+  compliance mode, a locked time-based immutability policy on Azure, and
+  a locked bucket retention policy on GCS. A GCS retention policy applies
+  to a whole bucket, which is why the evidence can't share the backup
+  bucket. Retention equals `audit_log_retention_days` (D3, D13). The
+  snapshot job's workload identity and the pipeline's identity can write
+  objects but not delete them, and plan rules check the lock, the
+  retention and the grants.
+- **The catalog's own CI runs aren't evidence.** They prove the catalog's
+  code works, not the adopter's controls (as for restores, D12), so their
+  90-day limit doesn't matter.
+- **CI tests the storage on the emulators.** Floci refuses deletes under
+  Object Lock in compliance mode and floci-gcp refuses overwrites under a
+  bucket retention policy
+  ([evidence](0001-evidence.md#immutability-with-velero-on-floci-2026-12-15),
+  [evidence](0001-evidence.md#immutability-with-velero-on-floci-gcp-2026-12-15)),
+  so the snapshot job's test writes there and checks that a delete fails.
+  floci-az has no immutability policies
+  ([floci-io/floci-az#988](https://github.com/floci-io/floci-az/issues/988)),
+  so the Azure leg tests only the plan rule, as an exception with an
+  expiry.
+
+`docs/compliance.md` lists the evidence source of each control, and the
+adopter guide says where an auditor finds it.
 
 **Incident response stays the adopter's.** The catalog supplies what it
 needs: the alerts, the exported audit trail, the break-glass procedure and
@@ -1749,6 +1809,9 @@ high-availability setup on each serverless platform.
   stacks a Gatekeeper or Ratify outage blocks new pods outside the excluded
   namespaces, and AKS Automatic's managed Gatekeeper may still fail open
   (D6, D16).
+- **Locked evidence can't be removed early.** The evidence buckets'
+  locks can't be shortened or lifted, so evidence written by mistake, and
+  its storage cost, stay until retention ends (D15).
 - **Purge protection is permanent.** A Key Vault with purge protection
   can't be purged before its retention ends, so a mistaken vault or key
   occupies its name for up to 90 days (D13).
@@ -1885,6 +1948,9 @@ high-availability setup on each serverless platform.
    limit ranges, the `k8s/gateway` component with the D14 Gatekeeper rules,
    the baseline alert rules with their `promtool` tests and per-cloud
    delivery (D15), the agent exemptions for threat detection (D15),
+   the `k8s/evidence` snapshot job, `<cloud>/evidence-storage`, the
+   `make evidence` target, and the check that audit logs record
+   admission denials (D15),
    the `k8s/ratify` component, the digest and signature constraints with
    their Azure Policy definitions, `compliance/trusted-images.yaml` and the
    signing tests on all three emulators (D16),

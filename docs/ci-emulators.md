@@ -24,7 +24,9 @@ contradicts D7 needs a new ADR.
   `enablePullRequestAutoMerge`). No workflow merges anything (ADR D10);
 - grants `contents: write` or `pull-requests: write`, except
   `release-please.yml`, which needs them to open the Release PR and tag
-  releases (matched by path). It still can't merge;
+  releases (matched by path), and `pull-requests: write` for
+  `ai-review.yml`, which posts the AI review's comments (ADR D10). Neither
+  can merge;
 - sets a cloud endpoint variable (such as `AWS_ENDPOINT_URL` or
   `ARM_METADATA_HOSTNAME`) to anything other than a local emulator address;
 - references an action by tag or branch instead of a full-length commit

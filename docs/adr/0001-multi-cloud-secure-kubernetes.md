@@ -658,7 +658,8 @@ own pipelines, in their fork or their own repo (D1).
   cloud login action, or point a cloud endpoint anywhere but a local
   emulator;
 - trigger on `pull_request_target`, merge PRs or turn on auto-merge (D10),
-  or grant write permissions outside `release-please.yml`;
+  or grant write permissions outside `release-please.yml` (and
+  `pull-requests: write` for `ai-review.yml`, D10);
 - reference an action by tag or branch instead of a full commit SHA (the
   repository's `sha_pinning_required` setting is on too), or lack a
   top-level `permissions:` block.
@@ -854,13 +855,17 @@ bypass. To make up for the missing second person:
   starts it, so it isn't separation of duties, and it reads text the PR's
   author wrote, so a PR could steer an approval. It is recorded as a
   compensating control, not as a second reviewer.
-- **Its credentials stay out of the workflows where possible.** The
-  preferred reviewer is a GitHub App, which needs no secret in the repo.
-  If it runs as a workflow instead, only that workflow reads its API key,
-  and the D7 workflow rule checks that the workflow is triggered by
-  `pull_request` (never `pull_request_target`) and has read-only
-  permissions. The key isn't a cloud credential, so the no-live-accounts
-  rule is unaffected.
+- **It runs as a workflow with the least it needs.** The catalog uses the
+  Claude Code GitHub Action in `.github/workflows/ai-review.yml`, since
+  Copilot code review needs a paid Copilot plan. Only that workflow reads
+  its token (a repository secret), and the D7 workflow rule checks that it
+  is triggered by `pull_request` (never `pull_request_target`), uses
+  `GITHUB_TOKEN` with `contents: read` and `pull-requests: write` (to post
+  comments) and no `id-token`, and that the repository keeps "Allow GitHub
+  Actions to create and approve pull requests" off, so it can't approve.
+  The token isn't a cloud credential, so the no-live-accounts rule is
+  unaffected. Another reviewer, such as a GitHub App, can replace it under
+  the same rules.
 - **Forks replace the bypass with a second person.** An adopter takes
   catalog releases through its own PRs, and its review of them is its
   CC8.1 control. The adopter guide tells it to remove the owner bypass and

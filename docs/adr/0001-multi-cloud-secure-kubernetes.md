@@ -996,8 +996,8 @@ belongs to the adopters who are audited against CIS, so:
   Every setting in the controls table
   ([`docs/cis-level1.md`](../cis-level1.md)) is a component input with a
   default at least as strict as Level 1, so turning CIS on never means
-  editing catalog code (D1). The `soc2` mixin doesn't require CIS, and CIS isn't a release
-  gate for the catalog.
+  editing catalog code (D1). The `soc2` mixin doesn't require CIS, and CIS
+  isn't a release gate for the catalog.
 - **An adopter turns CIS on** by importing the `cis-level1` mixin and adding
   its mapping under `compliance/cis.d/<adopter>/`. With the mixin on, the
   stack layer refuses any setting below Level 1, and the mapping check

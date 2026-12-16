@@ -196,7 +196,11 @@ limited to Velero's identity and the operators who restore.
 The keys rotate automatically every `kms_rotation_days`, which
 `<cloud>/backup-storage` takes like the cluster components (ADR D3, D13).
 Earlier key versions stay enabled, because backups written under them must
-still decrypt until their retention ends.
+still decrypt until their retention ends. Destroying the key would make
+locked backups unreadable, so each key has its cloud's longest deletion
+window (30 days on AWS KMS, 90-day soft delete with purge protection in Key
+Vault, 30 days or more on Cloud KMS), and scheduling its deletion raises an
+alert (ADR D13, D15).
 
 ## Restore runbooks
 
@@ -270,10 +274,12 @@ them on its first deployment and after each platform change it is told
 about:
 
 - Velero's node agent and data mover pods, with the host path off,
-  under each platform's admission rules, and CSI snapshot support on AKS
-  Automatic and Autopilot (ADR D12);
+  under each platform's admission rules, the pinned chart's security
+  context, and CSI snapshot support on AKS Automatic and Autopilot (ADR
+  D12);
 - Gatekeeper on GKE Autopilot, and the Azure Policy delivery of the
-  constraint library on AKS Automatic (ADR D6);
+  constraint library on AKS Automatic with its webhook failure policy
+  (ADR D6);
 - AKS Automatic with a StandardV2 NAT gateway on a custom virtual network
   (ADR D11);
 - AKS Automatic created with a disk encryption set, and the CMEK

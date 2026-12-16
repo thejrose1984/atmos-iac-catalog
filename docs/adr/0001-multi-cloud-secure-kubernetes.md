@@ -357,6 +357,7 @@ components:
         audit_log_retention_days: 365   # D13
         kms_rotation_days: 365          # D13
         disk_encryption_cmk: true       # D13: node disks and volumes
+        deletion_protection: true       # D13: cluster and keys
         alert_destination: ""           # D15: SNS topic, action group or notification channel
         threat_detection: ""            # D15: guardduty, defender, scc or another named service
         audit_log_export: ""            # D15: destination outside the cluster's account
@@ -599,6 +600,19 @@ Choices inside D6:
   bindings) use Gatekeeper's replicated data and run in audit, because admission
   can't see an object that doesn't exist yet; their audit results are the
   evidence (D13).
+- **Gatekeeper fails closed on SOC 2 stacks.** The Gatekeeper chart's
+  validating webhook defaults to `failurePolicy: Ignore` (Gatekeeper's
+  documentation, checked 2026-12-15), so while Gatekeeper is unreachable
+  nothing is enforced, D16's signature check included. SOC 2 stacks set
+  `validatingWebhookFailurePolicy: Fail` and run Gatekeeper with at least
+  three replicas spread across zones and a PodDisruptionBudget.
+  `kube-system`, `gatekeeper-system` and the platform agents' namespaces
+  are excluded, so the cluster and Gatekeeper itself can always recover,
+  and webhook errors raise an alert (D15). Other stacks keep the default.
+  On AKS Automatic the Azure Policy add-on manages its own Gatekeeper,
+  whose failure policy the catalog can't set; its setting is a
+  first-deployment check (D12), and if it fails open that is a stated
+  limitation on Azure.
 - **Plan rules match typed resources** (`aws_eks_cluster`,
   `google_container_cluster`, and the azurerm resources around the AKS
   cluster). Owning the code means the resource shapes are known and stable.
@@ -1113,16 +1127,23 @@ keeps the records. The catalog's emulator test is what keeps the script
 working.
 
 **First-deployment checks.** Some of this design can only be proven in a
-real cloud, which the catalog never touches (D7): the node agent's
-exemptions, Gatekeeper on GKE Autopilot and the Azure Policy delivery on AKS
-Automatic (D6), AKS Automatic with a StandardV2 NAT gateway (D11), the
-Defender for Containers sensor on AKS Automatic (D15), CSI snapshot
-support for Velero's data mover on AKS Automatic and Autopilot (D12), disk
-keys
-on AKS Automatic and the CMEK StorageClass on Autopilot (D13), and the
-providers' node statements behind the CIS node items (D13). The adopter
-guide lists them, each adopter runs them on its first deployment and after
-platform changes, and the catalog records what adopters report.
+real cloud, which the catalog never touches (D7):
+
+- Velero's node agent and data mover pods with the host path off, the
+  pinned chart's security context, and CSI snapshot support on AKS
+  Automatic and Autopilot (D12);
+- Gatekeeper on GKE Autopilot, and the Azure Policy delivery on AKS
+  Automatic with its webhook failure policy (D6);
+- AKS Automatic with a StandardV2 NAT gateway (D11);
+- disk keys on AKS Automatic and the CMEK StorageClass on Autopilot (D13);
+- the Defender for Containers sensor on AKS Automatic (D15);
+- Ratify through Azure Policy on AKS Automatic, and Ratify's
+  high-availability setup on each platform (D16);
+- the providers' node statements behind the CIS node items (D13).
+
+The adopter guide lists them, each adopter runs them on its first
+deployment and after platform changes, and the catalog records what
+adopters report.
 
 **Profiles.** `stacks/mixins/availability/standard.yaml` is the default and
 sets everything above. `minimal.yaml` (one zone of subnets, one NAT gateway,
@@ -1302,6 +1323,39 @@ requires 365 or less). The plan layer checks it:
 
 Destroying a key version is a manual, reviewed step, never automatic.
 
+**Keys can't be destroyed quickly, and clusters can't be deleted by
+accident.** Object Lock, immutability and soft delete keep backups (D12),
+but a backup whose key is destroyed can't be read, so someone with key
+administration rights could defeat that protection. Every catalog key
+therefore gets the longest recovery window its cloud allows, checked by
+plan rules:
+
+- **AWS:** a KMS deletion waiting period of 30 days, the maximum.
+- **Azure:** Key Vault soft delete with 90-day retention and purge
+  protection, which can't be turned off once on. PR 5 confirms that AKS
+  disk encryption sets require purge protection, as expected. floci-az
+  doesn't emulate purging
+  ([floci-io/floci-az#971](https://github.com/floci-io/floci-az/issues/971)),
+  so the Azure leg tests only the plan rule, as an exception with an
+  expiry.
+- **GCP:** a destroy-scheduled duration of 30 days or more, which can only
+  be set when a key is created (Google's Cloud KMS documentation, checked
+  2026-12-15). An organization can enforce a floor through its key
+  destruction policy constraint; that is the adopter's.
+
+Scheduling a catalog key for deletion, or disabling it, raises an alert
+(D15) while it can still be cancelled. Key administration belongs to a
+group separate from Velero's identity and from the namespace owner and
+break-glass groups, and the plan layer checks that neither Velero nor the
+cluster components can schedule a key's deletion.
+
+`deletion_protection` (D3, default `true`, required on SOC 2 stacks) also
+protects the clusters: EKS's `deletion_protection` (AWS documentation,
+checked 2026-12-15), GKE's `deletion_protection`, and a `CanNotDelete`
+management lock on the AKS cluster. Deleting a cluster then takes a
+reviewed change that turns protection off first, so a rebuild (D12) can't
+be run destructively by mistake.
+
 **Log retention.** Audit logs are kept for `audit_log_retention_days`, a
 shared input (D3) that defaults to 365. The `soc2` profile requires at least
 365, and the plan layer checks the CloudWatch log group, the Log Analytics
@@ -1432,6 +1486,11 @@ The catalog ships a baseline of alerts, all routed to the stack's
 - use of the break-glass group (D13);
 - Gatekeeper audit violations (D6), and Ratify failing to answer (D16);
 - Gateway certificates close to expiry (D14);
+- Gatekeeper webhook errors (D6);
+- a catalog key scheduled for deletion or disabled (D13). This one is
+  raised cloud-side from the key service's audit events, not from
+  Prometheus: an EventBridge rule on AWS, a log alert on Key Vault's audit
+  logs on Azure, and a log-based alert on GCP;
 - namespace quotas close to their limits (D6);
 - the API server reporting errors.
 
@@ -1686,6 +1745,13 @@ high-availability setup on each serverless platform.
   scrapers refuse a customer-managed one (D15).
 - **Disk keys are fixed at creation on AKS and GKE.** Changing a cluster's
   disk key there means rebuilding the cluster and restoring it (D12).
+- **Fail-closed admission trades availability for enforcement.** On SOC 2
+  stacks a Gatekeeper or Ratify outage blocks new pods outside the excluded
+  namespaces, and AKS Automatic's managed Gatekeeper may still fail open
+  (D6, D16).
+- **Purge protection is permanent.** A Key Vault with purge protection
+  can't be purged before its retention ends, so a mistaken vault or key
+  occupies its name for up to 90 days (D13).
 - **Rotated keys keep their old versions.** Data encrypted under an earlier
   version stays readable only while that version is enabled, so versions
   are destroyed by a reviewed step, never automatically (D13).
@@ -1793,11 +1859,13 @@ high-availability setup on each serverless platform.
    Kubernetes version rule and `compliance/k8s-support.yaml` (D5), and the D13
    cluster settings and plan rules for EKS, and the D15 inputs, export and
    plan rules. Also the `snapshot-controller` add-on and the Auto Mode
-   VolumeSnapshotClass (D2), and the optional `egress.next_hop` in each
-   network component (D11).
+   VolumeSnapshotClass (D2), the optional `egress.next_hop` (D11), and the
+   key deletion windows, the key-deletion alert and cluster deletion
+   protection (D13).
 4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and an Autopilot `gcp/gke`
    on floci-gcp,
-   with the D13 settings and plan rules for GKE, and D15's.
+   with the D13 settings and plan rules for GKE, and D15's, and
+   `egress.next_hop` (D11).
 5. **Azure:** `azure/tfstate-backend`, `azure/network` and an AKS Automatic
    `azure/aks` (azapi for the cluster, D2) on floci-az, with the read-back check
    for the properties floci-az keeps, after checking a StandardV2 NAT gateway
@@ -1805,7 +1873,8 @@ high-availability setup on each serverless platform.
    ([floci-io/floci-az#985](https://github.com/floci-io/floci-az/issues/985)),
    so either the emulator gains it first or the NAT gateway is an expiring
    exception in the Azure emulator leg. The D13 settings and plan rules for AKS,
-   and D15's.
+   and D15's, including Key Vault purge protection, and `egress.next_hop`
+   (D11).
 6. **Gatekeeper and namespaces:** the Gatekeeper helmfile component for EKS
    and GKE and the Azure Policy custom definitions for AKS, the platform
    parity constraints for the emulators (D7), the

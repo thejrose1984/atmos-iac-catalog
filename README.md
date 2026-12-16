@@ -53,7 +53,7 @@ this requirement; the OpenTofu CI leg was dropped since 1.14 is Terraform-specif
 ├── Makefile                         # make vendor / lint / govcheck / drift / validate / sandbox-plan
 ├── .tool-versions                   # toolchain pin: terraform 1.14.9, opentofu 1.12.3
 ├── examples/consumer/vendor.yaml    # How a downstream repo vendors from this catalog
-├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md, disaster-recovery.md
+├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md, disaster-recovery.md, cis-level1.md
 └── .github/workflows/              # validate, governance, upstream-drift, floci-smoke, release-please
 ```
 

@@ -993,9 +993,10 @@ cloud, and an update whenever CIS publishes a new version. That cost
 belongs to the adopters who are audited against CIS, so:
 
 - **The catalog ships the settings and the controls, not the CIS claim.**
-  Every setting in the table below is a component input with a default at
-  least as strict as Level 1, so turning CIS on never means editing catalog
-  code (D1). The `soc2` mixin doesn't require CIS, and CIS isn't a release
+  Every setting in the controls table
+  ([`docs/cis-level1.md`](../cis-level1.md)) is a component input with a
+  default at least as strict as Level 1, so turning CIS on never means
+  editing catalog code (D1). The `soc2` mixin doesn't require CIS, and CIS isn't a release
   gate for the catalog.
 - **An adopter turns CIS on** by importing the `cis-level1` mixin and adding
   its mapping under `compliance/cis.d/<adopter>/`. With the mixin on, the
@@ -1004,6 +1005,8 @@ belongs to the adopters who are audited against CIS, so:
 - **The catalog never claims compliance.** It says it provides controls
   that support SOC 2 and can be configured to meet CIS Level 1.
 
+**Scope.**
+
 - **Which benchmarks.** The catalog's clusters are EKS Auto Mode, AKS
   Automatic and GKE Autopilot (requirement 10), and each has its own CIS
   benchmark: EKS Auto Mode 1.1.0, AKS Automatic 1.0.0 and GKE Autopilot
@@ -1011,16 +1014,16 @@ belongs to the adopters who are audited against CIS, so:
   AKS or GKE benchmark for those.
 - **Most node items move to the provider.** The platforms own the nodes, so
   the kubelet and node OS items are `provider` items, backed by the
-  provider's statement, and the settings below are the ones the platforms
-  still leave to the customer.
+  provider's statement, and the controls table lists the settings the
+  platforms still leave to the customer.
 - **Level 1 is the floor, not the ceiling.** Where a catalog default is
   stricter than Level 1 (in the GKE 2.0.0 benchmark, default-deny network
   policies, KMS secrets encryption, a private API endpoint and workload
   identity are Level 2 items), the default stays, and the mapping records
   the item as met beyond Level 1.
 - **New benchmark versions** are the adopter's to adopt: they update their
-  mapping from the new document. The catalog updates the table below when a
-  new version adds a setting the components don't expose yet.
+  mapping from the new document. The catalog updates the controls table
+  when a new version adds a setting the components don't expose yet.
 
 **The adopter's mapping gives every Level 1 item a status.**
 `compliance/cis.d/<adopter>/<cloud>-<version>.yaml`, in the format of
@@ -1043,68 +1046,25 @@ that isn't in `compliance/controls.yaml`, or if the mapping doesn't match
 the schema. The catalog tests the check against a fixture mapping with
 made-up items, so it needs no CIS content of its own.
 
-**Controls, by benchmark section.** The table names the decisions; item
-numbers live only in the mapping files, because they differ per cloud and
-version.
+**Controls, by benchmark section,** are in
+[`docs/cis-level1.md`](../cis-level1.md): for each section of the
+benchmarks, the setting each cloud's component uses and the layer whose rule
+checks it. Item numbers live only in the adopters' mapping files, because
+they differ per cloud and version. The note can change as components are
+built, within this decision.
 
-| Area (benchmark section) | EKS | AKS | GKE | Checked by |
-|---|---|---|---|---|
-| Control plane audit logs (2) | all control plane log types, including `audit` and `authenticator`, to a CloudWatch log group the component creates with its retention | diagnostic setting sending `kube-audit` and `kube-audit-admin` to a Log Analytics workspace with its retention | Cloud Logging for system components and workloads; Admin Activity audit logs go to the `_Required` bucket (400 days); the project's `_Default` bucket gets the profile's retention | plan |
-| Worker nodes, kubelet (3) | managed by Auto Mode | managed by AKS Automatic | managed by Autopilot; the kubelet read-only port disabled through the cluster's node auto-configuration, since GKE enables it by default | plan, and the provider's statement |
-| Node patching | Auto Mode replaces and patches nodes | AKS Automatic patches nodes and upgrades the cluster inside the maintenance window | a release channel; Autopilot upgrades and repairs nodes | plan |
-| RBAC and service accounts (4.1) | access entries only (`authentication_mode = API`), no `aws-auth` ConfigMap | Entra ID with Azure RBAC for Kubernetes authorization; local accounts off | Google Groups for RBAC; client certificates and legacy ABAC off | plan, and Gatekeeper |
-| Pod Security (4.2) | Pod Security Admission `restricted` (Level 1 asks for `baseline` or stricter) | same | same | Gatekeeper |
-| Network policies (4.3) | VPC CNI network policy agent | Azure CNI powered by Cilium | Dataplane V2 | plan, and Gatekeeper audit (D6) |
-| Secrets (4.4) | secrets from AWS Secrets Manager through External Secrets Operator; KMS encryption of Kubernetes Secrets with a customer-managed key | Key Vault; KMS etcd encryption with a Key Vault key | Secret Manager; application-layer Secrets encryption with a Cloud KMS key | plan, and Gatekeeper |
-| Namespaces and general policies (4.5, 4.6) | workloads in their own namespaces, never `default`; seccomp `RuntimeDefault`, required by `restricted` | same | same | Gatekeeper |
-| Registries and image scanning (5.1) | Auto Mode node role limited to read-only ECR access; allowed registries from stack config (D6); scanning turned on for the pull-through cache's repositories when D9 is on | kubelet identity limited to `AcrPull`; same | node service account limited to Artifact Registry reader; same | plan, and Gatekeeper |
-| Cloud identity (5.2) | Pod Identity per workload, never the node role | workload identity per workload | Workload Identity Federation for GKE with the GKE metadata server (always on in Autopilot); a dedicated node service account with minimal roles, never the Compute Engine default | plan |
-| Cluster networking (5.4, 5.6) | private endpoint, public access off by default; private nodes; network policy on | private API server; private nodes; network policy on | private nodes, VPC-native; private or DNS-based endpoint, with authorized networks when the public endpoint is on; VPC flow logs and intranode visibility | plan |
-| Authentication (5.5, 5.8) | IAM through access entries | Entra ID | Google identities; no client certificates | plan |
-| Other (5.10) | | | no alpha clusters; Kubernetes dashboard off; GKE security posture on | plan |
+**Runtime controls.** The in-cluster items are met by catalog components,
+detailed in the note:
 
-**What the runtime controls need.**
-
-- **Namespaces come from one component.** Admission can't require a
-  namespace to hold objects created after it, so the catalog doesn't rely
-  on it. A `k8s/namespaces` helmfile component creates each workload
-  namespace with:
-  - the Pod Security labels: `enforce: restricted`, plus `warn` and `audit`
-    at the same level;
-  - the default-deny network policies and the DNS egress rule (D6);
-  - the `default` service account with `automountServiceAccountToken:
-    false`.
-
-  Namespaces are declared in stack config, so they are DRY across clouds
-  like everything else. Gatekeeper denies a namespace whose `enforce` label
-  is missing or below `restricted`, unless it is listed in
-  `compliance/exceptions.yaml` (only `velero`, D6). Its audit reports any
-  namespace that lacks the network policies.
-- **RBAC rules.** Gatekeeper denies bindings to `system:anonymous`,
-  `system:unauthenticated` and `system:authenticated`, and to
-  `system:masters`. Bindings to `cluster-admin` are allowed only for the
-  break-glass group and the cloud's own system bindings. Audit reports
-  roles with wildcards, access to Secrets, and the `bind`, `escalate` and
-  `impersonate` verbs outside system roles; those Level 1 items are
-  judgment calls that the audit report supports, not ones a rule can
-  decide.
-- **Pods.** Besides Pod Security, Gatekeeper requires pods that mount a
-  service-account token to use a named service account, not `default`, and
-  warns on Secrets passed as environment variables.
-- **Human access.** Each cloud's cluster component takes two group inputs:
-  operators (namespace-scoped roles) and break-glass (`cluster-admin`). An
-  alert on the audit log fires whenever the break-glass group is used.
-  Membership of both groups is the adopter's, and access reviews are an
-  adopter process (SOC 2 CC6.2, CC6.3).
-- **Reaching a private API.** With the endpoint private, the adopter's
-  pipeline runs the helmfile components from inside the network (a
-  self-hosted runner in the VPC or VNet), or through the cloud's managed
-  path where one exists (GKE's DNS-based endpoint, `az aks command invoke`).
-  The adopter guide covers the options; the catalog doesn't pick one.
-- **External Secrets Operator** is installed by its own helmfile component
-  and reads the cloud secret store through workload identity. It is how
-  Kopia's repository password reaches Velero (D12), and how adopters are
-  expected to deliver secrets.
+- a `k8s/namespaces` helmfile component creates every workload namespace
+  with Pod Security `restricted`, default-deny network policies and a
+  `default` service account that mounts no token, since admission can't
+  require objects created after the namespace;
+- Gatekeeper rules on RBAC bindings and pods, with audit reports for the
+  Level 1 items that are judgment calls;
+- two group inputs per cluster component, operators and break-glass, with
+  an alert whenever break-glass is used;
+- External Secrets Operator for secrets, through workload identity.
 
 **Log retention.** Audit logs are kept for `audit_log_retention_days`, a
 shared input (D3) that defaults to 365. The `soc2` profile requires at least

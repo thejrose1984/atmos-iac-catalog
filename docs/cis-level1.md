@@ -31,7 +31,7 @@ The section numbers are those the three benchmarks share.
 | Namespaces and general policies (4.5, 4.6) | workloads in their own namespaces, never `default`; seccomp `RuntimeDefault`, required by `restricted` | same | same | Gatekeeper |
 | Registries and image scanning (5.1) | Auto Mode node role limited to read-only ECR access; allowed registries from stack config (D6); scanning turned on for the pull-through cache's repositories when D9 is on | kubelet identity limited to `AcrPull`; same | node service account limited to Artifact Registry reader; same | plan, and Gatekeeper |
 | Cloud identity (5.2) | Pod Identity per workload, never the node role | workload identity per workload | Workload Identity Federation for GKE with the GKE metadata server (always on in Autopilot); a dedicated node service account with minimal roles, never the Compute Engine default | plan |
-| Cluster networking (5.4, 5.6) | private endpoint, public access off by default; private nodes; network policy on | private API server; private nodes; network policy on | private nodes, VPC-native; private or DNS-based endpoint, with authorized networks when the public endpoint is on; VPC flow logs and intranode visibility | plan |
+| Cluster networking (5.4, 5.6) | private endpoint only, public access off (ADR D14); private nodes; network policy on | private cluster with API server VNet integration; private nodes; network policy on | private endpoint only, DNS-based endpoint off (ADR D14); private nodes, VPC-native; VPC flow logs and intranode visibility | plan |
 | Authentication (5.5, 5.8) | IAM through access entries | Entra ID | Google identities; no client certificates | plan |
 | Other (5.10) | | | no alpha clusters; Kubernetes dashboard off; GKE security posture on | plan |
 
@@ -75,11 +75,12 @@ The section numbers are those the three benchmarks share.
   and an alert on the audit log fires whenever it is used. Membership of
   the groups is the adopter's, and access reviews are an adopter process
   (SOC 2 CC6.2, CC6.3).
-- **Reaching a private API.** With the endpoint private, the adopter's
-  pipeline runs the helmfile components from inside the network (a
-  self-hosted runner in the VPC or VNet), or through the cloud's managed
-  path where one exists (GKE's DNS-based endpoint, `az aks command invoke`).
-  The adopter guide covers the options; the catalog doesn't pick one.
+- **Reaching a private API.** The endpoint is always private (ADR D14), so
+  the adopter's pipeline runs the helmfile components from inside the
+  network: a self-hosted runner in the VPC or VNet, a bastion or a VPN. On
+  AKS, `az aks command invoke` also works, since it goes through Azure's
+  management API. GKE's DNS-based endpoint is off, because it is reachable
+  from the internet. The adopter guide covers the options.
 - **External Secrets Operator** is installed by its own helmfile component
   and reads the cloud secret store through workload identity. It is how
   Kopia's repository password reaches Velero (D12), and how adopters are

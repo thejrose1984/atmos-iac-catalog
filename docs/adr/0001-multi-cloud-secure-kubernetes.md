@@ -46,6 +46,9 @@ requirements are:
     nobody using the catalog creates, sizes or patches nodes. Clusters that
     need customer-managed nodes are built in forks (D1), not in the
     catalog.
+11. **No public interfaces.** Nothing the catalog creates accepts inbound
+    connections from the internet: not the cluster API, not workloads, not
+    storage. Anything public is built outside the catalog's clusters (D14).
 
 ### Findings that shape this decision (checked 2026-12-14)
 
@@ -175,6 +178,8 @@ exceptions that expire. This ADR adopts that pattern.
 - Adopters can fork or vendor, deploy to any subset of the three clouds, and
   take later releases without fighting merge conflicts.
 - Both engines work, proven on every PR.
+- No public interfaces: nothing the catalog creates can be reached from the
+  internet.
 - No single zone failure takes down a cluster, and recovery to another region
   is planned and tested, not improvised.
 
@@ -287,9 +292,9 @@ Rules:
   adopter's CI). Inputs from other components are wired in stack config with
   Atmos `!terraform.output`.
 - **Secure by default.** The insecure option is never the default, and HCL
-  `validation` blocks reject unsafe combinations, such as a public API with no
-  allowed CIDRs. These guardrails hold even for adopters who don't run the
-  OPA policies.
+  `validation` blocks reject unsafe combinations, such as a backup location
+  in the cluster's own region. These guardrails hold even for adopters who
+  don't run the OPA policies.
 - **Naming and tags come from Atmos.** Components take `name` and `tags`
   inputs. There's no `null-label`, and no naming logic in HCL.
 - **Existing vendored components** (`organization`, `organizational-unit`,
@@ -329,8 +334,6 @@ components:
         type: abstract
       vars:
         kubernetes_version: "<minor>"   # pinned on EKS; starting version on AKS and GKE (D5)
-        api_public: false
-        api_allowed_cidrs: []
         secrets_encryption: true
         audit_logs: true
         local_accounts: false
@@ -372,7 +375,7 @@ components/terraform/{aws,azure,gcp}/<component>/   # catalog-owned HCL
   versions.tf  opentofu.tofu                        # providers + engine pins (D4)
   tests/*.tftest.hcl                                # mocked-provider tests (D7)
 components/terraform/<legacy>/component.yaml        # vendored, legacy (D2)
-components/helmfile/k8s/{gatekeeper,velero,namespaces,external-secrets,eks-auto-mode}/  # D2, D6, D12, D13
+components/helmfile/k8s/{gatekeeper,velero,namespaces,external-secrets,eks-auto-mode,gateway}/  # D2, D6, D12, D13, D14
 stacks/catalog/{aws,azure,gcp}/<component>.yaml
 stacks/catalog/k8s/{baseline,eks,aks,gke,gatekeeper,velero}.yaml
 stacks/mixins/compliance/{soc2,cis-level1}.yaml     # sets settings.compliance; cis-level1 is opt-in (D13)
@@ -528,8 +531,8 @@ physical security.
 | CC6.1: logical access, encryption at rest | catalog | workload identity, cloud-identity cluster access with local accounts off, private endpoints, customer-managed keys with rotation (D13) |
 | CC6.2, CC6.3: granting, changing and removing access | shared | a namespace-scoped owner group per namespace (D6), the break-glass group and the break-glass alert (D13); group membership and access reviews are the adopter's |
 | CC6.4, CC6.5: physical access, disposal of assets | adopter | nothing; the provider's report covers the data centers |
-| CC6.6: boundary protection | catalog | private networking and endpoints, NAT, deny-all default security groups (D2, D11), default-deny network policies (below) |
-| CC6.7: data in transit | shared | encrypted cloud APIs and backup traffic; TLS for workload traffic is open (open questions) |
+| CC6.6: boundary protection | catalog | no public interfaces (D14), private networking and endpoints, NAT, deny-all default security groups (D2, D11), default-deny network policies (below) |
+| CC6.7: data in transit | shared | encrypted cloud APIs and backup traffic, and TLS on the internal Gateways (D14); encryption between services is the adopter's |
 | CC6.8: unauthorized or malicious software | shared | allowed registries, Pod Security `restricted`, Gatekeeper; image signing is open (open questions) |
 | CC7.1: configuration and vulnerability detection | catalog | the control list as the configuration standard, plan rules, Gatekeeper audit, Dependabot and Trivy (D10) |
 | CC7.2: monitoring for anomalies | shared | control-plane audit logs with retention (D13), backup and break-glass alerts; threat detection is open (open questions) |
@@ -618,9 +621,9 @@ Choices inside D6:
     the others (A1.1).
   - **Gatekeeper rules:** a namespace without the label `k8s/namespaces`
     sets is denied, apart from the system and catalog namespaces, so
-    namespaces come only from stack config; and ingress hosts must be
-    unique across namespaces (`gatekeeper-library`'s
-    `K8sUniqueIngressHost`).
+    namespaces come only from stack config; and route hostnames must be
+    unique across namespaces, through a catalog-owned constraint, since
+    there are no `Ingress` objects (D14).
   - **A plan rule** fails a workload identity binding (a Pod Identity
     association, a federated credential's subject, a GKE principal) whose
     Kubernetes namespace and service account aren't a namespace the stack
@@ -1249,6 +1252,81 @@ workspace and the GCP `_Default` bucket.
   dashboard, Microsoft Defender for Cloud, AWS Security Hub) are optional
   extras for adopters; the catalog doesn't depend on them.
 
+### D14. No public interfaces
+
+**Nothing the catalog creates accepts inbound connections from the
+internet** (requirement 11). This isn't a profile or an input: no stack can
+turn it off. A team that needs something public builds it outside the
+catalog's clusters, in a fork (D1) or in its own stacks.
+
+- **The cluster API is private only.** There is no input for a public
+  endpoint or allowed CIDRs.
+  - EKS: public endpoint access off, private access on.
+  - AKS Automatic: a private cluster, with the API server VNet integration
+    it already uses (D11).
+  - GKE Autopilot: the private endpoint, with the DNS-based endpoint off.
+    That endpoint is IAM-gated but reachable from the internet, so it
+    counts as public.
+
+  The API is reached from inside the network: the adopter's self-hosted
+  runner, bastion or VPN. `az aks command invoke` is allowed, because it
+  goes through Azure's management API with Entra ID authentication and the
+  cluster exposes no endpoint for it.
+- **Workloads are exposed through internal Gateways only,** using the
+  Kubernetes Gateway API on every cloud, so workloads write the same
+  `HTTPRoute`s everywhere (D3). Upstream ingress-nginx is retired and AKS's
+  managed NGINX has moved to the Gateway API, so the catalog doesn't use
+  `Ingress`. A `k8s/gateway` helmfile component creates each cluster's
+  internal Gateway, and workloads only attach routes to it:
+  - EKS Auto Mode: its Gateway API support (`eks.amazonaws.com/gateway-alb`
+    for HTTP, NLB for TCP, since the 2026-10-26 release), internal scheme;
+  - AKS Automatic: application routing's Gateway API implementation (the
+    `approuting-istio` class, the default for new Automatic clusters from
+    AKS 1.36), on an internal load balancer;
+  - GKE Autopilot: the `gke-l7-rilb` class, the regional internal
+    Application Load Balancer.
+- **TLS on the internal Gateways** uses the cloud's certificate service, so
+  private keys never sit in the cluster: ACM, Key Vault (synced by the
+  application routing operator) or Certificate Manager. Whether the
+  certificates come from a public or a private CA is the adopter's choice.
+  Listeners require TLS 1.2 or later. Encrypting traffic between services
+  (mTLS or a service mesh) is the adopter's; inside the cluster the
+  controls are default-deny network policies and namespace isolation (D6).
+- **Internet exposure is out of scope.** An adopter who needs it puts an
+  edge in front of the internal Gateway, outside the catalog's clusters: a
+  CDN, WAF or API gateway reaching it over private connectivity (AWS
+  PrivateLink, Azure Private Link Service, GCP Private Service Connect).
+  The WAF and any public certificate belong to that edge.
+- **Nodes have no public IPs,** and node subnets are private (D11).
+- **Outbound NAT keeps its public IPs.** A NAT gateway accepts no inbound
+  connections, so it is not an interface; it is how private clusters reach
+  registries and cloud APIs that have no private endpoint (D9, D11).
+- **Storage and secret stores block public access.** S3 Block Public
+  Access on every bucket, no `allUsers` or `allAuthenticatedUsers` on GCS,
+  and blob public access off on Azure. Resources with a network setting
+  (Azure Storage, Key Vault) turn public network access off and use private
+  endpoints (D11), so the adopter's pipeline must run inside the network to
+  reach Azure state and Key Vault. S3 and GCS stay reachable through their
+  IAM-gated cloud APIs; they aren't restricted to VPC endpoints.
+- **Enforced at two layers:**
+  - **Plan rules** fail a public cluster endpoint, GKE's DNS-based
+    endpoint, an internet-facing ALB or NLB, a public load balancer
+    frontend, GKE's external Gateway classes, a public IP on anything but
+    a NAT gateway, storage or Key Vault public access, and a Gateway
+    listener without TLS 1.2 or later.
+  - **Gatekeeper** denies `Ingress` objects, `LoadBalancer` Services
+    (Gateways create their own), `NodePort` Services, Gateways outside the
+    catalog's namespace, and routes that attach to anything else.
+- **Two parts are unconfirmed** (AWS and Microsoft documentation, checked
+  2026-12-15) and are checked in PRs 3 and 5 before the components rely on
+  them: attaching an ACM certificate to an Auto Mode Gateway listener, with
+  the documented Ingress path (`IngressClassParams.certificateARNs`) as an
+  exception if it isn't supported; and Key Vault certificate sync on the
+  Azure Gateway path.
+- **CI proves the rules, not the load balancers.** The emulators run k3s
+  with no cloud load balancers, so CI tests the plan rules and the
+  Gatekeeper denials (D7).
+
 ## Consequences
 
 ### Positive
@@ -1334,6 +1412,10 @@ workspace and the GCP `_Default` bucket.
   doesn't pass one.
 - **The no-internet CI job needs an image list per k3s release** (D7). A
   k3s bump that needs a new system image fails until the list is updated.
+- **Nothing is public, so adopters need network access.** Pipelines run
+  from inside the network to reach the cluster API, Azure state and Key
+  Vault, and anything internet-facing needs an edge the adopter builds
+  (D14).
 - **Disk keys are fixed at creation on AKS and GKE.** Changing a cluster's
   disk key there means rebuilding the cluster and restoring it (D12).
 - **Rotated keys keep their old versions.** Data encrypted under an earlier
@@ -1436,10 +1518,11 @@ workspace and the GCP `_Default` bucket.
    and GKE and the Azure Policy custom definitions for AKS, the platform
    parity constraints for the emulators (D7), the
    constraint library (Pod Security labels, RBAC, pods, default-deny network
-   policy, the namespace-origin, unique-ingress-host and StorageClass rules,
+   policy, the namespace-origin, route-hostname and StorageClass rules,
    and the
    `velero` exemption), the `k8s/namespaces` component with quotas and
-   limit ranges, the External
+   limit ranges, the `k8s/gateway` component with the D14 Gatekeeper rules,
+   the External
    Secrets Operator components, in-cluster deny tests on all three
    emulators (D13).
 7. **Opt-in pull-through cache** (D9) on all three clouds, with its validation,
@@ -1490,13 +1573,6 @@ once every "before PR" question is decided or explicitly deferred.
   detection in Security Command Center), on by default in the `soc2` profile or
   opt-in? And should audit logs be exported to a destination outside the
   cluster's account, subscription or project that the adopter's SIEM reads?
-- **Workload exposure and TLS (CC6.6, CC6.7):** *Before PR 3.* How workloads are
-  exposed is undecided: each platform's Gateway API or ingress (EKS Auto Mode's
-  load balancing, AKS application routing, GKE Gateway), whether SOC 2 stacks
-  may expose anything publicly, and whether a WAF is required when they do. TLS
-  at the edge needs a certificate source (each cloud's managed certificates, or
-  cert-manager). Encrypting traffic between services (mTLS or a service mesh)
-  could be left to adopters, but that should be stated.
 - **Image signing (CC6.8, CC7.1):** *Before PR 6.* Today only the registry is
   checked. Should SOC 2 stacks require signed images or digest-pinned
   references, through GKE Binary Authorization, AKS Image Integrity, or a

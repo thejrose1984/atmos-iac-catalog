@@ -651,12 +651,14 @@ Choices inside D6:
   - **Network policy is enforced on every emulator,** so the in-cluster
     deny tests (PR 6) test it on all three
     ([evidence](0001-evidence.md#network-policy-on-the-emulators-2026-12-15)).
-- **Pod Security exemptions are explicit.** Velero's node agent mounts
-  `hostPath` volumes (the pods' volume directories) to back them up, which
-  the `restricted` and `baseline` Pod Security levels refuse. The `velero`
-  namespace is therefore labelled `privileged` and excluded from the
-  Gatekeeper constraints that forbid host access, and that exemption is an
-  entry in `compliance/exceptions.yaml` like any other, with the controls it
+- **Pod Security exemptions are explicit.** Velero backs up volumes with
+  its CSI snapshot data mover and the node agent's `hostPath` turned off
+  (D12), so nothing in the `velero` namespace mounts the host. Its data
+  mover pods must run as root (Velero's documentation, checked
+  2026-12-15), which `restricted` refuses, so the namespace is labelled
+  `baseline`, not `privileged`, and is excluded only from the Gatekeeper
+  constraints that require a non-root user. That exemption is an entry in
+  `compliance/exceptions.yaml` like any other, with the controls it
   affects. No other catalog namespace is exempt.
 - **Accepted gaps go in `compliance/exceptions.yaml`** (the catalog's) or
   `compliance/exceptions.d/<adopter>.yaml` (an adopter's, D1), with an owner,
@@ -764,8 +766,11 @@ backend override that the emulator jobs render, never in stacks or components:
     refuse (a privileged container, a write-mode `hostPath`) would pass
     there. The emulator stacks therefore add Gatekeeper constraints that
     copy those platforms' documented restrictions, with the same
-    exemptions the catalog configures in production (the `velero`
-    allowlist), so CI fails where the real platform would.
+    exemptions the catalog configures in production (root for the
+    `velero` data mover), so CI fails where the real platform would. The
+    one emulator-only exemption is the node agent's `hostPath` for
+    file-system backup, which CI uses because the emulators have no CSI
+    snapshots (D12).
   - **The clusters have no internet access.** The job first pulls every image it
     pins (the emulators, k3s, the k3s system images for each pinned k3s release,
     and the test workloads), saves them to one tarball, and adds a `DOCKER-USER`
@@ -1015,13 +1020,30 @@ same procedure covers a lost cluster, a failed upgrade and a lost region:
     AWS the default is EKS Pod Identity, not IRSA: Auto Mode includes its
     agent and a role needs no trust policy per cluster. `aws/eks` still
     creates the cluster's IAM OIDC provider, so IRSA stays available.
-  - **Volume data goes into the backup bucket** through Velero's data
-    mover, since a CSI snapshot stays in its own region. Where there are no
-    CSI snapshots, Velero's file-system backup (Kopia) is used.
-  - **The node agent needs an exemption on every platform** (D6), which is
-    unproven until an adopter's first deployment. If an organization won't
-    approve the GKE Autopilot allowlist, volume data on GCP falls back to
-    Backup for GKE, as an exception with an owner and an expiry.
+  - **Volume data goes into the backup bucket** through Velero's CSI
+    snapshot data mover, since a CSI snapshot stays in its own region. On
+    all three clouds the node agent runs with its `hostPath` turned off
+    (`--node-agent-disable-host-path`), which Velero documents as possible
+    for the data mover; only file-system backup needs it. Each platform's
+    disk CSI driver supports snapshots, so file-system backup is used only
+    on the emulators (below).
+  - **No privileged workload, so no Autopilot allowlist.** Autopilot
+    refuses privileged containers and write-mode `hostPath` volumes
+    unless an allowlist matches, and allowlists a customer writes are off
+    for every organization until an administrator enables them through an
+    organization policy (Google's documentation, checked 2026-12-15). The
+    data mover asks for neither; its pods run as root, which the `velero`
+    namespace's `baseline` label allows (D6). Whether Autopilot and AKS
+    Automatic admit the node agent and data mover pods unchanged is a
+    first-deployment check, as is the pinned Velero chart's node-agent
+    security context.
+  - **Fallbacks on GKE, in order,** each an exception with an owner and an
+    expiry: a customer-owned allowlist that the adopter's organization
+    enables; then Backup for GKE for volume data. Backup for GKE is the
+    weaker fallback: a second restore procedure on one cloud, and Google
+    warns that a restore can fail when the disk's key isn't in the
+    backup's region, which D13's per-region disk keys make likely in a
+    cross-region rebuild.
   - **Kopia's repository password is generated,** kept in the cloud's
     secret manager, replicated to the DR region and synced by External
     Secrets Operator (D13). Velero's default is a fixed, published value,
@@ -1092,8 +1114,11 @@ infrastructure) and A1.3 (recovery testing):
 
 **Recovery is tested in CI, on emulators only (D7).** The emulator job backs
 up a workload with a persistent volume from one k3s cluster, restores it
-into a second, and checks the data. Then, on every emulator that enforces
-the cloud's protection (today Floci and floci-gcp), it deletes the backup,
+into a second, and checks the data. The emulators have no CSI snapshots, so
+it uses file-system backup; PR 8 also tries the CSI hostpath driver, which
+supports snapshots, on k3s, so the data mover path is tested too. If that
+doesn't work, the data mover path is an emulator gap with an expiry. Then,
+on every emulator that enforces the cloud's protection (today Floci and floci-gcp), it deletes the backup,
 recovers it with the restore runbook's script, and restores it again. This
 proves the catalog's backup and restore code works; it is not an adopter's
 SOC 2 evidence (A1.3), which has to come from its own cloud. Emulator gaps
@@ -1566,9 +1591,10 @@ high-availability setup on each serverless platform.
   person. Grouping updates per ecosystem and the `security` label keep the
   queue manageable, but it's an ongoing cost.
 - **Serverless limits what runs.** The platforms refuse privileged and
-  host-level workloads by default, so node agents (Velero's, security
-  agents) need per-platform exemptions, and on Autopilot an organization
-  administrator's approval. Customer-managed nodes are fork territory.
+  host-level workloads by default, so security agents need per-platform
+  exemptions, and on Autopilot an organization administrator's approval.
+  Velero avoids this with its data mover, but its pods still run as root
+  (D6, D12). Customer-managed nodes are fork territory.
 - **The emulators don't model the serverless platforms.** CI reproduces
   their admission rules with Gatekeeper constraints (D7), but node
   behavior, scaling and AKS Automatic's Azure Policy are proven only in
@@ -1746,8 +1772,10 @@ high-availability setup on each serverless platform.
 8. **DR:** `<cloud>/backup-storage` (protection, lifecycle and replica
    settings, the GCP lien, Velero's cloud identity and grant), the Velero
    helmfile component (workload identity, the repository-password secret
-   through External Secrets Operator, alert rules, and the node agent's
-   Autopilot allowlist and AKS exclusions), the restore drill script and
+   through External Secrets Operator, alert rules, the CSI snapshot data
+   mover with the node agent's `hostPath` off, the `baseline` namespace
+   and its exclusions, and a VolumeSnapshotClass per cloud), the CSI
+   hostpath driver trial on k3s, the restore drill script and
    the first-deployment checks list, the HA/DR policy
    rules, the restore runbooks and their recovery scripts, and the emulator
    test (D12): backup, restore, delete, Kopia maintenance and recovery, with
@@ -1774,9 +1802,6 @@ once every "before PR" question is decided or explicitly deferred.
   components, or retire them and leave account structure to adopters?
 - **Foundation tiers on Azure and GCP:** *Deferred to a later ADR.* A follow-up
   ADR, or an adopter concern?
-- **Velero on GKE Autopilot:** *Before PR 8.* Will adopters' organizations
-  approve a customer-owned allowlist for Velero's node agent, or should the
-  catalog default to Backup for GKE for volume data on GCP (D12)?
 - **azurerm and AKS Automatic:** *Deferred; tracking only.* When azurerm
   supports the Automatic SKU, `azure/aks` moves off azapi (D2). Track it in
   `upstream-drift`?

@@ -46,30 +46,41 @@ so it can't change the lock, the versioning or the soft-delete policy:
 
 ### Volume data
 
-Persistent volumes are backed up with Velero's data mover, which copies
-volume data into the backup bucket. A plain CSI snapshot stays in its own
-region and wouldn't survive losing it. Where a cluster has no CSI snapshot
-support, as on the emulators, Velero's file-system backup (Kopia, through
-its node agent) is used instead.
+Persistent volumes are backed up with Velero's CSI snapshot data mover
+(the `EnableCSI` feature), which copies volume data into the backup bucket.
+A plain CSI snapshot stays in its own region and wouldn't survive losing
+it. Each cloud's disk CSI driver gets a VolumeSnapshotClass for Velero.
+The node agent still runs, because it hosts the data mover's controllers,
+but with `--node-agent-disable-host-path`: Velero's v1.18 documentation
+says only file-system backup needs the pod-volume `hostPath`. Where a
+cluster has no CSI snapshot support, as on the emulators, Velero's
+file-system backup (Kopia, through the node agent's `hostPath`) is used
+instead.
 
-### The node agent's exemptions
+### The `velero` namespace's exemptions
 
-The node agent runs as a DaemonSet with `hostPath` volumes, so every
-platform needs an exemption (ADR D6):
+With the host path off, neither the node agent nor the data mover pods
+mount the host or run privileged. The data mover pods run as root, which
+Velero's documentation says they need to restore volume data and
+metadata, so the namespace is labelled `baseline` and excluded only from
+the non-root constraints (ADR D6):
 
-- **GKE Autopilot:** a customer-owned allowlist for the node agent, which
-  the adopter's organization administrator approves through an organization
-  policy. If the organization won't approve it, Velero still backs up the
-  Kubernetes resources, and volume data needs Backup for GKE; that fallback
-  is an exception with an owner and an expiry.
-- **AKS Automatic:** the `velero` namespace is excluded from the deployment
-  safeguards and Pod Security.
-- **EKS Auto Mode:** AWS describes the platform as fully Kubernetes
-  conformant, but whether its managed nodes accept the node agent's
-  privileged mounts is unverified.
+- **GKE Autopilot:** no allowlist is needed, since the allowlist exists for
+  privileged containers and write-mode `hostPath` volumes. If Autopilot
+  refuses the pods anyway, the fallbacks are a customer-owned allowlist,
+  which the adopter's organization administrator enables through the
+  `container.managed.autopilotPrivilegedAdmission` organization policy
+  (allowlist paths can change only from GKE 1.35), and then Backup for GKE
+  for volume data. Each is an exception with an owner and an expiry.
+- **AKS Automatic:** the `velero` namespace stays excluded from the
+  deployment safeguards; the first-deployment check narrows the exclusion
+  if they admit the pods.
+- **EKS Auto Mode:** no platform exemption is expected; only the catalog's
+  own Pod Security label and constraints apply.
 
 None of this is proven yet, because the emulators don't apply the
-platforms' restrictions (ADR D7). Each is a first-deployment check.
+platforms' restrictions (ADR D7). Each is a first-deployment check, and so
+is the node-agent security context in the pinned Velero chart.
 
 ### Kopia's repository password
 
@@ -254,7 +265,8 @@ never touches. The adopter guide lists these checks, and each adopter runs
 them on its first deployment and after each platform change it is told
 about:
 
-- Velero's node agent under each platform's exemption;
+- Velero's node agent and data mover pods, with the host path off,
+  under each platform's admission rules;
 - Gatekeeper on GKE Autopilot, and the Azure Policy delivery of the
   constraint library on AKS Automatic (ADR D6);
 - AKS Automatic with a StandardV2 NAT gateway on a custom virtual network
@@ -286,7 +298,8 @@ Steps 3 and 4 run on every emulator that supports the cloud's protection:
 today Floci and floci-gcp.
 
 The emulators provision volumes with k3s's local-path provisioner and offer
-no CSI snapshots, so the test uses file-system backup, not the data mover.
+no CSI snapshots, so the test uses file-system backup, not the data mover
+(PR 8 tries the CSI hostpath driver on k3s to cover the data mover too).
 Velero skips `hostPath` volumes, but local-path v0.0.35 (the version k3s
 bundles) created `local` volumes, which Velero backed up. The test still
 asserts that every volume has a completed pod volume backup with data, so a

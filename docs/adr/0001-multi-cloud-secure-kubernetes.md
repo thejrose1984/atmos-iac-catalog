@@ -336,7 +336,7 @@ components:
         local_accounts: false
         audit_log_retention_days: 365   # D13
         kms_rotation_days: 365          # D13
-        operator_groups: []    # D13: namespace-scoped access
+        namespaces: {}         # D6, D13: name -> owner group, quota, limits
         break_glass_group: ""  # D13: cluster-admin, alerted on use
         zone_count: 3          # D12
         backup:
@@ -525,7 +525,7 @@ physical security.
 | CC1–CC4: control environment, communication, risk assessment, monitoring of controls | adopter | nothing |
 | CC5: control activities | shared | the control list and its rules (CC5.2, technology controls); the adopter selects and owns them |
 | CC6.1: logical access, encryption at rest | catalog | workload identity, cloud-identity cluster access with local accounts off, private endpoints, customer-managed keys with rotation (D13) |
-| CC6.2, CC6.3: granting, changing and removing access | shared | operator and break-glass group inputs and the break-glass alert (D13); group membership and access reviews are the adopter's |
+| CC6.2, CC6.3: granting, changing and removing access | shared | a namespace-scoped owner group per namespace (D6), the break-glass group and the break-glass alert (D13); group membership and access reviews are the adopter's |
 | CC6.4, CC6.5: physical access, disposal of assets | adopter | nothing; the provider's report covers the data centers |
 | CC6.6: boundary protection | catalog | private networking and endpoints, NAT, deny-all default security groups (D2, D11), default-deny network policies (below) |
 | CC6.7: data in transit | shared | encrypted cloud APIs and backup traffic; TLS for workload traffic is open (open questions) |
@@ -536,7 +536,7 @@ physical security.
 | CC8.1: change management | shared | for the catalog's own changes, branch protection, required checks and human approval (D10) and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own |
 | CC9.1: business disruption | shared | HA by default and DR by rebuild and restore (D12); the adopter sets RTO and RPO |
 | CC9.2: vendors and partners | adopter | nothing |
-| A1.1: capacity | shared | serverless compute the platform scales; quotas and capacity planning are the adopter's |
+| A1.1: capacity | shared | serverless compute the platform scales, and per-namespace quotas and limit ranges (D6); cloud quotas and capacity planning are the adopter's |
 | A1.2: backup and recovery infrastructure | catalog | Velero, protected and replicated backup storage, surviving state (D12) |
 | A1.3: recovery testing | shared | the restore drill script and the required schedule (D12); the adopter runs drills and keeps the records |
 | C1.1, C1.2: protecting and disposing of confidential information | shared | encryption at rest and retention settings; the adopter classifies its data and sets retention |
@@ -594,6 +594,37 @@ Choices inside D6:
   cloud secret store). In the GKE 2.0.0 benchmark this is a Level 2 item,
   and Level 1 asks only that the CNI enforces network policies; the
   mapping files record its level on each cloud (D13).
+- **Tenancy: one cluster per stack, soft isolation inside it.** A cluster is
+  a component instance in one `{tenant}-{environment}-{stage}` stack, so it
+  never spans stages, which keeps production apart from everything else
+  (CC8.1). Inside a cluster, the workloads of one tenant share it by
+  namespace. Namespaces are not a hard security boundary (the Kubernetes
+  multi-tenancy documentation), and on the serverless platforms pods from
+  different namespaces can share a node the provider chose. The catalog
+  therefore promises soft isolation within a cluster, between workloads
+  that trust each other, and nothing stronger. Untrusted tenants, different
+  data classifications or separate audit scopes get separate stacks, and so
+  separate clusters, with no catalog code; the adopter guide says so. Each
+  namespace is declared once in the stack's `namespaces` map (D3), which
+  both the cluster component and `k8s/namespaces` read:
+  - **An owner group per namespace.** The cluster component grants it
+    namespace-scoped access through the cloud's mechanism: an EKS access
+    entry whose access policy is scoped to that namespace, an Azure RBAC
+    role assignment at the namespace's scope, or a RoleBinding to the
+    Google Group on GKE. There is no cluster-wide operator role.
+  - **A `ResourceQuota` and `LimitRange`** in every workload namespace,
+    with catalog defaults a stack can raise, so one workload can't starve
+    the others (A1.1).
+  - **Gatekeeper rules:** a namespace without the label `k8s/namespaces`
+    sets is denied, apart from the system and catalog namespaces, so
+    namespaces come only from stack config; and ingress hosts must be
+    unique across namespaces (`gatekeeper-library`'s
+    `K8sUniqueIngressHost`).
+  - **A plan rule** fails a workload identity binding (a Pod Identity
+    association, a federated credential's subject, a GKE principal) whose
+    Kubernetes namespace and service account aren't a namespace the stack
+    declares, so one namespace's workload can't take another's cloud
+    identity.
   - **Network policy is enforced on every emulator,** so the in-cluster
     deny tests (PR 6) test it on all three
     ([evidence](0001-evidence.md#network-policy-on-the-emulators-2026-12-15)).
@@ -1124,13 +1155,14 @@ built, within this decision.
 detailed in the note:
 
 - a `k8s/namespaces` helmfile component creates every workload namespace
-  with Pod Security `restricted`, default-deny network policies and a
-  `default` service account that mounts no token, since admission can't
-  require objects created after the namespace;
+  from the stack's `namespaces` map (D6), with Pod Security `restricted`,
+  default-deny network policies, a quota and limit range, and a `default`
+  service account that mounts no token, since admission can't require
+  objects created after the namespace;
 - Gatekeeper rules on RBAC bindings and pods, with audit reports for the
   Level 1 items that are judgment calls;
-- two group inputs per cluster component, operators and break-glass, with
-  an alert whenever break-glass is used;
+- a namespace-scoped owner group per namespace and one break-glass group
+  per cluster, with an alert whenever break-glass is used;
 - External Secrets Operator for secrets, through workload identity.
 
 **Key rotation.** Every customer-managed key the catalog creates (for
@@ -1366,7 +1398,9 @@ workspace and the GCP `_Default` bucket.
    and GKE and the Azure Policy custom definitions for AKS, the platform
    parity constraints for the emulators (D7), the
    constraint library (Pod Security labels, RBAC, pods, default-deny network
-   policy and the `velero` exemption), the `k8s/namespaces` and External
+   policy, the namespace-origin and unique-ingress-host rules, and the
+   `velero` exemption), the `k8s/namespaces` component with quotas and
+   limit ranges, the External
    Secrets Operator components, in-cluster deny tests on all three
    emulators (D13).
 7. **Opt-in pull-through cache** (D9) on all three clouds, with its validation,
@@ -1397,9 +1431,6 @@ Each question says when it must be settled: before a PR in the
 implementation plan, or deferred to a later ADR. This ADR can be accepted
 once every "before PR" question is decided or explicitly deferred.
 
-- **Cluster tenancy:** *Before PR 3.* One shared cluster per environment, or one
-  per workload? This affects the namespace component's
-  defaults and the Gatekeeper namespace policies.
 - **Customer-managed keys beyond Secrets:** *Before PR 3.* Kubernetes Secrets
   are encrypted with customer-managed keys on all three clouds (D13). Should
   node boot disks and persistent volumes use them too (GKE Level 2 items; EBS

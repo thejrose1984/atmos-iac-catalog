@@ -40,12 +40,16 @@ The section numbers are those the three benchmarks share.
 - **Namespaces come from one component.** Admission can't require a
   namespace to hold objects created after it, so the catalog doesn't rely
   on it. A `k8s/namespaces` helmfile component creates each workload
-  namespace with:
+  namespace in the stack's `namespaces` map (ADR D6) with:
   - the Pod Security labels: `enforce: restricted`, plus `warn` and `audit`
     at the same level;
   - the default-deny network policies and the DNS egress rule (D6);
   - the `default` service account with `automountServiceAccountToken:
-    false`.
+    false`;
+  - a `ResourceQuota` and `LimitRange` with catalog defaults the stack can
+    raise;
+  - the label Gatekeeper requires, so namespaces created any other way are
+    denied.
 
   Namespaces are declared in stack config, so they are DRY across clouds
   like everything else. Gatekeeper denies a namespace whose `enforce` label
@@ -63,11 +67,14 @@ The section numbers are those the three benchmarks share.
 - **Pods.** Besides Pod Security, Gatekeeper requires pods that mount a
   service-account token to use a named service account, not `default`, and
   warns on Secrets passed as environment variables.
-- **Human access.** Each cloud's cluster component takes two group inputs:
-  operators (namespace-scoped roles) and break-glass (`cluster-admin`). An
-  alert on the audit log fires whenever the break-glass group is used.
-  Membership of both groups is the adopter's, and access reviews are an
-  adopter process (SOC 2 CC6.2, CC6.3).
+- **Human access.** Each namespace in the stack's `namespaces` map names an
+  owner group, which the cluster component grants namespace-scoped access:
+  an EKS access entry scoped to the namespace, an Azure RBAC role
+  assignment at the namespace's scope, or a RoleBinding to the Google Group
+  on GKE. Each cluster also takes one break-glass group (`cluster-admin`),
+  and an alert on the audit log fires whenever it is used. Membership of
+  the groups is the adopter's, and access reviews are an adopter process
+  (SOC 2 CC6.2, CC6.3).
 - **Reaching a private API.** With the endpoint private, the adopter's
   pipeline runs the helmfile components from inside the network (a
   self-hosted runner in the VPC or VNet), or through the cloud's managed

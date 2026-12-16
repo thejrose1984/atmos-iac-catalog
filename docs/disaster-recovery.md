@@ -229,6 +229,8 @@ about:
   constraint library on AKS Automatic (ADR D6);
 - AKS Automatic with a StandardV2 NAT gateway on a custom virtual network
   (ADR D11);
+- AKS Automatic created with a disk encryption set, and the CMEK
+  StorageClass on GKE Autopilot (ADR D13);
 - the providers' node-configuration statements behind the CIS node items
   (ADR D13).
 

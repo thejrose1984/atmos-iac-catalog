@@ -336,6 +336,7 @@ components:
         local_accounts: false
         audit_log_retention_days: 365   # D13
         kms_rotation_days: 365          # D13
+        disk_encryption_cmk: true       # D13: node disks and volumes
         namespaces: {}         # D6, D13: name -> owner group, quota, limits
         break_glass_group: ""  # D13: cluster-admin, alerted on use
         zone_count: 3          # D12
@@ -1041,7 +1042,8 @@ working.
 **First-deployment checks.** Some of this design can only be proven in a
 real cloud, which the catalog never touches (D7): the node agent's
 exemptions, Gatekeeper on GKE Autopilot and the Azure Policy delivery on AKS
-Automatic (D6), AKS Automatic with a StandardV2 NAT gateway (D11), and the
+Automatic (D6), AKS Automatic with a StandardV2 NAT gateway (D11), disk keys
+on AKS Automatic and the CMEK StorageClass on Autopilot (D13), and the
 providers' node statements behind the CIS node items (D13). The adopter
 guide lists them, each adopter runs them on its first deployment and after
 platform changes, and the catalog records what adopters report.
@@ -1165,11 +1167,45 @@ detailed in the note:
   per cluster, with an alert whenever break-glass is used;
 - External Secrets Operator for secrets, through workload identity.
 
+**Node disks and persistent volumes use customer-managed keys.**
+`disk_encryption_cmk` (D3) is on by default and the `soc2` profile requires
+it. All three clouds already encrypt disks with their own keys; a customer
+key adds revocation and rotation the adopter controls, and meets the GKE
+Level 2 boot-disk item. It has to be the default because on AKS and GKE
+Autopilot the disk key can only be set when the cluster is created, so
+adding it later means rebuilding the cluster. Each cluster region gets one
+disk key, separate from the Secrets key, since different service agents
+need grants on it:
+
+- **EKS Auto Mode:** the NodeClass's `ephemeralStorage.kmsKeyID`, which
+  covers the node's root and data volumes, and a StorageClass on
+  `ebs.csi.eks.amazonaws.com` with `encrypted: "true"` and `kmsKeyId`. The
+  key policy lets the cluster role use the key and create grants.
+- **AKS Automatic:** a disk encryption set on the cluster at creation,
+  which node auto-provisioning uses for every node, and an Azure Disk
+  StorageClass with the same set. The cluster identity reads the set, and
+  the set's identity uses the key.
+- **GKE Autopilot:** the boot-disk key at creation, and a Persistent Disk
+  StorageClass with `disk-encryption-kms-key`. The Compute Engine service
+  agent gets encrypt and decrypt on the key.
+
+The catalog's StorageClass is the cluster default, and a Gatekeeper rule
+denies a PersistentVolumeClaim that names any other StorageClass. Plan
+rules check the NodeClass key, the disk encryption set and the boot-disk
+key. Two parts are unconfirmed (Microsoft's and Google's documentation,
+checked 2026-12-15) and are first-deployment checks (D12): AKS Automatic
+with a disk encryption set, since the documentation covers AKS and node
+auto-provisioning but not Automatic by name; and the CMEK StorageClass on
+Autopilot, which Google documents for Standard clusters. If Autopilot
+doesn't accept it, persistent volumes on GCP use Google-managed
+encryption, as an exception with an expiry. The emulators run k3s with no
+cloud disks, so only the plan rules apply in CI.
+
 **Key rotation.** Every customer-managed key the catalog creates (for
-Kubernetes Secrets and for backups, and any a stack adds through a catalog
-input) rotates automatically, every `kms_rotation_days` (a shared input,
-D3, default 365; the `soc2` profile requires 365 or less). The plan layer
-checks it:
+Kubernetes Secrets, node disks and volumes, and backups, and any a stack
+adds through a catalog input) rotates automatically, every
+`kms_rotation_days` (a shared input, D3, default 365; the `soc2` profile
+requires 365 or less). The plan layer checks it:
 
 - **AWS:** `enable_key_rotation` with `rotation_period_in_days` on each KMS
   key. EKS Secrets encryption and S3 keep working across rotations, since
@@ -1298,6 +1334,8 @@ workspace and the GCP `_Default` bucket.
   doesn't pass one.
 - **The no-internet CI job needs an image list per k3s release** (D7). A
   k3s bump that needs a new system image fails until the list is updated.
+- **Disk keys are fixed at creation on AKS and GKE.** Changing a cluster's
+  disk key there means rebuilding the cluster and restoring it (D12).
 - **Rotated keys keep their old versions.** Data encrypted under an earlier
   version stays readable only while that version is enabled, so versions
   are destroyed by a reviewed step, never automatically (D13).
@@ -1398,7 +1436,8 @@ workspace and the GCP `_Default` bucket.
    and GKE and the Azure Policy custom definitions for AKS, the platform
    parity constraints for the emulators (D7), the
    constraint library (Pod Security labels, RBAC, pods, default-deny network
-   policy, the namespace-origin and unique-ingress-host rules, and the
+   policy, the namespace-origin, unique-ingress-host and StorageClass rules,
+   and the
    `velero` exemption), the `k8s/namespaces` component with quotas and
    limit ranges, the External
    Secrets Operator components, in-cluster deny tests on all three
@@ -1431,10 +1470,6 @@ Each question says when it must be settled: before a PR in the
 implementation plan, or deferred to a later ADR. This ADR can be accepted
 once every "before PR" question is decided or explicitly deferred.
 
-- **Customer-managed keys beyond Secrets:** *Before PR 3.* Kubernetes Secrets
-  are encrypted with customer-managed keys on all three clouds (D13). Should
-  node boot disks and persistent volumes use them too (GKE Level 2 items; EBS
-  and managed-disk equivalents), at the cost of key management in every region?
 - **Organization tier (ADR 0002):** *Deferred to ADR 0002.* Rewrite
   `organization`, `organizational-unit`, `account` and `account-map` as owned
   components, or retire them and leave account structure to adopters?

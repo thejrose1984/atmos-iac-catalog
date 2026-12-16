@@ -31,7 +31,7 @@ requirements are:
    results.
 4. **Engine-neutral.** Everything works on **both Terraform and OpenTofu**, and
    CI tests that.
-5. **Providers pinned at their latest stable release.**
+5. **Providers and engines pinned at their latest stable release.**
 6. **CI/CD runs only against cloud emulators** (the Floci family: Floci for
    AWS, floci-az, floci-gcp), never against live cloud accounts.
 7. **Dependabot raises remediation PRs automatically**, and every one still
@@ -417,7 +417,7 @@ resolve under `stacks/`.
   regenerated, so CI gives each engine its own working copy and runs
   `init` there.
 
-### D5. Providers pinned at the latest stable release
+### D5. Providers and engines pinned at the latest stable release
 
 - Each provider gets one catalog-wide constraint with its floor at the latest
   stable minor and its ceiling at the next major: `aws ~> 6.75`,
@@ -435,6 +435,21 @@ resolve under `stacks/`.
   - A new major is adopted in its own PR once the D7 checks pass on it.
   - Trailing behind is allowed only through a `compliance/exceptions.yaml`
     entry with an owner and an expiry.
+- **The engines follow the same rule.** Terraform and OpenTofu are pinned
+  to an exact patch of their latest stable minor in `.tool-versions` (the
+  Atmos toolchain accepts only exact versions), and each component's
+  `required_version` floors sit at that minor (D4). PR 1 moves the pins from
+  Terraform 1.14.9 and OpenTofu 1.12.3 to the then-latest patches: on
+  2026-12-15 those were Terraform 1.17.3 and OpenTofu 1.13.11 (each
+  project's GitHub releases). Terraform had published no 1.14 release since
+  1.14.9 in April, and OpenTofu 1.12.3 was ten patches behind its own minor.
+  - Patch releases arrive through `upstream-drift` (below) and are bumped
+    routinely.
+  - A new minor is adopted in its own PR once the D7 checks pass on both
+    engines; D4's rule that components use only HCL both engines support
+    is what keeps the two engines' minors independent.
+  - Trailing behind is allowed only through an exception with an owner and
+    an expiry, as for providers.
 - **Every tool is pinned, not only the engines.** `.tool-versions` holds an
   exact version of each CLI that the Make targets and CI run: Terraform,
   OpenTofu, helmfile, Helm, kubectl, OPA, tflint, Trivy and the Velero CLI.
@@ -1314,6 +1329,9 @@ workspace and the GCP `_Default` bucket.
    - the `ci/workflows.rego` no-live-accounts rule, with its tests;
    - legacy components raised to AWS `~> 6.75` through their override files;
    - the provider-currency check in `upstream-drift`;
+   - the engines moved to their latest stable patches, with the
+     `versions.tf`/`opentofu.tofu` checks and the mocked test rerun on them
+     (D4, D5);
    - every CLI pinned in `.tool-versions` and installed by the Atmos
      toolchain, with each checked against the Aqua registry, and
      `upstream-drift` watching every pin and Atmos releases (D5);
@@ -1386,9 +1404,6 @@ once every "before PR" question is decided or explicitly deferred.
   are encrypted with customer-managed keys on all three clouds (D13). Should
   node boot disks and persistent volumes use them too (GKE Level 2 items; EBS
   and managed-disk equivalents), at the cost of key management in every region?
-- **Engine pins:** *Before PR 1.* Should the engines follow the same
-  latest-stable rule as the providers? The pins are Terraform 1.14.9 and
-  OpenTofu 1.12.3, while Terraform 1.15 and OpenTofu 1.13 are GA.
 - **Organization tier (ADR 0002):** *Deferred to ADR 0002.* Rewrite
   `organization`, `organizational-unit`, `account` and `account-map` as owned
   components, or retire them and leave account structure to adopters?

@@ -343,6 +343,7 @@ components:
         alert_destination: ""           # D15: SNS topic, action group or notification channel
         threat_detection: ""            # D15: guardduty, defender, scc or another named service
         audit_log_export: ""            # D15: destination outside the cluster's account
+        image_signing: {}               # D16: verifiers and trusted keys or certificates
         namespaces: {}         # D6, D13: name -> owner group, quota, limits
         break_glass_group: ""  # D13: cluster-admin, alerted on use
         zone_count: 3          # D12
@@ -459,8 +460,8 @@ resolve under `stacks/`.
     an expiry, as for providers.
 - **Every tool is pinned, not only the engines.** `.tool-versions` holds an
   exact version of each CLI that the Make targets and CI run: Terraform,
-  OpenTofu, helmfile, Helm, kubectl, OPA, tflint, Trivy, the Velero CLI and
-  `promtool`.
+  OpenTofu, helmfile, Helm, kubectl, OPA, tflint, Trivy, the Velero CLI,
+  `promtool`, `cosign` and `notation`.
   The Atmos toolchain installs them from the Aqua registry, so local runs
   and CI use the same binaries. PR 1 confirms each is in that registry; one
   that isn't is installed in CI by a pinned, checksum-verified download, as
@@ -537,7 +538,7 @@ physical security.
 | CC6.4, CC6.5: physical access, disposal of assets | adopter | nothing; the provider's report covers the data centers |
 | CC6.6: boundary protection | catalog | no public interfaces (D14), private networking and endpoints, NAT, deny-all default security groups (D2, D11), default-deny network policies (below) |
 | CC6.7: data in transit | shared | encrypted cloud APIs and backup traffic, and TLS on the internal Gateways (D14); encryption between services is the adopter's |
-| CC6.8: unauthorized or malicious software | shared | allowed registries, Pod Security `restricted`, Gatekeeper; image signing is open (open questions) |
+| CC6.8: unauthorized or malicious software | shared | allowed registries, digest-pinned images and signature verification (D16), Pod Security `restricted`, Gatekeeper; signing the adopter's images and protecting the signing keys are the adopter's |
 | CC7.1: configuration and vulnerability detection | catalog | the control list as the configuration standard, plan rules, Gatekeeper audit, Dependabot and Trivy (D10) |
 | CC7.2: monitoring for anomalies | shared | control-plane audit logs with retention (D13) and export outside the cluster's account, baseline alerts on each cloud's managed Prometheus, and room for the adopter's threat detection, which SOC 2 stacks must name (D15) |
 | CC7.3–CC7.5: incident evaluation, response, recovery | shared | restore runbooks and scripts (D12); incident response is the adopter's |
@@ -586,7 +587,9 @@ Choices inside D6:
   changes without the rules being reviewed.
 - **Image-source rules don't assume a cache.** The Gatekeeper allowed-registries
   constraint takes its list from stack config. That list holds the upstream
-  registries, plus the cache endpoint only when D9 is turned on.
+  registries, plus the cache endpoint only when D9 is turned on. Where an
+  image comes from and whether it can be trusted are separate checks: D16
+  verifies digests and signatures whichever registry serves the image.
 - **Default-deny network policy (CC6.6).** Each cluster component turns on
   NetworkPolicy enforcement: Auto Mode's network policy controller on
   EKS, Azure CNI Overlay powered by Cilium on AKS Automatic, and Dataplane
@@ -827,8 +830,8 @@ prerequisite for a working or compliant cluster.
     list (D6).
 - **Not a SOC 2 control here.** The cache helps with availability and supply
   chain, but the catalog doesn't claim it for any criterion. Image provenance
-  is enforced through the allowed-registries constraint whether or not a cache
-  is used.
+  is enforced through the allowed-registries constraint and the digest and
+  signature checks (D16) whether or not a cache is used.
 
 ### D10. Dependabot raises remediation PRs; people approve them
 
@@ -847,7 +850,7 @@ a scanner (below) is what detects that a fix is needed.
 | `github-actions` | workflow actions (already configured) | yes |
 | `terraform` | `required_providers` in every catalog-owned component's `versions.tf` | no: version updates |
 | `docker-compose` | emulator images, pinned in `ci/emulators.compose.yaml` instead of inline `docker run` tags | no: version updates |
-| `helm` | Gatekeeper, Velero and External Secrets Operator, each as a local wrapper `Chart.yaml` that depends on the upstream chart and that its helmfile component deploys. Dependabot also bumps the images the charts reference, including Velero's plugin images | no: version updates |
+| `helm` | Gatekeeper, Ratify (D16), Velero and External Secrets Operator, each as a local wrapper `Chart.yaml` that depends on the upstream chart and that its helmfile component deploys. Dependabot also bumps the images the charts reference, including Velero's plugin images | no: version updates |
 | any tooling ecosystem we add (for example `gomod` for test helpers, `pip` for scripts) | | yes |
 
 Rules:
@@ -870,8 +873,8 @@ cooldown.
 **Detection.** Because the advisory database is blind to these ecosystems, a
 Trivy job scans on every PR and daily on `main`:
 
-- the emulator, Gatekeeper, Velero (server, plugins, node agent) and
-  External Secrets Operator images, for CVEs;
+- the emulator, Gatekeeper, Ratify, Velero (server, plugins, node agent)
+  and External Secrets Operator images, for CVEs;
 - the catalog-owned HCL, for misconfiguration.
 
 A CVE rated HIGH or CRITICAL with a fixed version available fails the job.
@@ -1358,7 +1361,7 @@ The catalog ships a baseline of alerts, all routed to the stack's
 - backups that fail or don't complete in time, and an unavailable backup
   location (D12);
 - use of the break-glass group (D13);
-- Gatekeeper audit violations (D6);
+- Gatekeeper audit violations (D6), and Ratify failing to answer (D16);
 - Gateway certificates close to expiry (D14);
 - namespace quotas close to their limits (D6);
 - the API server reporting errors.
@@ -1406,6 +1409,98 @@ incidents (CC7.3–CC7.5) is the adopter's process.
 k3s with no managed Prometheus or threat detection, so CI tests the plan
 and stack rules, and runs the alert rules through `promtool` unit tests.
 
+### D16. Image signing and digest pinning
+
+**One verifier on all three clouds: Ratify behind Gatekeeper.** None of the
+platforms offers a native check that blocks unsigned images and fits the
+single constraint library (D6). Each cloud's documentation was checked on
+2026-12-15:
+
+- **EKS** has no built-in image signature check.
+- **AKS Image Integrity** is a preview, audit-only, and supports only
+  Notation signatures. Microsoft says it isn't for production and will
+  change at general availability. Microsoft also documents Ratify with a
+  custom Azure Policy definition whose effect is `deny`.
+- **GKE Binary Authorization's** Sigstore check runs as continuous
+  validation. That logs non-conforming Pods after they are deployed, and it
+  works only with Artifact Registry.
+
+Ratify is a CNCF sandbox project that serves Gatekeeper as an external data
+provider, and it verifies both cosign (Sigstore) and Notation signatures.
+Gatekeeper's documentation lists it as a community provider. The catalog
+installs Ratify through a helmfile component, `k8s/ratify`, in
+`gatekeeper-system`. A catalog constraint asks Ratify about every
+container, init container and ephemeral container image:
+
+- **EKS and GKE** use the catalog's own Gatekeeper.
+- **AKS Automatic** uses Ratify with the Azure Policy add-on's Gatekeeper,
+  through a custom Azure Policy definition with effect `deny`. That is the
+  same delivery path as the rest of the library (D6). The audit-only Image
+  Integrity preview isn't used.
+- **GKE Binary Authorization** is optional on GKE, as a second, post-deploy
+  signal for adopters who use Artifact Registry. It isn't the enforcement
+  point.
+
+The pin stays on Ratify's 1.x chart (1.4.7, October 2026). The 2.0
+Gatekeeper-provider chart is still a beta (2.0.0-beta.3), and `upstream-drift`
+tracks it until a stable 2.0 is released. Moving to it is its own PR (D5).
+
+**Rules on SOC 2 stacks** (enforcement is `deny`; elsewhere it is `warn`,
+as in D6):
+
+- **Images are referenced by digest.** The gatekeeper-library
+  `K8sImageDigests` constraint denies a tag-only reference, because a tag
+  can be moved to another image and a digest can't. The catalog's wrapper
+  charts (D10) pin their images by digest for the same reason.
+- **Images must be signed by a key the stack trusts.** `image_signing` (D3)
+  lists the verifiers (`cosign`, `notation` or both) and, for each, the
+  public keys or certificates, held in a ConfigMap, never a private key. A
+  stack rule fails a SOC 2 stack whose `image_signing` is empty.
+- **The adopter signs its own images.** Its CI signs every image after the
+  build with a key in the cloud's key service: AWS Signer or a KMS key, Key
+  Vault, or Cloud KMS. Signing, key custody and who may sign are the
+  adopter's; the adopter guide shows the three setups.
+- **Catalog and platform images are trusted by digest.** The images the
+  catalog's components deploy (Gatekeeper, Ratify, Velero and its plugins,
+  External Secrets Operator) are listed by digest in
+  `compliance/trusted-images.yaml`. Where upstream publishes a signature,
+  CI verifies it with `cosign` or `notation` before a digest is added. Where
+  it doesn't, the digest is reviewed in the bump PR. An adopter who mirrors
+  them may instead re-sign them with its own key. The platforms' own system
+  namespaces (`kube-system` and the platform agents' namespaces) are
+  excluded, because the provider manages those images.
+- **If Ratify can't answer, the image is denied.** On SOC 2 stacks the
+  constraint fails closed. Ratify therefore runs with at least two replicas
+  spread across zones, a PodDisruptionBudget and its verification cache.
+  `gatekeeper-system` and `kube-system` are excluded so that the verifier
+  can always restart. A failing verifier is a baseline alert (D15).
+
+**Public registries stay allowed, and integrity doesn't depend on where an
+image is pulled from.** Clusters pull over NAT from the registries in the
+allowed-registries list (D6), outbound only, so D14's rule against public
+interfaces holds. Requiring the pull-through cache on SOC 2 stacks would
+contradict D9, since the cache needs a credential the catalog can't create.
+The digest and signature rules give the same assurance whether or not the
+cache is on. An adopter who wants no public registry at all lists only its
+private registry or the cache endpoint in the allowed registries. The
+existing constraint then enforces it with no catalog change.
+
+**CI proves verification on the emulators.** The in-cluster tests (PR 6)
+push a test image to a local OCI registry container, sign it with a
+throwaway key using `cosign` and `notation`, and check on each emulator's k3s
+cluster that:
+
+- the signed digest is admitted;
+- an unsigned image, a tag-only reference and an image signed by an
+  untrusted key are each denied;
+- an image is denied while Ratify is unavailable.
+
+The registry image is pinned in `ci/emulators.compose.yaml` and preloaded
+for the no-internet job (D7). A verifier the registry can't serve is an
+emulator gap with an expiry. The AKS Azure Policy path can't run on
+floci-az (D6), so it is a first-deployment check (D12), and so is Ratify's
+high-availability setup on each serverless platform.
+
 ## Consequences
 
 ### Positive
@@ -1429,6 +1524,8 @@ and stack rules, and runs the alert rules through `promtool` unit tests.
 - Every setting CIS Level 1 needs is a component input, so adopters
   audited against CIS turn it on without forking component code, and the
   catalog itself needs no CIS account.
+- One signature check on all three clouds, enforced at admission, with the
+  same tests on every emulator (D16).
 
 ### Negative / risks
 
@@ -1506,6 +1603,12 @@ and stack rules, and runs the alert rules through `promtool` unit tests.
   are destroyed by a reviewed step, never automatically (D13).
 - **Tools Dependabot can't see wait on a person.** CLI and Atmos bumps
   arrive as `upstream-drift` issues, not PRs (D5, D10).
+- **Ratify is a CNCF sandbox project on the admission path.** Because the
+  signature check fails closed, a Ratify outage blocks new pods outside the
+  excluded namespaces, and the 2.0 rewrite is still in beta (D16).
+- **Digest pinning adds bump work.** Every catalog image change updates
+  `compliance/trusted-images.yaml`, and adopters must deploy by digest
+  (D16).
 - Without the opt-in cache, clusters pull straight from upstream registries.
   They are exposed to upstream rate limits and outages, and private clusters
   need egress to those registries.
@@ -1528,6 +1631,13 @@ and stack rules, and runs the alert rules through `promtool` unit tests.
   Rego can then be shared across all three layers.
 - **Managed policy add-ons (AKS Azure Policy, GKE Policy Controller).**
   Rejected because they split the policy library. EKS has no equivalent.
+- **Each cloud's native image signing** (AKS Image Integrity, GKE Binary
+  Authorization). Rejected as the enforcement point. Image Integrity is an
+  audit-only preview, Binary Authorization's Sigstore check runs after
+  deploy and needs Artifact Registry, and EKS has neither (D16).
+- **Sigstore's policy-controller.** Rejected because it is a second
+  admission webhook with its own policy language, outside the OPA library,
+  and it verifies only Sigstore signatures (D16).
 - **Terraform only.** Rejected by requirement 4.
 - **Fork-only or vendor-only adoption.** Rejected by requirement 8. Forking
   suits teams that want the whole IDP, policies and CI included; vendoring
@@ -1609,6 +1719,9 @@ and stack rules, and runs the alert rules through `promtool` unit tests.
    limit ranges, the `k8s/gateway` component with the D14 Gatekeeper rules,
    the baseline alert rules with their `promtool` tests and per-cloud
    delivery (D15), the agent exemptions for threat detection (D15),
+   the `k8s/ratify` component, the digest and signature constraints with
+   their Azure Policy definitions, `compliance/trusted-images.yaml` and the
+   signing tests on all three emulators (D16),
    the External
    Secrets Operator components, in-cluster deny tests on all three
    emulators (D13).
@@ -1651,16 +1764,6 @@ once every "before PR" question is decided or explicitly deferred.
   stack.
 - **DNS failover component:** *Before PR 8, since `warm-standby` relies on it.*
   Ship one per cloud, or leave DNS to adopters?
-- **Public registries over NAT (CC6.6, CC6.8):** *Before PR 7.* D14 leaves
-  no inbound interface, but clusters still pull images from public
-  registries outbound through NAT unless the pull-through cache (D9) is on.
-  Should SOC 2 stacks require the cache, or a private registry, so that
-  clusters reach no public registry at all?
-- **Image signing (CC6.8, CC7.1):** *Before PR 6.* Today only the registry is
-  checked. Should SOC 2 stacks require signed images or digest-pinned
-  references, through GKE Binary Authorization, AKS Image Integrity, or a
-  verifier such as Sigstore's policy-controller or Ratify with Gatekeeper on EKS
-  (and on all three, for one mechanism), or should it be the adopter's choice?
 - **Velero on GKE Autopilot:** *Before PR 8.* Will adopters' organizations
   approve a customer-owned allowlist for Velero's node agent, or should the
   catalog default to Backup for GKE for volume data on GCP (D12)?

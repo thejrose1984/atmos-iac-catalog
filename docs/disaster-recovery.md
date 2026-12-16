@@ -233,6 +233,9 @@ about:
 - AKS Automatic created with a disk encryption set, and the CMEK
   StorageClass on GKE Autopilot (ADR D13);
 - the Defender for Containers sensor on AKS Automatic (ADR D15);
+- Ratify's signature check through a custom Azure Policy definition on AKS
+  Automatic, and Ratify's high-availability setup on each platform (ADR
+  D16);
 - the providers' node-configuration statements behind the CIS node items
   (ADR D13).
 

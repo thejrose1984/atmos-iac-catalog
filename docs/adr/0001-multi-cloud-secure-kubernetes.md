@@ -1201,8 +1201,9 @@ workspace and the GCP `_Default` bucket.
   features, deprecations and provider majors all need us to act.
 - **Two models coexist** (owned and legacy vendored) until ADR 0002 resolves
   the Organization tier.
-- One Gatekeeper library on every cloud forgoes the managed add-ons' native
-  portal reporting.
+- **One constraint library, two delivery paths.** Gatekeeper on EKS and GKE
+  and Azure Policy on AKS (D6) must both be built and tested, and GKE gives
+  up Policy Controller's dashboard. AKS still reports in the Azure portal.
 - The CI matrix roughly doubles CI time, and emulator apply adds more.
 - **Emulator fidelity is the ceiling on what CI/CD proves.** A release is
   tested end to end only against emulators. Real-cloud behavior, such as IAM
@@ -1313,6 +1314,11 @@ workspace and the GCP `_Default` bucket.
    - the `ci/workflows.rego` no-live-accounts rule, with its tests;
    - legacy components raised to AWS `~> 6.75` through their override files;
    - the provider-currency check in `upstream-drift`;
+   - every CLI pinned in `.tool-versions` and installed by the Atmos
+     toolchain, with each checked against the Aqua registry, and
+     `upstream-drift` watching every pin and Atmos releases (D5);
+   - the Atmos version floor in `atmos.yaml`, set from Atmos's changelog,
+     and the CI leg that validates and plans on it (D5);
    - the `account-map` `included_paths` fix.
 2. **Policy scaffolding:** `schemas.opa` in `atmos.yaml`, the control catalog,
    the exceptions file, stack-layer Rego with `opa test`, the shared-interface

@@ -1118,8 +1118,9 @@ into a second, and checks the data. The emulators have no CSI snapshots, so
 it uses file-system backup; PR 8 also tries the CSI hostpath driver, which
 supports snapshots, on k3s, so the data mover path is tested too. If that
 doesn't work, the data mover path is an emulator gap with an expiry. Then,
-on every emulator that enforces the cloud's protection (today Floci and floci-gcp), it deletes the backup,
-recovers it with the restore runbook's script, and restores it again. This
+on every emulator that enforces the cloud's protection (today Floci and
+floci-gcp), it deletes the backup, recovers it with the restore runbook's
+script, and restores it again. This
 proves the catalog's backup and restore code works; it is not an adopter's
 SOC 2 evidence (A1.3), which has to come from its own cloud. Emulator gaps
 (floci-az versioning and immutability, floci-gcp bucket recovery, and the

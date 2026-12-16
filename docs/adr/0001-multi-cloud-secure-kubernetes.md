@@ -260,7 +260,12 @@ and security groups and turns on network policy enforcement and its event
 logs, the NodePools that use it, and the setting that turns on Auto Mode's
 network policy controller. A `k8s/eks-auto-mode` helmfile component creates
 them from stack config, and `aws/eks` exposes the outputs they need. The
-exact objects are confirmed against AWS's documentation in PR 3.
+exact objects are confirmed against AWS's documentation in PR 3. Auto Mode
+also has no CSI snapshot controller (AWS's Auto Mode storage guide, checked
+2026-12-15), which Velero's data mover needs (D12): `aws/eks` installs the
+`snapshot-controller` EKS add-on, which supports Auto Mode, and
+`k8s/eks-auto-mode` creates a VolumeSnapshotClass for the Auto Mode
+driver, `ebs.csi.eks.amazonaws.com`.
 
 **AKS Automatic is the one resource not written with typed resources.**
 azurerm 5.16.0 can't create it (no Automatic SKU, and a required system node
@@ -356,11 +361,14 @@ components:
         threat_detection: ""            # D15: guardduty, defender, scc or another named service
         audit_log_export: ""            # D15: destination outside the cluster's account
         image_signing: {}               # D16: verifiers and trusted keys or certificates
+        image_scanning: ""              # D15: inspector, defender, artifact-analysis or another named scanner
         namespaces: {}         # D6, D13: name -> owner group, quota, limits
         break_glass_group: ""  # D13: cluster-admin, alerted on use
         zone_count: 3          # D12
         backup:
           enabled: true        # D12
+          schedule: "0 3 * * *"  # D12: daily; with replication lag, sets the RPO
+          ttl: 720h            # D12: 30 days; the bucket's lock period equals it
         pull_through_cache:
           enabled: false       # D9
 ```
@@ -391,7 +399,7 @@ components/terraform/{aws,azure,gcp}/<component>/   # catalog-owned HCL
   versions.tf  opentofu.tofu                        # providers + engine pins (D4)
   tests/*.tftest.hcl                                # mocked-provider tests (D7)
 components/terraform/<legacy>/component.yaml        # vendored, legacy (D2)
-components/helmfile/k8s/{gatekeeper,velero,namespaces,external-secrets,eks-auto-mode,gateway}/  # D2, D6, D12, D13, D14
+components/helmfile/k8s/{gatekeeper,velero,namespaces,external-secrets,eks-auto-mode,gateway,ratify}/  # D2, D6, D12, D13, D14, D16
 stacks/catalog/{aws,azure,gcp}/<component>.yaml
 stacks/catalog/k8s/{baseline,eks,aks,gke,gatekeeper,velero}.yaml
 stacks/mixins/compliance/{soc2,cis-level1}.yaml     # sets settings.compliance; cis-level1 is opt-in (D13)
@@ -545,13 +553,13 @@ physical security.
 |---|---|---|
 | CC1–CC4: control environment, communication, risk assessment, monitoring of controls | adopter | nothing |
 | CC5: control activities | shared | the control list and its rules (CC5.2, technology controls); the adopter selects and owns them |
-| CC6.1: logical access, encryption at rest | catalog | workload identity, cloud-identity cluster access with local accounts off, private endpoints, customer-managed keys with rotation (D13) |
+| CC6.1: logical access, encryption at rest | catalog | workload identity, cloud-identity cluster access with local accounts off, private endpoints, customer-managed keys with rotation (D13); human sign-in, SSO and MFA are the adopter's identity provider's |
 | CC6.2, CC6.3: granting, changing and removing access | shared | a namespace-scoped owner group per namespace (D6), the break-glass group and the break-glass alert (D13); group membership and access reviews are the adopter's |
 | CC6.4, CC6.5: physical access, disposal of assets | adopter | nothing; the provider's report covers the data centers |
 | CC6.6: boundary protection | catalog | no public interfaces (D14), private networking and endpoints, NAT, deny-all default security groups (D2, D11), default-deny network policies (below) |
 | CC6.7: data in transit | shared | encrypted cloud APIs and backup traffic, and TLS on the internal Gateways (D14); encryption between services is the adopter's |
 | CC6.8: unauthorized or malicious software | shared | allowed registries, digest-pinned images and signature verification (D16), Pod Security `restricted`, Gatekeeper; signing the adopter's images and protecting the signing keys are the adopter's |
-| CC7.1: configuration and vulnerability detection | catalog | the control list as the configuration standard, plan rules, Gatekeeper audit, Dependabot and Trivy (D10) |
+| CC7.1: configuration and vulnerability detection | shared | the control list as the configuration standard, plan rules, Gatekeeper audit, Dependabot and Trivy for the catalog's own images (D10); scanning the adopter's images is the adopter's, and SOC 2 stacks must name the scanner (D15) |
 | CC7.2: monitoring for anomalies | shared | control-plane audit logs with retention (D13) and export outside the cluster's account, baseline alerts on each cloud's managed Prometheus, and room for the adopter's threat detection, which SOC 2 stacks must name (D15) |
 | CC7.3–CC7.5: incident evaluation, response, recovery | shared | restore runbooks and scripts (D12); incident response is the adopter's |
 | CC8.1: change management | shared | for the catalog's own changes, branch protection, required checks and human approval (D10) and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own |
@@ -818,6 +826,17 @@ those components stay as legacy (D2). Moving a live VPC onto `aws/network` is a
 state migration with `import` blocks, not an in-place upgrade. The migration
 guide documents it, and nothing forces it.
 
+**Releases can't be changed after they are published.** Adopters take the
+catalog by tag (D1), and a Git tag can be moved. The repository turns on
+GitHub's immutable releases (GitHub's documentation, checked 2026-12-15):
+once a release is published, its tag stays on its commit and can't be
+deleted while the release exists, a deleted release's tag name can't be
+reused, and GitHub generates a release attestation for the tag and commit.
+Immutability applies only to releases published after it is turned on, so
+PR 1 turns it on before the first release of the new model. The adopter
+guide shows checking a release's attestation, and pinning by commit SHA
+for adopters who prefer it.
+
 ### D9. Registry pull-through caches are opt-in
 
 Pull-through caches are ECR pull-through cache rules, ACR cache rules and
@@ -952,6 +971,15 @@ cut a cluster off.
       regions: a `validation` block rejects them, and a fork that must use
       one builds an AKS Standard cluster with zonal node pools (D1).
   - GCP: Cloud NAT is a regional service and needs no per-zone copies.
+  - **Egress filtering is the adopter's, without a fork.** Network policies
+    hold pods to their declared egress (D6), but nodes and platform
+    components can reach any internet address through NAT. Each network
+    component takes an optional `egress.next_hop` that replaces the NAT
+    default route with the adopter's firewall or transit network (a route
+    to a transit gateway or firewall endpoint on AWS, a user-defined route
+    on Azure, a route to an internal load balancer on GCP). The firewall
+    and its rules are the adopter's. With a next hop set, the private
+    endpoints above still carry the cloud services' traffic.
 - **Less dependence on egress.** The services a cluster needs are reached
   privately: AWS VPC endpoints (ECR, S3, KMS, CloudWatch Logs, STS), Azure
   Private Endpoints (ACR, Key Vault, Storage) and GCP Private Google Access.
@@ -967,8 +995,10 @@ cut a cluster off.
     prefix delegation). AKS uses Azure CNI Overlay and GKE uses VPC-native
     secondary ranges, which keep pod addresses out of the subnet.
 - **Zone-redundant ingress.** Subnets carry what each cloud's load-balancer
-  integration needs (on AWS, the `kubernetes.io/role/internal-elb` and
-  `kubernetes.io/role/elb` tags) so load balancers span every zone.
+  integration needs (on AWS, the `kubernetes.io/role/internal-elb` tag) so
+  internal load balancers span every zone. No subnet carries the
+  `kubernetes.io/role/elb` tag that marks subnets for internet-facing load
+  balancers (D14).
   Region-level failover isn't part of the catalog (D1, D12).
 - **Flow logs and the deny-all default** from D2 apply to every zone's
   subnets.
@@ -1004,7 +1034,8 @@ same procedure covers a lost cluster, a failed upgrade and a lost region:
   apply, not a runbook of manual steps. Recovery stays within the
   adopter's cloud; failing over to a different cloud is out of scope.
 - **Recovery targets are the adopter's.** The catalog sets no RTO or RPO.
-  It exposes the backup schedule, and the RPO the backups give is the
+  It exposes the backup schedule and retention (`backup.schedule`, daily by
+  default, and `backup.ttl`, 30 days, D3), and the RPO the backups give is the
   schedule's interval plus the time the bucket takes to copy them to the
   other region. The restore drill records how long each phase took, so
   the adopter can measure its RTO.
@@ -1059,7 +1090,8 @@ same procedure covers a lost cluster, a failed upgrade and a lost region:
     closing the gaps soft delete leaves.
   - Velero's identity gets object access only, never the bucket's
     configuration, so it can't change the protection.
-  - The lock period equals the backup TTL, and lifecycle rules free storage
+  - The lock period equals `backup.ttl`, which a stack rule checks, and
+    lifecycle rules free storage
     once it passes; on GCS deleted data is billed for the full 90 days.
   - Backups are encrypted with a key that stays usable when the primary
     region is lost.
@@ -1084,7 +1116,9 @@ working.
 real cloud, which the catalog never touches (D7): the node agent's
 exemptions, Gatekeeper on GKE Autopilot and the Azure Policy delivery on AKS
 Automatic (D6), AKS Automatic with a StandardV2 NAT gateway (D11), the
-Defender for Containers sensor on AKS Automatic (D15), disk keys
+Defender for Containers sensor on AKS Automatic (D15), CSI snapshot
+support for Velero's data mover on AKS Automatic and Autopilot (D12), disk
+keys
 on AKS Automatic and the CMEK StorageClass on Autopilot (D13), and the
 providers' node statements behind the CIS node items (D13). The adopter
 guide lists them, each adopter runs them on its first deployment and after
@@ -1418,6 +1452,22 @@ organization-wide services. Instead:
   check (D12), since Microsoft's documentation covers AKS but not
   Automatic by name.
 
+**Image vulnerability scanning is the adopter's, and SOC 2 stacks must name
+it.** Trivy scans the catalog's own images (D10). The adopter's images live
+in its registries, whose scanning (Amazon Inspector for ECR, Defender for
+Containers for ACR, Artifact Analysis for Artifact Registry) is turned on
+for a registry or an organization, like threat detection. The `soc2`
+profile requires `image_scanning` (D3) to name the scanner, and a stack
+rule fails a SOC 2 stack that leaves it empty. This is CIS Level 1 item 5.1
+on all three benchmarks too (D13).
+
+**Application logs are the adopter's.** Container logs can hold
+confidential data (C1), and the defaults differ: AKS Automatic sends them
+to Container Insights, GKE to Cloud Logging, and EKS Auto Mode collects
+none until a log agent is added. The adopter guide lists each cloud's
+default; where they go, their retention and their encryption are the
+adopter's. Control-plane audit logs are the catalog's (D13 and below).
+
 **Audit logs are exported outside the cluster's account.** On SOC 2 stacks,
 `audit_log_export` (D3) names a destination in another account, subscription
 or project that the adopter controls and its SIEM reads, so someone with
@@ -1629,8 +1679,9 @@ high-availability setup on each serverless platform.
   from inside the network to reach the cluster API, Azure state and Key
   Vault, and anything internet-facing needs an edge the adopter builds
   (D14).
-- **Threat detection depends on the adopter.** The catalog can require a
-  SOC 2 stack to name a service, not prove the service is on (D15).
+- **Threat detection and image scanning depend on the adopter.** The
+  catalog can require a SOC 2 stack to name a service, not prove the
+  service is on (D15).
 - **AWS metrics use an AWS-owned key,** because managed Prometheus
   scrapers refuse a customer-managed one (D15).
 - **Disk keys are fixed at creation on AKS and GKE.** Changing a cluster's
@@ -1713,6 +1764,7 @@ high-availability setup on each serverless platform.
    - the `versions.tf` + `opentofu.tofu` convention and its lint;
    - Dependabot configuration, branch protection (required checks plus one
      approval) and the scanners (D10);
+   - immutable releases turned on, before the first release (D8);
    - the engine matrix in `validate` (fmt, validate, test, tflint);
    - the `ci/workflows.rego` no-live-accounts rule, with its tests;
    - legacy components raised to AWS `~> 6.75` through their override files;
@@ -1740,7 +1792,9 @@ high-availability setup on each serverless platform.
    passed on Floci under both engines, and both engines support it. Also the
    Kubernetes version rule and `compliance/k8s-support.yaml` (D5), and the D13
    cluster settings and plan rules for EKS, and the D15 inputs, export and
-   plan rules.
+   plan rules. Also the `snapshot-controller` add-on and the Auto Mode
+   VolumeSnapshotClass (D2), and the optional `egress.next_hop` in each
+   network component (D11).
 4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and an Autopilot `gcp/gke`
    on floci-gcp,
    with the D13 settings and plan rules for GKE, and D15's.

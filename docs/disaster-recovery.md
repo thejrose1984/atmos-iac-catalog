@@ -50,6 +50,10 @@ Persistent volumes are backed up with Velero's CSI snapshot data mover
 (the `EnableCSI` feature), which copies volume data into the backup bucket.
 A plain CSI snapshot stays in its own region and wouldn't survive losing
 it. Each cloud's disk CSI driver gets a VolumeSnapshotClass for Velero.
+On EKS Auto Mode, `aws/eks` installs the `snapshot-controller` add-on,
+since Auto Mode has none, and the VolumeSnapshotClass uses the Auto Mode
+driver, `ebs.csi.eks.amazonaws.com`; snapshot support on AKS Automatic and
+Autopilot is a first-deployment check.
 The node agent still runs, because it hosts the data mover's controllers,
 but with `--node-agent-disable-host-path`: Velero's v1.18 documentation
 says only file-system backup needs the pod-volume `hostPath`. Where a
@@ -266,7 +270,8 @@ them on its first deployment and after each platform change it is told
 about:
 
 - Velero's node agent and data mover pods, with the host path off,
-  under each platform's admission rules;
+  under each platform's admission rules, and CSI snapshot support on AKS
+  Automatic and Autopilot (ADR D12);
 - Gatekeeper on GKE Autopilot, and the Azure Policy delivery of the
   constraint library on AKS Automatic (ADR D6);
 - AKS Automatic with a StandardV2 NAT gateway on a custom virtual network

@@ -39,9 +39,12 @@ requirements are:
 8. **Adopters choose their clouds and how they adopt.** A team can fork the
    repo or vendor its tagged components, and can deploy to one, two or all
    three clouds. Nothing assumes all three.
-9. **HA and DR are part of the cluster design.** Networking and clusters
-   survive the loss of a zone by default, and a cluster can be recovered in
-   another region of the same cloud.
+9. **HA and recoverable backups are part of the cluster design.**
+   Networking and clusters survive the loss of a zone by default. Backups
+   are protected, survive the loss of their region, and restore into a new
+   cluster in any region of the same cloud, a procedure that is tested.
+   Automated regional failover, recovery targets and DNS failover are built
+   in forks (D1, D12).
 10. **Serverless clusters.** The cloud runs, scales and patches the compute;
     nobody using the catalog creates, sizes or patches nodes. Clusters that
     need customer-managed nodes are built in forks (D1), not in the
@@ -180,8 +183,8 @@ exceptions that expire. This ADR adopts that pattern.
 - Both engines work, proven on every PR.
 - No public interfaces: nothing the catalog creates can be reached from the
   internet.
-- No single zone failure takes down a cluster, and recovery to another region
-  is planned and tested, not improvised.
+- No single zone failure takes down a cluster, and restoring a cluster from
+  its backups, in any region, is planned and tested, not improvised.
 
 ## Decision
 
@@ -218,6 +221,15 @@ can sit beside Auto Mode in the same cluster, using the outputs `aws/eks`
 already exposes (cluster name, OIDC issuer, subnets). On AKS and GKE the
 cluster mode is fixed at creation, so a fork that needs nodes writes its own
 AKS Standard or GKE Standard cluster component instead.
+
+**Regional failover belongs in forks too.** A warm standby cluster, DNS
+failover and the adopter's RTO and RPO targets depend on its applications,
+their data replication, its network edge and its business, none of which a
+cluster catalog can decide. A fork builds them in its own paths on top of
+what the catalog ships: the same stack applied with another `environment`,
+backups replicated out of region, and the restore runbooks (D12).
+[`docs/disaster-recovery.md`](../disaster-recovery.md#building-regional-failover-in-a-fork)
+records the per-cloud facts a fork starts from.
 
 **Cloud choice is by import, not by flag.** An adopter deploys to a cloud by
 importing that cloud's catalog entries in its deploy stacks. A cloud it never
@@ -543,7 +555,7 @@ physical security.
 | CC7.2: monitoring for anomalies | shared | control-plane audit logs with retention (D13) and export outside the cluster's account, baseline alerts on each cloud's managed Prometheus, and room for the adopter's threat detection, which SOC 2 stacks must name (D15) |
 | CC7.3–CC7.5: incident evaluation, response, recovery | shared | restore runbooks and scripts (D12); incident response is the adopter's |
 | CC8.1: change management | shared | for the catalog's own changes, branch protection, required checks and human approval (D10) and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own |
-| CC9.1: business disruption | shared | HA by default and DR by rebuild and restore (D12); the adopter sets RTO and RPO |
+| CC9.1: business disruption | shared | HA by default, protected backups and a tested restore into a new cluster (D12); recovery targets, regional failover and continuity planning are the adopter's |
 | CC9.2: vendors and partners | adopter | nothing |
 | A1.1: capacity | shared | serverless compute the platform scales, and per-namespace quotas and limit ranges (D6); cloud quotas and capacity planning are the adopter's |
 | A1.2: backup and recovery infrastructure | catalog | Velero, protected and replicated backup storage, surviving state (D12) |
@@ -952,7 +964,7 @@ cut a cluster off.
 - **Zone-redundant ingress.** Subnets carry what each cloud's load-balancer
   integration needs (on AWS, the `kubernetes.io/role/internal-elb` and
   `kubernetes.io/role/elb` tags) so load balancers span every zone.
-  Region-level failover is done in DNS (D12), not in the network component.
+  Region-level failover isn't part of the catalog (D1, D12).
 - **Flow logs and the deny-all default** from D2 apply to every zone's
   subnets.
 
@@ -978,22 +990,22 @@ the decisions.
   `gatekeeper-library` templates where they exist and catalog-owned templates
   where they don't.
 
-**DR (region failure) means rebuild in another region, then restore.**
+**Recovery means rebuilding the cluster and restoring its backups.** The
+same procedure covers a lost cluster, a failed upgrade and a lost region:
 
-- **The DR region is another stack.** The same catalog imports with a
-  different `environment` (for example `use1` and `usw2`) produce a second
-  network and cluster from the same code, so recovery is an `atmos` apply, not
-  a runbook of manual steps. DR stays within the adopter's cloud. Failing over
-  to a different cloud is out of scope.
-- **Recovery modes,** set per stack:
-  - `backup-restore` (default): the DR cluster is created when needed and
-    workloads are restored from backup. RTO is hours, and RPO equals the
-    backup schedule.
-  - `warm-standby` (opt-in): the DR cluster runs all the time at reduced
-    size, and DNS failover moves traffic to it. RTO is minutes, at the cost
-    of a second running cluster.
-  - Active-active across regions is out of scope. It depends on how each
-    application replicates its data, which a cluster catalog can't decide.
+- **A new cluster comes from the same stack.** The catalog imports with
+  another `environment` (for example `use1` and `usw2`) produce a second
+  network and cluster from the same code, so rebuilding is an `atmos`
+  apply, not a runbook of manual steps. Recovery stays within the
+  adopter's cloud; failing over to a different cloud is out of scope.
+- **Recovery targets are the adopter's.** The catalog sets no RTO or RPO.
+  It exposes the backup schedule, and the RPO the backups give is the
+  schedule's interval plus the time the bucket takes to copy them to the
+  other region. The restore drill records how long each phase took, so
+  the adopter can measure its RTO.
+- **Regional failover is fork territory (D1).** A warm standby cluster,
+  DNS failover and active-active designs depend on the applications and
+  their data, so a fork builds them. The catalog creates no DNS records.
 - **Velero on every cloud,** installed by an Atmos helmfile component like
   Gatekeeper and for the same reason: one backup tool and one restore
   procedure on every cloud, instead of AWS Backup, Azure Backup for AKS and
@@ -1033,9 +1045,6 @@ the decisions.
   stacks keep state in a backend in their own region, so losing the primary
   region doesn't block applying the DR stack. Backends are versioned and
   replicated to the other region, so the primary's state isn't lost either.
-- **DNS failover** is how traffic moves between regions: health-checked
-  records in Route 53, Traffic Manager or Front Door, or Cloud DNS. The
-  catalog documents the pattern. A DNS component is deferred (open questions).
 - **Failed backups raise an alert (A1.2, CC7.2).** The Velero component ships
   Prometheus alert rules for a schedule that hasn't completed in time, a
   failed or partly failed backup, and an unavailable backup location. They
@@ -1573,8 +1582,9 @@ high-availability setup on each serverless platform.
   exists for sandboxes, but SOC 2 stacks pay the full cost.
 - **Forks carry merge work.** The path split (D1) keeps upstream releases
   conflict-free only while adopters stay out of upstream-owned files.
-- **Recovery with `backup-restore` takes hours.** Adopters with tighter RTOs
-  need `warm-standby` and its second running cluster.
+- **Recovery takes as long as a rebuild and a restore,** likely hours.
+  Adopters with tighter targets build regional failover in a fork (D1,
+  D12).
 - **CIS is left to adopters.** An adopter audited against CIS builds and
   maintains its own mapping, which needs a CIS account, and its own
   evidence. kube-bench has no profile for the EKS Auto Mode, AKS Automatic
@@ -1650,8 +1660,14 @@ high-availability setup on each serverless platform.
 - **Cross-cloud DR** (fail over from one cloud to another). Rejected: it
   forces every adopter onto two clouds, and requirement 8 lets them choose
   one.
-- **Active-active across regions as the default.** Rejected: it depends on
-  application data replication, which the catalog doesn't own.
+- **Regional failover in the catalog** (a warm standby mode, a DNS
+  failover component, active-active across regions, catalog RTO and RPO
+  targets). Rejected and left to forks (D1). Each depends on the
+  applications' data replication and the adopter's targets, which the
+  catalog doesn't own. Under D14 failover would also use private DNS, and
+  Azure has no health-checked failover for private records: Traffic
+  Manager can't probe private addresses, and Front Door is a public edge
+  (checked 2026-12-15).
 - **Per-pod serverless (EKS on Fargate, AKS virtual nodes).** Rejected:
   neither enforces Kubernetes network policies, neither runs DaemonSets
   (so no Velero node agent), Fargate has no EKS Pod Identity, and AKS
@@ -1758,12 +1774,6 @@ once every "before PR" question is decided or explicitly deferred.
   components, or retire them and leave account structure to adopters?
 - **Foundation tiers on Azure and GCP:** *Deferred to a later ADR.* A follow-up
   ADR, or an adopter concern?
-- **RTO and RPO targets:** *Before PR 8.* What recovery time and data loss must
-  the default meet? The draft assumes hours (`backup-restore`), with
-  `warm-standby` for tighter targets, and leaves the backup schedule to each
-  stack.
-- **DNS failover component:** *Before PR 8, since `warm-standby` relies on it.*
-  Ship one per cloud, or leave DNS to adopters?
 - **Velero on GKE Autopilot:** *Before PR 8.* Will adopters' organizations
   approve a customer-owned allowlist for Velero's node agent, or should the
   catalog default to Backup for GKE for volume data on GCP (D12)?

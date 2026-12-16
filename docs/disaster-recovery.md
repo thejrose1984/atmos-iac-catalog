@@ -1,9 +1,10 @@
 # Disaster recovery design
 
 The design detail behind [ADR 0001](adr/0001-multi-cloud-secure-kubernetes.md),
-decision D12. The ADR records the decisions: HA by default, DR by rebuilding
-in another region and restoring with Velero, protected backups, restore
-drills and the policy rules. This note records how the components meet them.
+decision D12. The ADR records the decisions: HA by default, recovery by
+rebuilding the cluster from its stack and restoring with Velero, protected
+backups, restore drills and the policy rules. Regional failover is built in
+forks (ADR D1). This note records how the components meet them.
 It can change as the components are built, but a change that contradicts D12
 needs a new ADR. The runs this design relies on are in
 [the evidence file](adr/0001-evidence.md).
@@ -208,15 +209,43 @@ to just before the delete:
 The Velero component ships the drill as a script:
 
 1. Restore the latest backup of each protected namespace into a temporary
-   namespace of the DR cluster, or a temporary cluster in `backup-restore`
-   mode.
+   cluster built from the stack in another region, or into a temporary
+   namespace of an existing cluster.
 2. Check the workload's own health probe.
-3. Record the result and the backup's age.
+3. Record the result, the backup's age, and how long the apply, the
+   cluster's readiness and the restore each took, which gives the adopter a
+   measured RTO.
 4. Clean up.
 
 The `soc2` profile requires a drill schedule (quarterly by default), and the
 adopter keeps the records for the audit period, for example in the backup
 bucket under its own retention.
+
+## Building regional failover in a fork
+
+The catalog ships no warm standby cluster, DNS failover or recovery
+targets (ADR D1, D12). A fork that needs them builds them in its own paths,
+starting from a second deploy stack with another `environment` that runs
+all the time. These facts were checked on 2026-12-15:
+
+- **The RPO the backups give** is the backup interval plus replication
+  lag. S3 Replication Time Control has a 15-minute SLA, GCS turbo
+  replication targets 15 minutes, and Azure geo-replication has no SLA.
+- **Failover uses private DNS,** since nothing may be public (ADR D14):
+  - **AWS:** Route 53 failover records work in private hosted zones.
+    Route 53's private endpoint health checks run from inside the VPC and
+    check a private address directly, and a health check on a CloudWatch
+    alarm is the older way. The private endpoint check was announced in
+    late 2026, so confirm it in the fork's region.
+  - **GCP:** Cloud DNS failover and geolocation policies health-check
+    internal load balancers, including the `gke-l7-rilb` Gateway's, in
+    private zones, using the load balancers' own health checks.
+  - **Azure:** private DNS has no health-checked failover. Traffic Manager
+    can't probe private addresses, and Front Door is a public edge, so a
+    fork changes the Private DNS record with a script, run by hand or by
+    its alerting.
+- **Short TTLs on the failover records** (60 seconds, for example) count
+  toward the RTO, and the fork's drills should include a failover.
 
 ## First-deployment checks
 

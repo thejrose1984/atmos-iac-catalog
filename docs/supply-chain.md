@@ -23,8 +23,29 @@ Each cloud's documentation, checked 2026-12-15:
   works only with Artifact Registry.
 
 Gatekeeper's documentation lists Ratify as a community external data
-provider. Its current release is 1.4.7 (October 2026); the 2.0
-Gatekeeper-provider chart is still a beta (2.0.0-beta.3).
+provider. Its current release is 1.4.9 (2026-11-26, chart 1.15.10); the
+latest 2.0 pre-release is v2.0.0-beta.2 (2026-09-18), from Ratify's GitHub
+releases, checked 2026-12-15.
+
+## Chart settings
+
+The run on Floci
+([evidence](adr/0001-evidence.md#ratify-with-gatekeeper-on-floci-2026-12-15))
+settled these, against the chart's defaults:
+
+| Setting | Default | Catalog |
+|---|---|---|
+| `provider.enableMutation` | `true` | `false`: `K8sImageDigests` must see tags, and an outage must not reach unconstrained namespaces |
+| `replicaCount` | 1 | 2 or more, spread across zones, with a PodDisruptionBudget |
+| `featureFlags.RATIFY_EXPERIMENTAL_HIGH_AVAILABILITY` | `false` | `false`: two replicas work without it |
+| `cosign.tLogVerify` | `true` | `false` unless the adopter uses Rekor or keyless signing |
+| `cosignKeys`, `notationCerts` | empty | from `image_signing` |
+| `featureFlags.RATIFY_CERT_ROTATION` | `false` | `true`, so the provider's TLS certificates rotate |
+
+The constraint is Ratify's own `RatifyVerification` template
+(`library/default/template.yaml` at the pinned release), which checks
+containers, init containers and ephemeral containers and denies on a
+system error, which is what makes it fail closed.
 
 ## Signing
 

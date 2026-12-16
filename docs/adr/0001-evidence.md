@@ -325,3 +325,34 @@ None of Floci, floci-az or floci-gcp starts k3s (1.37) with
 pod-to-pod traffic, by Service name and by pod IP. Adding an allow policy
 for one labelled client (to the server, plus DNS) let that client through
 and kept a second client blocked.
+
+## Ratify with Gatekeeper on Floci (2026-12-15)
+
+One EKS cluster on Floci (k3s v1.36.0+k3s1), with Gatekeeper 3.24.0 (chart
+`validatingWebhookFailurePolicy=Fail`, external data on) and Ratify 1.4.9
+(chart 1.15.10, cosign verifier with one public key, transparency-log check
+off, Notation off, plain HTTP to the registry). A `registry:2` container on
+the cluster's Docker network held three images, pushed from the host;
+cosign v2.6.6 signed one with the trusted key and one with a second key,
+with no transparency-log upload. Ratify's `RatifyVerification` template
+(from the v1.4.9 tag) and gatekeeper-library's `K8sImageDigests` were
+applied as `deny` constraints on one namespace, and each case created a
+real pod there.
+
+| Case | Ratify mutation on | Ratify mutation off |
+|---|---|---|
+| signed image, by digest | admitted | admitted |
+| unsigned image, by digest | denied: `failed to verify the artifact` | denied: same |
+| image signed by an untrusted key, by digest | denied: same | not rerun |
+| signed image, tag only | **admitted**: the pod's image was rewritten to the verified digest | denied by `K8sImageDigests`: `uses an image without a digest` |
+| any image with Ratify scaled to 0 | denied by the mutating webhook (`failed to send external data request`) | denied by the constraint: `System error calling external data provider` |
+| pod in a namespace with no constraint, Ratify scaled to 0 | **denied** by the mutating webhook | admitted |
+
+- Ratify's chart creates Gatekeeper `Assign` mutators for Pods, workloads
+  and CronJobs, matching every namespace except `gatekeeper-system`,
+  `kube-system` and `dapr-system`, with `failurePolicy: Fail`.
+- With mutation off and `replicaCount=2`, without the experimental
+  high-availability flag, verification gave the same results.
+- Notation was not tested.
+- Images: `floci/floci@sha256:a1e100040c39…`, `registry@sha256:a3d8aaa63ed8…`,
+  `gcr.io/projectsigstore/cosign@sha256:c0a27beac000…`.

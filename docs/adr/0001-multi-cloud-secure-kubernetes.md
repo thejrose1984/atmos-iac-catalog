@@ -1523,7 +1523,15 @@ as in D6):
 
 - **Images are referenced by digest** (`K8sImageDigests`), because a tag
   can be moved and a digest can't. The catalog's wrapper charts (D10) pin
-  their images by digest too.
+  their images by digest too. Ratify's tag-to-digest mutation, on by
+  default in its chart, is turned off (`provider.enableMutation: false`):
+  it rewrites a tag to the digest it verified before `K8sImageDigests`
+  runs, so tag-only references are never denied, and it rewrites
+  Deployment and CronJob specs, which a GitOps or Terraform diff then
+  fights. Its mutators also fail closed in every namespace but
+  `gatekeeper-system` and `kube-system`, so with it on, a Ratify outage
+  blocks pods even where no Ratify constraint applies
+  ([evidence](0001-evidence.md#ratify-with-gatekeeper-on-floci-2026-12-15)).
 - **Images must be signed by a key the stack trusts.** `image_signing` (D3)
   lists the verifiers and their public keys or certificates, never a
   private key, and a stack rule fails a SOC 2 stack that leaves it empty.
@@ -1537,7 +1545,14 @@ as in D6):
 - **If Ratify can't answer, the image is denied.** Ratify runs with at
   least two replicas across zones and a PodDisruptionBudget, and
   `gatekeeper-system` and `kube-system` are excluded so that the verifier
-  can always restart. A failing verifier is a baseline alert (D15).
+  can always restart. Two replicas work without Ratify's experimental
+  high-availability mode, each with its own cache, so that mode isn't
+  used. A failing verifier is a baseline alert (D15).
+- **Signatures come from keys, without the public transparency log.**
+  Adopters sign with keys in their cloud's key service, so `image_signing`
+  turns cosign's transparency-log check off by default; uploading to the
+  public Rekor log would publish image names and digests. An adopter that
+  uses Rekor or keyless signing turns it on.
 
 **Public registries stay allowed, and integrity doesn't depend on where an
 image is pulled from.** Clusters pull outbound over NAT, so D14 holds.
@@ -1549,7 +1564,10 @@ in the allowed registries (D6).
 
 **CI proves verification on the emulators** (PR 6): a signed test image is
 admitted, and an unsigned image, a tag-only reference, an image signed by
-an untrusted key and any image while Ratify is down are each denied. The
+an untrusted key and any image while Ratify is down are each denied. All
+five passed on Floci with Ratify 1.4.9 and Gatekeeper 3.24.0, using cosign
+([evidence](0001-evidence.md#ratify-with-gatekeeper-on-floci-2026-12-15));
+the Notation path is still to be run in PR 6. The
 AKS Azure Policy path and Ratify's high-availability setup on each
 platform are first-deployment checks (D12).
 

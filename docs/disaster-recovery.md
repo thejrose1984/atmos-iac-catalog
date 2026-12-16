@@ -97,7 +97,8 @@ The Velero component ships Prometheus alert rules on Velero's metrics:
 - a backup ends `PartiallyFailed` or `Failed`;
 - the backup storage location is `Unavailable`.
 
-Where the alerts are routed is the adopter's choice.
+The rules are evaluated by each cloud's managed Prometheus and routed to
+the stack's `alert_destination` (ADR D15).
 
 ## Backup storage (`<cloud>/backup-storage`)
 
@@ -231,6 +232,7 @@ about:
   (ADR D11);
 - AKS Automatic created with a disk encryption set, and the CMEK
   StorageClass on GKE Autopilot (ADR D13);
+- the Defender for Containers sensor on AKS Automatic (ADR D15);
 - the providers' node-configuration statements behind the CIS node items
   (ADR D13).
 

@@ -340,6 +340,9 @@ components:
         audit_log_retention_days: 365   # D13
         kms_rotation_days: 365          # D13
         disk_encryption_cmk: true       # D13: node disks and volumes
+        alert_destination: ""           # D15: SNS topic, action group or notification channel
+        threat_detection: ""            # D15: guardduty, defender, scc or another named service
+        audit_log_export: ""            # D15: destination outside the cluster's account
         namespaces: {}         # D6, D13: name -> owner group, quota, limits
         break_glass_group: ""  # D13: cluster-admin, alerted on use
         zone_count: 3          # D12
@@ -456,7 +459,8 @@ resolve under `stacks/`.
     an expiry, as for providers.
 - **Every tool is pinned, not only the engines.** `.tool-versions` holds an
   exact version of each CLI that the Make targets and CI run: Terraform,
-  OpenTofu, helmfile, Helm, kubectl, OPA, tflint, Trivy and the Velero CLI.
+  OpenTofu, helmfile, Helm, kubectl, OPA, tflint, Trivy, the Velero CLI and
+  `promtool`.
   The Atmos toolchain installs them from the Aqua registry, so local runs
   and CI use the same binaries. PR 1 confirms each is in that registry; one
   that isn't is installed in CI by a pinned, checksum-verified download, as
@@ -535,7 +539,7 @@ physical security.
 | CC6.7: data in transit | shared | encrypted cloud APIs and backup traffic, and TLS on the internal Gateways (D14); encryption between services is the adopter's |
 | CC6.8: unauthorized or malicious software | shared | allowed registries, Pod Security `restricted`, Gatekeeper; image signing is open (open questions) |
 | CC7.1: configuration and vulnerability detection | catalog | the control list as the configuration standard, plan rules, Gatekeeper audit, Dependabot and Trivy (D10) |
-| CC7.2: monitoring for anomalies | shared | control-plane audit logs with retention (D13), backup and break-glass alerts; threat detection is open (open questions) |
+| CC7.2: monitoring for anomalies | shared | control-plane audit logs with retention (D13) and export outside the cluster's account, baseline alerts on each cloud's managed Prometheus, and room for the adopter's threat detection, which SOC 2 stacks must name (D15) |
 | CC7.3–CC7.5: incident evaluation, response, recovery | shared | restore runbooks and scripts (D12); incident response is the adopter's |
 | CC8.1: change management | shared | for the catalog's own changes, branch protection, required checks and human approval (D10) and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own |
 | CC9.1: business disruption | shared | HA by default and DR by rebuild and restore (D12); the adopter sets RTO and RPO |
@@ -1031,9 +1035,9 @@ the decisions.
   catalog documents the pattern. A DNS component is deferred (open questions).
 - **Failed backups raise an alert (A1.2, CC7.2).** The Velero component ships
   Prometheus alert rules for a schedule that hasn't completed in time, a
-  failed or partly failed backup, and an unavailable backup location. Where
-  the alerts are routed is the adopter's choice; a broader monitoring design
-  is an open question.
+  failed or partly failed backup, and an unavailable backup location. They
+  are evaluated by each cloud's managed Prometheus and routed to the
+  stack's alert destination (D15).
 
 **Restore drills in the adopter's cloud (A1.3).** SOC 2 needs restores of
 the adopter's own backups, tested on a schedule, with records kept for the
@@ -1045,7 +1049,8 @@ working.
 **First-deployment checks.** Some of this design can only be proven in a
 real cloud, which the catalog never touches (D7): the node agent's
 exemptions, Gatekeeper on GKE Autopilot and the Azure Policy delivery on AKS
-Automatic (D6), AKS Automatic with a StandardV2 NAT gateway (D11), disk keys
+Automatic (D6), AKS Automatic with a StandardV2 NAT gateway (D11), the
+Defender for Containers sensor on AKS Automatic (D15), disk keys
 on AKS Automatic and the CMEK StorageClass on Autopilot (D13), and the
 providers' node statements behind the CIS node items (D13). The adopter
 guide lists them, each adopter runs them on its first deployment and after
@@ -1327,6 +1332,80 @@ catalog's clusters, in a fork (D1) or in its own stacks.
   with no cloud load balancers, so CI tests the plan rules and the
   Gatekeeper denials (D7).
 
+### D15. Monitoring, threat detection and audit-log export
+
+**Monitoring uses each cloud's managed Prometheus,** with no self-hosted
+Prometheus or Alertmanager in the clusters (Amazon, Microsoft and Google
+documentation, checked 2026-12-15):
+
+- **EKS:** Amazon Managed Service for Prometheus with its agentless managed
+  scraper, which needs the private endpoint the cluster already has (D14)
+  and gets access through an access entry. Alert rules are rule groups in
+  the workspace, routed by its Alertmanager. A workspace with a
+  customer-managed key can't use managed scrapers, so the metrics workspace
+  uses an AWS-owned key; D13's customer-key rule covers Secrets, disks and
+  backups, not metrics.
+- **AKS Automatic:** managed Prometheus and Container Insights, which
+  Automatic turns on by default. Alert rules are Azure Monitor Prometheus
+  rule groups, routed through an action group.
+- **GKE Autopilot:** Managed Service for Prometheus, which Autopilot runs
+  by default and can't turn off. Alert rules are `Rules` resources,
+  alerting through Cloud Monitoring.
+
+The catalog ships a baseline of alerts, all routed to the stack's
+`alert_destination` (D3), which the adopter owns:
+
+- backups that fail or don't complete in time, and an unavailable backup
+  location (D12);
+- use of the break-glass group (D13);
+- Gatekeeper audit violations (D6);
+- Gateway certificates close to expiry (D14);
+- namespace quotas close to their limits (D6);
+- the API server reporting errors.
+
+**Threat detection is the adopter's, and SOC 2 stacks must name it.**
+GuardDuty Runtime Monitoring (which supports EKS Auto Mode), Microsoft
+Defender for Containers and Security Command Center's Container Threat
+Detection (Premium or Enterprise, Autopilot 1.28 or later) are each turned
+on for a whole account, subscription or organization, usually by a security
+team acting as delegated administrator. A cluster catalog doesn't turn on
+organization-wide services. Instead:
+
+- the cluster components work alongside each service's agent, and the
+  agents' namespaces get the Pod Security and Gatekeeper exemptions they
+  need, each an entry in `compliance/exceptions.yaml` like Velero's (D6);
+- the `soc2` profile requires `threat_detection` (D3) to name the service
+  in use, and a stack rule fails a SOC 2 stack that leaves it empty;
+- whether the Defender sensor runs on AKS Automatic is a first-deployment
+  check (D12), since Microsoft's documentation covers AKS but not
+  Automatic by name.
+
+**Audit logs are exported outside the cluster's account.** On SOC 2 stacks,
+`audit_log_export` (D3) names a destination in another account, subscription
+or project that the adopter controls and its SIEM reads, so someone with
+control of the cluster's account can't erase the trail:
+
+- **AWS:** a CloudWatch Logs subscription filter to a destination in the
+  adopter's log-archive account;
+- **Azure:** a diagnostic setting sending `kube-audit` and
+  `kube-audit-admin` to a Log Analytics workspace or storage account in
+  another subscription;
+- **GCP:** a log sink to a bucket in another project.
+
+These are deliveries between cloud services, so they add no public
+interface (D14). A stack rule requires the input on SOC 2 stacks, and a
+plan rule checks that the subscription, diagnostic setting or sink exists.
+Retention in the cluster's own account stays as D13 sets it.
+
+**Incident response stays the adopter's.** The catalog supplies what it
+needs: the alerts, the exported audit trail, the break-glass procedure and
+the restore runbooks (D12). Evaluating, responding to and recovering from
+incidents (CC7.3–CC7.5) is the adopter's process.
+
+**CI proves the rules and the wiring, not the services.** The emulators run
+k3s with no managed Prometheus or threat detection, so CI tests the plan
+and stack rules, and runs the alert rules through `promtool` unit tests.
+
 ## Consequences
 
 ### Positive
@@ -1416,6 +1495,10 @@ catalog's clusters, in a fork (D1) or in its own stacks.
   from inside the network to reach the cluster API, Azure state and Key
   Vault, and anything internet-facing needs an edge the adopter builds
   (D14).
+- **Threat detection depends on the adopter.** The catalog can require a
+  SOC 2 stack to name a service, not prove the service is on (D15).
+- **AWS metrics use an AWS-owned key,** because managed Prometheus
+  scrapers refuse a customer-managed one (D15).
 - **Disk keys are fixed at creation on AKS and GKE.** Changing a cluster's
   disk key there means rebuilding the cluster and restoring it (D12).
 - **Rotated keys keep their old versions.** Data encrypted under an earlier
@@ -1503,17 +1586,19 @@ catalog's clusters, in a fork (D1) or in its own stacks.
    native locking (`use_lockfile`) and creates no DynamoDB table: native locking
    passed on Floci under both engines, and both engines support it. Also the
    Kubernetes version rule and `compliance/k8s-support.yaml` (D5), and the D13
-   cluster settings and plan rules for EKS.
+   cluster settings and plan rules for EKS, and the D15 inputs, export and
+   plan rules.
 4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and an Autopilot `gcp/gke`
    on floci-gcp,
-   with the D13 settings and plan rules for GKE.
+   with the D13 settings and plan rules for GKE, and D15's.
 5. **Azure:** `azure/tfstate-backend`, `azure/network` and an AKS Automatic
    `azure/aks` (azapi for the cluster, D2) on floci-az, with the read-back check
    for the properties floci-az keeps, after checking a StandardV2 NAT gateway
    with AKS Automatic (D11). floci-az doesn't emulate `natGateways` today
    ([floci-io/floci-az#985](https://github.com/floci-io/floci-az/issues/985)),
    so either the emulator gains it first or the NAT gateway is an expiring
-   exception in the Azure emulator leg. The D13 settings and plan rules for AKS.
+   exception in the Azure emulator leg. The D13 settings and plan rules for AKS,
+   and D15's.
 6. **Gatekeeper and namespaces:** the Gatekeeper helmfile component for EKS
    and GKE and the Azure Policy custom definitions for AKS, the platform
    parity constraints for the emulators (D7), the
@@ -1522,6 +1607,8 @@ catalog's clusters, in a fork (D1) or in its own stacks.
    and the
    `velero` exemption), the `k8s/namespaces` component with quotas and
    limit ranges, the `k8s/gateway` component with the D14 Gatekeeper rules,
+   the baseline alert rules with their `promtool` tests and per-cloud
+   delivery (D15), the agent exemptions for threat detection (D15),
    the External
    Secrets Operator components, in-cluster deny tests on all three
    emulators (D13).
@@ -1564,15 +1651,11 @@ once every "before PR" question is decided or explicitly deferred.
   stack.
 - **DNS failover component:** *Before PR 8, since `warm-standby` relies on it.*
   Ship one per cloud, or leave DNS to adopters?
-- **Monitoring, threat detection and incident response (CC7.2–CC7.4):** *Before
-  PR 3.* D12 ships alert rules for backups only, and D13 an alert on break-glass
-  use. Should the catalog ship a monitoring stack (Prometheus and Alertmanager,
-  or each cloud's managed service) and alerts for the cluster itself? Should the
-  cluster components turn on each cloud's runtime threat detection (GuardDuty
-  EKS Runtime Monitoring, Microsoft Defender for Containers, GKE threat
-  detection in Security Command Center), on by default in the `soc2` profile or
-  opt-in? And should audit logs be exported to a destination outside the
-  cluster's account, subscription or project that the adopter's SIEM reads?
+- **Public registries over NAT (CC6.6, CC6.8):** *Before PR 7.* D14 leaves
+  no inbound interface, but clusters still pull images from public
+  registries outbound through NAT unless the pull-through cache (D9) is on.
+  Should SOC 2 stacks require the cache, or a private registry, so that
+  clusters reach no public registry at all?
 - **Image signing (CC6.8, CC7.1):** *Before PR 6.* Today only the registry is
   checked. Should SOC 2 stacks require signed images or digest-pinned
   references, through GKE Binary Authorization, AKS Image Integrity, or a

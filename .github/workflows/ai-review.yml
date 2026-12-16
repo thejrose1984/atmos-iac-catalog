@@ -19,7 +19,10 @@ name: ai-review
 #   tool, which redacts secrets. No other command and no `gh pr comment`, so
 #   it can't post a runner file or the environment. Its summary comes back as
 #   structured output, and the next step, which has no Claude token, posts it.
-#   Subprocess secret scrubbing is on as a backstop.
+#   Subprocess secret scrubbing is on as a backstop; it needs the sandbox
+#   packages installed below, and the gh commands fail without them.
+# - If Claude couldn't read the PR, the job fails, so a missed review never
+#   shows as a pass.
 # - Actions pinned by full commit SHA; Dependabot keeps them current.
 #
 # What this job does not cover:
@@ -64,6 +67,13 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # The action installs these only for allowed_non_write_users; secret
+      # scrubbing needs them for its sandbox either way.
+      - name: Install sandbox packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bubblewrap socat
+
       - id: review
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
@@ -97,13 +107,15 @@ jobs:
 
             Put each finding as an inline comment on the line it concerns,
             with `confirmed: true`. Then return `summary`: markdown that
-            lists the findings by severity, or says there are none. Don't
+            lists the findings by severity, or says there are none. Return
+            `reviewed: true` only if you read the whole diff; otherwise
+            `reviewed: false` and say why in `summary`. Don't
             comment on style the linters already check, and don't praise.
             Never approve or request changes.
           claude_args: |
             --permission-mode default
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff ${{ github.event.pull_request.number }}),Bash(gh pr view ${{ github.event.pull_request.number }} --json title,body,files)"
-            --json-schema '{"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]}'
+            --json-schema '{"type":"object","properties":{"reviewed":{"type":"boolean"},"summary":{"type":"string"}},"required":["reviewed","summary"]}'
 
       # Posts the summary with GITHUB_TOKEN only; Claude's token isn't here.
       - name: Post summary
@@ -118,3 +130,11 @@ jobs:
             gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" \
               --body-file "$RUNNER_TEMP/summary.md"
           fi
+
+      - name: Fail if the PR wasn't reviewed
+        if: >-
+          fromJSON(steps.review.outputs.structured_output || '{}').reviewed
+          != true
+        run: |
+          echo "::error::Claude did not review the diff; see the summary comment."
+          exit 1

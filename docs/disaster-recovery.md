@@ -176,6 +176,10 @@ Backups include Kubernetes Secrets, so they are encrypted with a key that
 remains usable when the primary region is lost: an AWS multi-region key, a
 Cloud KMS multi-region key ring, or a Key Vault in the DR region. Access is
 limited to Velero's identity and the operators who restore.
+The keys rotate automatically every `kms_rotation_days`, which
+`<cloud>/backup-storage` takes like the cluster components (ADR D3, D13).
+Earlier key versions stay enabled, because backups written under them must
+still decrypt until their retention ends.
 
 ## Restore runbooks
 

@@ -850,6 +850,11 @@ cut a cluster off.
 
 ### D12. High availability and disaster recovery
 
+The design detail (per-cloud protection, Velero's identity and permissions,
+the runbooks, drills and the CI test's emulator settings) is in
+[`docs/disaster-recovery.md`](../disaster-recovery.md). This section records
+the decisions.
+
 **HA (zone failure) is the default.**
 
 - **Control plane:**
@@ -885,133 +890,36 @@ cut a cluster off.
   Gatekeeper and for the same reason: one backup tool and one restore
   procedure on every cloud, instead of AWS Backup, Azure Backup for AKS and
   Backup for GKE, which each work differently.
-  - Velero authenticates through workload identity (EKS Pod Identity, AKS
-    Workload Identity, GKE Workload Identity). No static keys. The cloud
-    side is Terraform in `<cloud>/backup-storage`, next to the bucket it
-    grants access to: on AWS the IAM role and its Pod Identity association;
-    on Azure the user-assigned identity, its federated credential for
-    `velero/velero` and the `Storage Blob Data Contributor` assignment; on
-    GCP the bucket grant for the cluster's Kubernetes principal. The
-    cluster components enable what this needs (Pod Identity, which Auto
-    Mode includes; the AKS OIDC issuer and workload identity; the GKE
-    workload pool).
-  - **On AWS the default is EKS Pod Identity,** not IRSA: Auto Mode
-    includes its agent, a role needs no trust policy per cluster, and it
-    passed with Velero under IAM enforcement on Floci. `aws/eks` still
-    creates the cluster's IAM OIDC provider, so IRSA stays available to
-    workloads that need it and to forks that add Fargate, which has no Pod
-    Identity. Both paths are tested in CI.
-  - **Velero's node agent needs an exemption on every platform.** It runs
-    as a DaemonSet with `hostPath` volumes (D6). On GKE Autopilot that
-    needs a customer-owned allowlist for the node agent, which the
-    adopter's organization administrator approves through an organization
-    policy; on AKS Automatic, the `velero` namespace is excluded from the
-    deployment safeguards and Pod Security. On EKS Auto Mode, AWS
-    describes the platform as fully Kubernetes conformant, but whether its
-    managed nodes accept the node agent's privileged mounts is unverified.
-    None of this is proven yet: the emulators don't apply
-    the platforms' restrictions (D7). If an adopter's organization won't
-    approve the Autopilot allowlist, Velero still backs up the Kubernetes
-    resources, and volume data needs Backup for GKE; that fallback is an
-    exception with an owner and an expiry.
-  - Persistent volumes are backed up with Velero's data mover, which copies
-    volume data into the backup bucket. A plain CSI snapshot stays in its
-    own region and wouldn't survive losing it. Where a cluster has no CSI
-    snapshot support, as on the emulators, Velero's file-system backup
-    (Kopia, through its node agent) is used instead. The node agent needs
-    the Pod Security exemption in D6.
-  - **Kopia's repository password is set, stored outside the cluster and
-    available in the DR region.** Kopia encrypts volume data with the
-    password in the `velero-repo-credentials` secret, and Velero fills it
-    with the fixed value `static-passw0rd` when none is set
-    (`pkg/repository/keys/keys.go` in Velero 1.19). With the default, the
-    encryption protects nothing; with a password that exists only in the
-    lost cluster, the DR cluster can't read the backups. The Velero
-    component therefore requires a generated password kept in AWS Secrets
-    Manager, Key Vault or Secret Manager, replicated to the DR region, and
-    synced into `velero-repo-credentials` by External Secrets Operator
-    (D13) before Velero starts. A
-    stack-layer rule fails a SOC 2 stack that doesn't name it. A restore
-    into a second cluster doesn't prove this, since both clusters can share
-    the default.
-- **Backup storage** (`<cloud>/backup-storage`):
-  - The bucket is replicated to, or located in, a region other than the
-    cluster's: S3 cross-region replication, Azure geo-redundant storage, or a
-    GCS dual-region or multi-region bucket. On AWS the replica bucket has
-    its own versioning and Object Lock, and replication copies delete
-    markers only if configured to; the component leaves delete-marker
-    replication off, so a delete in the primary never hides objects in the
-    replica.
-  - Backups are protected for their retention period, so ransomware or a
-    mistaken delete can't remove them for good. Velero overwrites each
-    backup's `velero-backup.json` when it finalizes the backup, and Kopia
-    deletes and rewrites blobs in normal operation, so the control must
-    keep old versions rather than refuse writes:
-    - AWS: S3 Object Lock in **compliance** mode, which needs versioning;
-      an overwrite becomes a new version and a delete adds a delete
-      marker. Governance mode is not used: anyone with
-      `s3:BypassGovernanceRetention` can remove it.
-    - Azure: version-level immutability (versioning on), with the policy
-      **locked**; an unlocked policy can be removed. Container-level
-      time-based retention refuses overwrites and deletes, so it can't
-      be used.
-    - GCP: soft delete at its 90-day maximum. A bucket retention policy
-      refuses overwrites and deletes, which breaks Velero and Kopia
-      (D12), and GCS has no per-version lock that Velero or Kopia sets.
-      Soft delete isn't WORM storage: recovery is a manual roll-back
-      (below). Google's documentation (checked 2026-12-15) says no one can
-      purge a soft-deleted object early, and shortening or disabling the
-      policy doesn't shorten objects already soft-deleted; deleting the
-      bucket soft-deletes it too. floci-gcp matches the object behavior
-      but deletes a bucket for good, so CI can't test recovering a
-      deleted bucket until
-      [floci-io/floci-gcp#971](https://github.com/floci-io/floci-gcp/issues/971)
-      is fixed. Two gaps remain, and `gcp/backup-storage`
-      closes them:
-      - Anyone with `storage.buckets.update` can set the duration to 0,
-        and later deletes are then permanent. The adopter enforces the
-        organization policy `constraints/storage.softDeletePolicySeconds`
-        at the organization or folder, allowing only `7776000` (90 days),
-        and keeps `orgpolicy.policyAdmin` away from the people who run
-        the backup project. The component's documentation states this
-        prerequisite; a project-level policy alone would not stop the
-        project's own admins.
-      - Deleting the project keeps soft-delete buckets only for the
-        project recovery window if that is shorter than the soft-delete
-        duration, and Google fully deletes a deleted project after 30
-        days. The component puts a lien on the backup project, which
-        blocks deletion "until an Organization Administrator or Project
-        Owner removes the lien" (Resource Manager docs, checked
-        2026-12-15). A lien stops accidents, not a malicious owner, so the
-        backup project's owners are kept to a small group separate from
-        the people who run the clusters.
-
-      Velero's identity gets object permissions only
-      (`roles/storage.objectAdmin`), not `storage.buckets.update`, so a
-      compromised Velero can only make deletes that soft delete keeps.
-      During an incident, pausing hard deletions on the bucket keeps
-      soft-deleted objects past their retention duration.
-  - **Velero's identity gets object access only,** never the bucket's
-    configuration: on AWS the six S3 actions listed below; on Azure
-    `Storage Blob Data Contributor` on the backup container; on GCP
-    `roles/storage.objectAdmin` on the bucket. None of them can change
-    the lock, the versioning or the soft-delete policy.
-  - **Retention, Velero's TTL and cost are set together.** Velero deletes
-    expired backups (30 days by default) and Kopia maintenance deletes
-    unreferenced blobs, but under these controls nothing is freed until
-    the protection ends. So on AWS and Azure the lock period equals the
-    backup TTL, and:
-    - AWS: a lifecycle rule expires noncurrent versions and removes
-      expired delete markers once the Object Lock period has passed;
-    - Azure: a lifecycle management rule deletes previous versions once
-      the immutability period has passed;
-    - GCP: soft-deleted objects are deleted by GCS at the end of the
-      90-day window, whatever the TTL, so up to 90 days of deleted data is
-      billed. The component documents that cost.
-  - Backups include Kubernetes Secrets, so they are encrypted with a key
-    that remains usable when the primary region is lost: an AWS multi-region
-    key, a Cloud KMS multi-region key ring, or a Key Vault in the DR region.
-    Access is limited to Velero's identity and the operators who restore.
+  - **Workload identity, no static keys.** The cloud side is Terraform in
+    `<cloud>/backup-storage`, next to the bucket it grants access to. On
+    AWS the default is EKS Pod Identity, not IRSA: Auto Mode includes its
+    agent and a role needs no trust policy per cluster. `aws/eks` still
+    creates the cluster's IAM OIDC provider, so IRSA stays available.
+  - **Volume data goes into the backup bucket** through Velero's data
+    mover, since a CSI snapshot stays in its own region. Where there are no
+    CSI snapshots, Velero's file-system backup (Kopia) is used.
+  - **The node agent needs an exemption on every platform** (D6), which is
+    unproven until an adopter's first deployment. If an organization won't
+    approve the GKE Autopilot allowlist, volume data on GCP falls back to
+    Backup for GKE, as an exception with an owner and an expiry.
+  - **Kopia's repository password is generated,** kept in the cloud's
+    secret manager, replicated to the DR region and synced by External
+    Secrets Operator (D13). Velero's default is a fixed, published value,
+    and a password kept only in the lost cluster can't decrypt the backups.
+- **Backups survive a region loss and a hostile delete** (`<cloud>/backup-storage`):
+  - The bucket is replicated to, or located in, another region.
+  - Backups are protected for their retention period by a control that
+    keeps old versions rather than refusing writes, since Velero and Kopia
+    overwrite and delete in normal operation: S3 Object Lock in compliance
+    mode, a locked version-level immutability policy on Azure, and 90-day
+    soft delete on GCS, with an organization policy and a project lien
+    closing the gaps soft delete leaves.
+  - Velero's identity gets object access only, never the bucket's
+    configuration, so it can't change the protection.
+  - The lock period equals the backup TTL, and lifecycle rules free storage
+    once it passes; on GCS deleted data is billed for the full 90 days.
+  - Backups are encrypted with a key that stays usable when the primary
+    region is lost.
 - **State must survive too.** Rebuilding needs Terraform state. Each region's
   stacks keep state in a backend in their own region, so losing the primary
   region doesn't block applying the DR stack. Backends are versioned and
@@ -1020,41 +928,25 @@ cut a cluster off.
   records in Route 53, Traffic Manager or Front Door, or Cloud DNS. The
   catalog documents the pattern. A DNS component is deferred (open questions).
 - **Failed backups raise an alert (A1.2, CC7.2).** The Velero component ships
-  Prometheus alert rules on Velero's metrics: one fires when a schedule's latest
-  backup isn't `Completed` within its interval plus a grace period, one when a
-  backup ends `PartiallyFailed` or `Failed`, and one when the backup storage
-  location is `Unavailable`. The first is needed because a backup can retry
-  forever without failing: under a GCS bucket retention policy, one stayed in
-  `FinalizingPartiallyFailed`
-  ([evidence](0001-evidence.md#immutability-with-velero-on-floci-gcp-2026-12-15)).
-  Where the alerts are routed is the adopter's choice; a broader monitoring
-  design is an open question.
+  Prometheus alert rules for a schedule that hasn't completed in time, a
+  failed or partly failed backup, and an unavailable backup location. Where
+  the alerts are routed is the adopter's choice; a broader monitoring design
+  is an open question.
 
 **Restore drills in the adopter's cloud (A1.3).** SOC 2 needs restores of
 the adopter's own backups, tested on a schedule, with records kept for the
-audit period. The Velero component ships the drill as a script: restore the
-latest backup of each protected namespace into a temporary namespace of the
-DR cluster (or a temporary cluster in `backup-restore` mode), check the
-workload's own health probe, record the result and the backup's age, and
-clean up. The `soc2` profile requires a drill schedule (quarterly by
-default), and the adopter keeps the records, for example in the backup
-bucket under its own retention. The catalog's emulator test is what keeps
-the script working.
+audit period. The Velero component ships the drill as a script, the `soc2`
+profile requires a drill schedule (quarterly by default), and the adopter
+keeps the records. The catalog's emulator test is what keeps the script
+working.
 
 **First-deployment checks.** Some of this design can only be proven in a
-real cloud, which the catalog never touches (D7). The adopter guide lists
-them, and each adopter runs them on its first deployment and after each
-platform change it is told about:
-
-- Velero's node agent under each platform's exemption (above);
-- Gatekeeper on GKE Autopilot, and the Azure Policy delivery of the
-  constraint library on AKS Automatic (D6);
-- AKS Automatic with a StandardV2 NAT gateway on a custom virtual network
-  (D11);
-- the providers' node-configuration statements behind the CIS node items
-  (D13).
-
-The catalog records what adopters report, with dates, in the adopter guide.
+real cloud, which the catalog never touches (D7): the node agent's
+exemptions, Gatekeeper on GKE Autopilot and the Azure Policy delivery on AKS
+Automatic (D6), AKS Automatic with a StandardV2 NAT gateway (D11), and the
+providers' node statements behind the CIS node items (D13). The adopter
+guide lists them, each adopter runs them on its first deployment and after
+platform changes, and the catalog records what adopters report.
 
 **Profiles.** `stacks/mixins/availability/standard.yaml` is the default and
 sets everything above. `minimal.yaml` (one zone of subnets, one NAT gateway,
@@ -1066,7 +958,8 @@ SLA-backed in every profile.
 infrastructure) and A1.3 (recovery testing):
 
 - the stack layer requires `zone_count >= 3`, the `standard` profile,
-  `backup.enabled`, and a backup location outside the cluster's region;
+  `backup.enabled`, a backup location outside the cluster's region, and a
+  named Kopia repository password secret;
 - the plan layer checks resource shapes: Auto Mode on, the AKS Automatic
   SKU, Autopilot on, NAT that survives a zone (one gateway
   per zone on AWS and Azure Standard, a StandardV2 gateway on Azure, Cloud
@@ -1078,116 +971,15 @@ infrastructure) and A1.3 (recovery testing):
   state overwrite every `apply` makes.
 
 **Recovery is tested in CI, on emulators only (D7).** The emulator job backs
-up a workload, including a persistent volume, from one k3s cluster to the
-emulator's object storage, restores it into a second cluster, and checks the
-data. This proves the catalog's backup and restore code works; it is not
-an adopter's SOC 2 evidence (A1.3), which has to come from its own
-cloud. The test then deletes the backup with `velero backup delete`,
-runs Kopia maintenance, recovers the deleted backup with the restore
-runbook's script, and restores it again, on every emulator that supports
-the cloud's protection (today Floci and floci-gcp). The roll-back below is
-too fiddly for prose alone, so each runbook calls a script that the CI test
-runs. The runs behind
-this design are in [0001-evidence.md](0001-evidence.md).
-
-- **File-system backup, not the data mover.** No emulator offers CSI volume
-  snapshots: their k3s clusters provision volumes with the local-path
-  provisioner. Velero skips `hostPath` volumes, but local-path v0.0.35 (the
-  version k3s bundles) created `local` volumes, which Velero backed up. The
-  test still asserts that every volume has a completed pod volume backup with
-  data, so a provisioner change can't make it pass while backing up nothing.
-- **Per cloud, as run:**
-
-  | | Floci (AWS) | floci-az | floci-gcp |
-  |---|---|---|---|
-  | Object store and Velero setting | S3, `s3Url` + `s3ForcePathStyle` | Blob, `storageAccountURI` + `useAAD=true` + `caCert` | GCS at Google's own host name; no `storeEndpoint` |
-  | Velero's credentials in CI | EKS Pod Identity or IRSA (both proven, with IAM enforcement on); no keys | AKS workload identity, no keys; floci-az doesn't check the federated credential ([#990](https://github.com/floci-io/floci-az/issues/990)) or role assignments ([#993](https://github.com/floci-io/floci-az/issues/993)) | Workload Identity Federation for Kubernetes (`external_account` file, projected token) with direct bucket access, under IAM enforcement; no keys |
-  | Pods reach the emulator | by IP or container name (Floci's embedded DNS) | by IP; by Azure's own host names through a CoreDNS override | by IP; by Google's own host names through a CoreDNS override |
-  | Kopia repository | works through `s3Url` | works through `storageAccountURI` | Kopia's GCS backend has no endpoint setting; it reaches floci-gcp through the DNS override. `STORAGE_EMULATOR_HOST` also works but sends no credentials, so it fails under IAM enforcement |
-  | Immutability control enforced by the emulator | yes: Object Lock compliance mode refused a version delete, and Velero and Kopia ran on a locked bucket | no: blob immutability policies return 501 Not Implemented ([#988](https://github.com/floci-io/floci-az/issues/988)) | objects: yes, soft delete behaves as GCS documents (no early purge; policy changes don't shorten it). Buckets: no, a deleted bucket is gone for good ([#971](https://github.com/floci-io/floci-gcp/issues/971)). A retention policy is enforced too, but breaks Velero (below) |
-  | Default storage class | off, as on EKS; CI sets `FLOCI_SERVICES_EKS_DEFAULT_STORAGE_CLASS=true` | local-path | local-path |
-
-- **What the emulator stacks need,** from the runs recorded in
-  [0001-evidence.md](0001-evidence.md):
-  - **Floci:** `FLOCI_TLS_ENABLED=true` (without TLS, Floci installs no
-    Pod Identity or IRSA webhook), `FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED=true`
-    (off by default, so an under-privileged role would pass), and the IAM
-    OIDC provider that `aws/eks` creates. Velero's role gets `GetObject`,
-    `PutObject`, `DeleteObject`, `AbortMultipartUpload` and
-    `ListMultipartUploadParts` on the bucket's objects and `ListBucket` on
-    the bucket, and no EC2 snapshot actions.
-  - **floci-az:** `FLOCI_AZ_TLS_ENABLED=true`, `FLOCI_AZ_TLS_PUBLIC_HOSTS=true`
-    and `FLOCI_AZ_PARITY_OVERRIDES_STRICT_STORAGE_ACCESS=true`; a CoreDNS
-    override (k3s `coredns-custom`) resolving `login.microsoftonline.com`
-    and `<account>.blob.core.windows.net` to floci-az, since Velero can't
-    skip Microsoft's authority check and per-pod `hostAliases` don't reach
-    the pods Velero starts per volume; Velero's location set to
-    `useAAD=true`, `storageAccountURI=https://<account>.blob.core.windows.net`
-    and floci-az's CA as `caCert`; and the client ID, tenant, authority
-    host and projected token that the Azure workload identity webhook
-    would inject, because floci-az drops the cluster's workload identity
-    settings ([#990](https://github.com/floci-io/floci-az/issues/990)).
-    floci-az checks neither the federated credential nor role assignments
-    ([#990](https://github.com/floci-io/floci-az/issues/990),
-    [#993](https://github.com/floci-io/floci-az/issues/993)), so those are
-    checked by the plan-layer rules (D6) only.
-  - **floci-gcp:** `FLOCI_GCP_SERVICES_IAM_AUTHORIZATION_MODE=enforce` and
-    `FLOCI_GCP_TLS_ENABLED=true`; a CoreDNS override resolving
-    `storage.googleapis.com`, `sts.googleapis.com`,
-    `iamcredentials.googleapis.com` and `oauth2.googleapis.com` to floci-gcp,
-    with floci-gcp's CA in the Velero pods through `SSL_CERT_FILE`, and neither
-    `storeEndpoint` nor `STORAGE_EMULATOR_HOST` (with the latter, Google's Go
-    client sends no credentials). Velero uses Workload Identity Federation for
-    Kubernetes: a pool with one OIDC provider per cluster, an `external_account`
-    credential file, the projected token's audience set to the provider, and
-    direct bucket access for the cluster's Kubernetes principal. floci-gcp has
-    no GKE metadata server
-    ([floci-gcp#973](https://github.com/floci-io/floci-gcp/issues/973)) and
-    refuses the scope Kopia asks for when impersonating a service account
-    ([floci-gcp#970](https://github.com/floci-io/floci-gcp/issues/970)).
-  - **All three:** no internet access from the clusters, with images
-    preloaded (D7).
-- **Recovering a deleted backup rolls back Kopia too.** A Kopia delete
-  writes new index and manifest blobs, so restoring Velero's objects alone
-  gives `snapshot not found`. The AWS runbook removes the delete markers
-  the delete created, hides the blobs Kopia wrote at delete time with
-  delete markers of their own, and restarts Velero and its node agent. The
-  GCP runbook undeletes the soft-deleted objects and deletes the blobs
-  written at delete time. A GCS bucket retention policy can't be used: it
-  stops Velero finalizing a backup and Kopia initializing its repository.
-- **Emulator wiring stays in stack config (D7).** The emulator's address,
-  the Floci, floci-az and floci-gcp settings above and the DNS overrides
-  live only in the emulator stacks. Production stacks use workload identity and
-  the real endpoints.
-- **Rollout.** All three legs are expected to become required (D7). The
-  floci-az leg can't test backup protection or recovery from a deleted
-  backup until floci-az implements blob versioning and soft delete
-  ([floci-io/floci-az#991](https://github.com/floci-io/floci-az/issues/991))
-  and then version-level immutability
-  ([floci-io/floci-az#988](https://github.com/floci-io/floci-az/issues/988));
-  until then those checks are exceptions with an expiry. The floci-gcp leg
-  can't test recovering a deleted bucket until
-  [floci-io/floci-gcp#971](https://github.com/floci-io/floci-gcp/issues/971).
-- **Not yet proven on emulators:** Velero on Azure against version-level
-  immutability, and recovery from a deleted backup there. floci-az stores the
-  blob versioning and soft-delete settings but doesn't run them (checked
-  2026-12-15): an overwrite keeps no previous version, a delete is permanent and
-  Undelete Blob is `501`. Versioning
-  ([#991](https://github.com/floci-io/floci-az/issues/991)) comes first;
-  immutability itself is
-  [#988](https://github.com/floci-io/floci-az/issues/988). Velero through GKE's
-  own workload identity (the metadata server; floci-gcp has none, so CI uses
-  federation;
-  [floci-gcp#973](https://github.com/floci-io/floci-gcp/issues/973)), Velero's
-  Azure role assignment (floci-az doesn't evaluate roles;
-  [#993](https://github.com/floci-io/floci-az/issues/993)), Velero impersonating
-  a service account on GCP (Kopia's scope is refused;
-  [floci-gcp#970](https://github.com/floci-io/floci-gcp/issues/970)), the Azure
-  federated credential's trust check (floci-az doesn't verify it;
-  [#990](https://github.com/floci-io/floci-az/issues/990)), cross-region
-  replication (each emulator has one local store), and snapshot behavior. The
-  plan-layer rules (D6) still check those settings; they are proven only in
-  adopters' clouds.
+up a workload with a persistent volume from one k3s cluster, restores it
+into a second, and checks the data. Then, on every emulator that enforces
+the cloud's protection (today Floci and floci-gcp), it deletes the backup,
+recovers it with the restore runbook's script, and restores it again. This
+proves the catalog's backup and restore code works; it is not an adopter's
+SOC 2 evidence (A1.3), which has to come from its own cloud. Emulator gaps
+(floci-az versioning and immutability, floci-gcp bucket recovery, and the
+identity checks the emulators skip) are exceptions with an expiry, and the
+plan-layer rules (D6) check those settings meanwhile.
 
 ### D13. CIS Level 1 is an optional layer
 
@@ -1520,7 +1312,8 @@ workspace and the GCP `_Default` bucket.
    the first-deployment checks list, the HA/DR policy
    rules, the restore runbooks and their recovery scripts, and the emulator
    test (D12): backup, restore, delete, Kopia maintenance and recovery, with
-   the emulator settings D12 lists (TLS, IAM enforcement, DNS overrides).
+   the emulator settings in `docs/disaster-recovery.md` (TLS, IAM
+   enforcement, DNS overrides).
 9. **Release gate:** the end-to-end emulator run on Release PRs, with the
    cloud set derived from the deploy stacks, both engines.
 10. **Adoption:** the fork/vendor path split and its lint, the

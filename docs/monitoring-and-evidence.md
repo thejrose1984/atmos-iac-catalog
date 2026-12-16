@@ -58,7 +58,7 @@ until a log agent is added.
   another subscription;
 - **GCP:** a log sink to a bucket in another project.
 
-Retention in the cluster's own account stays as ADR D13 sets it.
+Retention in the cluster's own account stays as ADR D17 sets it.
 
 ## Compliance evidence
 

@@ -333,7 +333,7 @@ Rules:
   `tfstate-backend`. The SOC 2 profile requires the backend to be remote,
   versioned, encrypted with a customer-managed key and readable only by
   the deploy identity and break-glass, whoever owns it; secret values
-  never go into it (D13).
+  never go into it (D17).
 
 Identity and account structure on Azure (subscriptions) and GCP (projects) is
 **out of scope**. Components take subscription and project IDs as inputs.
@@ -356,10 +356,10 @@ components:
         secrets_encryption: true
         audit_logs: true
         local_accounts: false
-        audit_log_retention_days: 365   # D13
-        kms_rotation_days: 365          # D13
-        disk_encryption_cmk: true       # D13: node disks and volumes
-        deletion_protection: true       # D13: cluster and keys
+        audit_log_retention_days: 365   # D17
+        kms_rotation_days: 365          # D17
+        disk_encryption_cmk: true       # D17: node disks and volumes
+        deletion_protection: true       # D17: cluster and keys
         alert_destination: ""           # D15: SNS topic, action group or notification channel
         threat_detection: ""            # D15: guardduty, defender, scc or another named service
         audit_log_export: ""            # D15: destination outside the cluster's account
@@ -556,14 +556,14 @@ physical security.
 |---|---|---|
 | CC1–CC4: control environment, communication, risk assessment, monitoring of controls | adopter | nothing |
 | CC5: control activities | shared | the control list and its rules (CC5.2, technology controls); the adopter selects and owns them |
-| CC6.1: logical access, encryption at rest | catalog | workload identity, cloud-identity cluster access with local accounts off, private endpoints, customer-managed keys with rotation (D13); human sign-in, SSO and MFA are the adopter's identity provider's |
+| CC6.1: logical access, encryption at rest | catalog | workload identity, cloud-identity cluster access with local accounts off, private endpoints, customer-managed keys with rotation, and no secret values in Terraform state (D17); human sign-in, SSO and MFA are the adopter's identity provider's |
 | CC6.2, CC6.3: granting, changing and removing access | shared | a namespace-scoped owner group per namespace (D6), the break-glass group and the break-glass alert (D13); group membership and access reviews are the adopter's |
 | CC6.4, CC6.5: physical access, disposal of assets | adopter | nothing; the provider's report covers the data centers |
 | CC6.6: boundary protection | catalog | no public interfaces (D14), private networking and endpoints, NAT, deny-all default security groups (D2, D11), default-deny network policies (below) |
 | CC6.7: data in transit | shared | encrypted cloud APIs and backup traffic, and TLS on the internal Gateways (D14); encryption between services is the adopter's |
 | CC6.8: unauthorized or malicious software | shared | allowed registries, digest-pinned images and signature verification (D16), Pod Security `restricted`, Gatekeeper; signing the adopter's images and protecting the signing keys are the adopter's |
 | CC7.1: configuration and vulnerability detection | shared | the control list as the configuration standard, plan rules, Gatekeeper audit with daily evidence snapshots (D15), Dependabot and Trivy for the catalog's own images (D10); scanning the adopter's images is the adopter's, and SOC 2 stacks must name the scanner (D15) |
-| CC7.2: monitoring for anomalies | shared | control-plane audit logs with retention (D13) and export outside the cluster's account, baseline alerts on each cloud's managed Prometheus, and room for the adopter's threat detection, which SOC 2 stacks must name (D15) |
+| CC7.2: monitoring for anomalies | shared | control-plane audit logs with retention (D17) and export outside the cluster's account, baseline alerts on each cloud's managed Prometheus, and room for the adopter's threat detection, which SOC 2 stacks must name (D15) |
 | CC7.3–CC7.5: incident evaluation, response, recovery | shared | restore runbooks and scripts (D12); incident response is the adopter's |
 | CC8.1: change management | shared | for the catalog's own changes, required checks, code owners on control files, a required AI review and the maintainer's logged bypass, since the catalog has one maintainer (D10), and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own, and `make evidence` keeps their results in write-once storage (D15) |
 | CC9.1: business disruption | shared | HA by default, protected backups and a tested restore into a new cluster (D12); recovery targets, regional failover and continuity planning are the adopter's |
@@ -670,7 +670,7 @@ Choices inside D6:
     Azure, since Key Vault roles can't be limited to a name prefix (each
     vault needs its own private endpoint and DNS record (D14), and purge
     protection keeps a removed namespace's vault and its name for 90 days
-    (D13)); and on
+    (D17)); and on
     GCP a Secret Manager grant to the namespace's Kubernetes service
     account with an IAM condition on the secret name. EKS Pod Identity
     tags each session with the pod's namespace (AWS documentation,
@@ -1119,7 +1119,7 @@ same procedure covers a lost cluster, a failed upgrade and a lost region:
   DNS failover and active-active designs depend on the applications and
   their data, so a fork builds them. The catalog creates no DNS records.
 - **Decommissioning is an ordered procedure, not a destroy.** The
-  protections here and in D13 and D15 stop deletes, so taking a cluster
+  protections here and in D15 and D17 stop deletes, so taking a cluster
   out of service is a series of reviewed changes spread over the
   retention periods: deletion protection comes off with an exception,
   backups go when their lock ends, evidence when
@@ -1159,7 +1159,7 @@ same procedure covers a lost cluster, a failed upgrade and a lost region:
     enables; then Backup for GKE for volume data. Backup for GKE is the
     weaker fallback: a second restore procedure on one cloud, and Google
     warns that a restore can fail when the disk's key isn't in the
-    backup's region, which D13's per-region disk keys make likely in a
+    backup's region, which D17's per-region disk keys make likely in a
     cross-region rebuild.
   - **Kopia's repository password is generated,** kept in the cloud's
     secret manager, replicated to the DR region and synced by External
@@ -1207,7 +1207,7 @@ real cloud, which the catalog never touches (D7):
 - Gatekeeper on GKE Autopilot, and the Azure Policy delivery on AKS
   Automatic with its webhook failure policy (D6);
 - AKS Automatic with a StandardV2 NAT gateway (D11);
-- disk keys on AKS Automatic and the CMEK StorageClass on Autopilot (D13);
+- disk keys on AKS Automatic and the CMEK StorageClass on Autopilot (D17);
 - the Defender for Containers sensor on AKS Automatic (D15);
 - Ratify through Azure Policy on AKS Automatic, and Ratify's
   high-availability setup on each platform (D16);
@@ -1341,6 +1341,243 @@ detailed in the note:
 - External Secrets Operator for secrets, through a namespaced
   `SecretStore` and identity per namespace (D6).
 
+**Measuring compliance.**
+
+- **On every PR, on the emulators:** the stack and plan rules cover the
+  cloud-side items (sections 2 and 5, and the node settings in the plan);
+  Gatekeeper's deny tests and audit cover section 4 in the k3s clusters.
+- **Node items rest on the provider.** On the serverless platforms the
+  customer can't inspect node configuration: a node scan such as
+  kube-bench needs privileged, host-level access that Autopilot refuses
+  and that the platforms don't support. The worker node items are
+  therefore `provider` items, and the adopter's evidence is the provider's
+  documentation of its node configuration, together with Gatekeeper's
+  audit report for section 4. Whether AWS, Microsoft and Google each
+  publish such a statement for Auto Mode, AKS Automatic and Autopilot is
+  unverified (a first-deployment check, D12); where one doesn't, the item
+  is an `adopter` item that cites the provider's shared-responsibility
+  documentation, and the auditor decides. kube-bench has no profile for these
+  benchmarks yet; CIS-CAT Pro, for adopters with a CIS SecureSuite
+  membership, is the scanner to check first.
+- The cloud providers' own tools (GKE security posture and compliance
+  dashboard, Microsoft Defender for Cloud, AWS Security Hub) are optional
+  extras for adopters; the catalog doesn't depend on them.
+
+### D14. No public interfaces
+
+**Nothing the catalog creates accepts inbound connections from the
+internet** (requirement 11). This isn't a profile or an input: no stack can
+turn it off. A team that needs something public builds it outside the
+catalog's clusters, in a fork (D1) or in its own stacks. The per-cloud
+detail is in [`docs/networking.md`](../networking.md#no-public-interfaces).
+
+- **The cluster API is private only,** on all three clouds, with no input
+  for a public endpoint or allowed CIDRs. GKE's DNS-based endpoint is off
+  too: it is IAM-gated but reachable from the internet, so it counts as
+  public. The API is reached from inside the network (the adopter's
+  self-hosted runner, bastion or VPN); `az aks command invoke` is allowed,
+  since it goes through Azure's management API with Entra ID and the
+  cluster exposes no endpoint for it.
+- **Workloads are exposed through internal Gateways only.** Every cloud
+  uses the Kubernetes Gateway API, so workloads write the same `HTTPRoute`s
+  everywhere (D3), and the catalog doesn't use `Ingress`. A `k8s/gateway`
+  helmfile component creates each cluster's internal Gateway, and
+  workloads only attach routes to it.
+- **TLS 1.2 or later on the Gateways,** with certificates from the cloud's
+  certificate service, so private keys never sit in the cluster. Whether
+  the certificates come from a public or a private CA, and encryption
+  between services, are the adopter's; inside the cluster the controls
+  are default-deny network policies and namespace isolation (D6).
+- **Internet exposure is out of scope.** An adopter who needs it puts an
+  edge (a CDN, WAF or API gateway) in front of the internal Gateway, outside
+  the catalog's clusters, reaching it over private connectivity. The WAF
+  and any public certificate belong to that edge.
+- **Nodes have no public IPs.** NAT gateways keep theirs, because they
+  accept no inbound connections (D9, D11).
+- **Storage and secret stores block public access.** Resources with a
+  network setting (Azure Storage, Key Vault) turn public network access off
+  and use private endpoints (D11), so the adopter's pipeline must run
+  inside the network to reach Azure state and Key Vault.
+- **Enforced at two layers.** Plan rules fail any public endpoint,
+  internet-facing load balancer, external Gateway class, public IP other
+  than NAT's, public storage or Key Vault access, and Gateway listeners
+  without TLS 1.2 or later. Gatekeeper denies `Ingress` objects,
+  `LoadBalancer` and `NodePort` Services, Gateways outside the catalog's
+  namespace, and routes that attach to anything else.
+- **Two parts are checked in PRs 3 and 5** before the components rely on
+  them: an ACM certificate on an Auto Mode Gateway listener, and Key Vault
+  certificate sync on the Azure Gateway path.
+- **CI proves the rules, not the load balancers.** The emulators run k3s
+  with no cloud load balancers, so CI tests the plan rules and the
+  Gatekeeper denials (D7).
+
+### D15. Monitoring, threat detection, audit-log export and evidence
+
+The per-cloud detail is in
+[`docs/monitoring-and-evidence.md`](../monitoring-and-evidence.md).
+
+**Monitoring uses each cloud's managed Prometheus,** with no self-hosted
+Prometheus or Alertmanager in the clusters. On AWS the metrics workspace
+uses an AWS-owned key, because managed scrapers refuse a customer-managed
+one; D17's customer-key rule covers Secrets, disks, backups and evidence,
+not metrics.
+
+The catalog ships a baseline of alerts, all routed to the stack's
+`alert_destination` (D3), which the adopter owns:
+
+- backups that fail or don't complete in time, and an unavailable backup
+  location (D12);
+- use of the break-glass group (D13);
+- Gatekeeper audit violations and webhook errors (D6), and Ratify failing
+  to answer (D16);
+- Gateway certificates close to expiry (D14);
+- a catalog key scheduled for deletion or disabled (D17), raised from the
+  key service's audit events, not from Prometheus;
+- namespace quotas close to their limits (D6);
+- the API server reporting errors.
+
+**Threat detection and image scanning are the adopter's, and SOC 2 stacks
+must name them.** Both are turned on for a whole account, subscription,
+registry or organization, usually by a security team, which a cluster
+catalog doesn't do. The `soc2` profile requires `threat_detection` and
+`image_scanning` (D3) to name the services, and a stack rule fails a SOC 2
+stack that leaves either empty. The cluster components work alongside the
+threat-detection agents, whose namespaces get the exemptions they need as
+entries in `compliance/exceptions.yaml` (D6). Trivy still scans the
+catalog's own images (D10).
+
+**Application logs are the adopter's.** Where container logs go, their
+retention and their encryption are the adopter's; the adopter guide lists
+each cloud's default. Control-plane audit logs are the catalog's (D17).
+
+**Audit logs are exported outside the cluster's account.** On SOC 2 stacks,
+`audit_log_export` (D3) names a destination in another account,
+subscription or project that the adopter controls and its SIEM reads, so
+someone with control of the cluster's account can't erase the trail. A
+stack rule requires the input, and a plan rule checks that the delivery
+exists. These are deliveries between cloud services, so they add no public
+interface (D14).
+
+**Compliance evidence is kept in write-once storage for the audit
+period.** A SOC 2 Type II report covers a period, usually twelve months,
+and neither Gatekeeper, Azure Policy nor GitHub Actions keeps results that
+long, so the catalog keeps its own:
+
+- **admission denials** come from the control-plane audit logs, which
+  record each denial and its message (confirmed on k3s in PR 6);
+- **audit violations** come from a `k8s/evidence` CronJob that snapshots
+  every constraint's status daily, the same way on all three clouds. It
+  runs in the `compliance-evidence` namespace, which D6's network policy
+  lets reach the API server and the evidence bucket, and its image is in
+  `compliance/trusted-images.yaml` like the other catalog images (D16);
+- **deployment evidence** comes from a `make evidence` target that the
+  adopter's pipeline calls after each apply, recording the stack and plan
+  rules' OPA results, the plan's hash, the commit and the approver (CC8.1);
+- **storage** is a `<cloud>/evidence-storage` bucket per stack region,
+  separate from the backup bucket, with a *locked* retention equal to
+  `audit_log_retention_days` (D3, D17), a catalog customer-managed key
+  under D17's rules, and a locked replica in another region. The writers'
+  identities can add objects but not delete them, and plan rules check the
+  locks, the retention, the key and the grants.
+
+The catalog's own CI runs aren't evidence: they prove the catalog's code
+works, not the adopter's controls (as for restores, D12).
+`docs/compliance.md` lists the evidence source of each control, and the
+adopter guide says where an auditor finds it.
+
+**Incident response stays the adopter's.** The catalog supplies what it
+needs: the alerts, the exported audit trail, the evidence, the break-glass
+procedure and the restore runbooks (D12). Evaluating, responding to and
+recovering from incidents (CC7.3–CC7.5) is the adopter's process.
+
+**CI proves the rules and the wiring, not the services.** The emulators run
+k3s with no managed Prometheus or threat detection, so CI tests the plan
+and stack rules, runs the alert rules through `promtool` unit tests, and
+checks that the evidence storage refuses deletes where the emulator
+enforces locks (an exception with an expiry on floci-az).
+
+### D16. Image signing and digest pinning
+
+The per-cloud detail is in [`docs/supply-chain.md`](../supply-chain.md).
+
+**One verifier on all three clouds: Ratify behind Gatekeeper.** None of the
+platforms offers a native check that blocks unsigned images at admission
+and fits the single constraint library (D6): EKS has none, AKS Image
+Integrity is an audit-only preview, and GKE Binary Authorization's
+Sigstore check runs after deploy and only for Artifact Registry. Ratify, a
+CNCF sandbox project, serves Gatekeeper as an external data provider and
+verifies cosign and Notation signatures. A `k8s/ratify` helmfile component
+installs it in `gatekeeper-system`, and a catalog constraint asks it about
+every container, init container and ephemeral container image:
+
+- **EKS and GKE** use the catalog's own Gatekeeper.
+- **AKS Automatic** uses Ratify with the Azure Policy add-on's Gatekeeper,
+  through a custom Azure Policy definition with effect `deny`, the same
+  delivery path as the rest of the library (D6).
+- **GKE Binary Authorization** is an optional, post-deploy second signal,
+  not the enforcement point.
+
+The pin stays on Ratify's 1.x chart until a stable 2.0 is released, which
+`upstream-drift` tracks; moving to it is its own PR (D5).
+
+**Rules on SOC 2 stacks** (enforcement is `deny`; elsewhere it is `warn`,
+as in D6):
+
+- **Images are referenced by digest** (`K8sImageDigests`), because a tag
+  can be moved and a digest can't. The catalog's wrapper charts (D10) pin
+  their images by digest too. Ratify's tag-to-digest mutation, on by
+  default in its chart, is turned off (`provider.enableMutation: false`):
+  it rewrites a tag to the digest it verified before `K8sImageDigests`
+  runs, so tag-only references are never denied, and it rewrites
+  Deployment and CronJob specs, which a GitOps or Terraform diff then
+  fights. Its mutators also fail closed in every namespace but
+  `gatekeeper-system` and `kube-system`, so with it on, a Ratify outage
+  blocks pods even where no Ratify constraint applies
+  ([evidence](0001-evidence.md#ratify-with-gatekeeper-on-floci-2026-12-15)).
+- **Images must be signed by a key the stack trusts.** `image_signing` (D3)
+  lists the verifiers and their public keys or certificates, never a
+  private key, and a stack rule fails a SOC 2 stack that leaves it empty.
+- **The adopter signs its own images** in its CI, with a key in the cloud's
+  key service. Signing, key custody and who may sign are the adopter's.
+- **Catalog images are trusted by digest** from
+  `compliance/trusted-images.yaml`, each verified against upstream's
+  signature where one is published and reviewed in its bump PR where not.
+  The platforms' system namespaces are excluded, because the provider
+  manages those images.
+- **If Ratify can't answer, the image is denied.** Ratify runs with at
+  least two replicas across zones and a PodDisruptionBudget, and
+  `gatekeeper-system` and `kube-system` are excluded so that the verifier
+  can always restart. Two replicas work without Ratify's experimental
+  high-availability mode, each with its own cache, so that mode isn't
+  used. A failing verifier is a baseline alert (D15).
+- **Signatures come from keys, without the public transparency log.**
+  Adopters sign with keys in their cloud's key service, so `image_signing`
+  turns cosign's transparency-log check off by default; uploading to the
+  public Rekor log would publish image names and digests. An adopter that
+  uses Rekor or keyless signing turns it on.
+
+**Public registries stay allowed, and integrity doesn't depend on where an
+image is pulled from.** Clusters pull outbound over NAT, so D14 holds.
+Requiring the pull-through cache would contradict D9, since the cache
+needs a credential the catalog can't create, and the digest and signature
+rules give the same assurance whether or not it is on. An adopter who
+wants no public registry lists only its own registry or the cache endpoint
+in the allowed registries (D6).
+
+**CI proves verification on the emulators** (PR 6): a signed test image is
+admitted, and an unsigned image, a tag-only reference, an image signed by
+an untrusted key and any image while Ratify is down are each denied. All
+five passed on Floci with Ratify 1.4.9 and Gatekeeper 3.24.0, using cosign
+([evidence](0001-evidence.md#ratify-with-gatekeeper-on-floci-2026-12-15));
+the Notation path is still to be run in PR 6. The
+AKS Azure Policy path and Ratify's high-availability setup on each
+platform are first-deployment checks (D12).
+
+### D17. Keys, secrets, retention and deletion protection
+
+These controls are required on SOC 2 stacks whether or not an adopter turns
+CIS on (D13). The CIS controls table maps them to benchmark sections.
+
 **Node disks and persistent volumes use customer-managed keys.**
 `disk_encryption_cmk` (D3) is on by default and the `soc2` profile requires
 it. All three clouds already encrypt disks with their own keys; a customer
@@ -1473,238 +1710,6 @@ The `soc2` profile requires at least 365, and the plan layer checks the
 CloudWatch log group, the Log Analytics workspace, the GCP `_Default`
 bucket and the evidence buckets.
 
-**Measuring compliance.**
-
-- **On every PR, on the emulators:** the stack and plan rules cover the
-  cloud-side items (sections 2 and 5, and the node settings in the plan);
-  Gatekeeper's deny tests and audit cover section 4 in the k3s clusters.
-- **Node items rest on the provider.** On the serverless platforms the
-  customer can't inspect node configuration: a node scan such as
-  kube-bench needs privileged, host-level access that Autopilot refuses
-  and that the platforms don't support. The worker node items are
-  therefore `provider` items, and the adopter's evidence is the provider's
-  documentation of its node configuration, together with Gatekeeper's
-  audit report for section 4. Whether AWS, Microsoft and Google each
-  publish such a statement for Auto Mode, AKS Automatic and Autopilot is
-  unverified (a first-deployment check, D12); where one doesn't, the item
-  is an `adopter` item that cites the provider's shared-responsibility
-  documentation, and the auditor decides. kube-bench has no profile for these
-  benchmarks yet; CIS-CAT Pro, for adopters with a CIS SecureSuite
-  membership, is the scanner to check first.
-- The cloud providers' own tools (GKE security posture and compliance
-  dashboard, Microsoft Defender for Cloud, AWS Security Hub) are optional
-  extras for adopters; the catalog doesn't depend on them.
-
-### D14. No public interfaces
-
-**Nothing the catalog creates accepts inbound connections from the
-internet** (requirement 11). This isn't a profile or an input: no stack can
-turn it off. A team that needs something public builds it outside the
-catalog's clusters, in a fork (D1) or in its own stacks. The per-cloud
-detail is in [`docs/networking.md`](../networking.md#no-public-interfaces).
-
-- **The cluster API is private only,** on all three clouds, with no input
-  for a public endpoint or allowed CIDRs. GKE's DNS-based endpoint is off
-  too: it is IAM-gated but reachable from the internet, so it counts as
-  public. The API is reached from inside the network (the adopter's
-  self-hosted runner, bastion or VPN); `az aks command invoke` is allowed,
-  since it goes through Azure's management API with Entra ID and the
-  cluster exposes no endpoint for it.
-- **Workloads are exposed through internal Gateways only.** Every cloud
-  uses the Kubernetes Gateway API, so workloads write the same `HTTPRoute`s
-  everywhere (D3), and the catalog doesn't use `Ingress`. A `k8s/gateway`
-  helmfile component creates each cluster's internal Gateway, and
-  workloads only attach routes to it.
-- **TLS 1.2 or later on the Gateways,** with certificates from the cloud's
-  certificate service, so private keys never sit in the cluster. Whether
-  the certificates come from a public or a private CA, and encryption
-  between services, are the adopter's; inside the cluster the controls
-  are default-deny network policies and namespace isolation (D6).
-- **Internet exposure is out of scope.** An adopter who needs it puts an
-  edge (a CDN, WAF or API gateway) in front of the internal Gateway, outside
-  the catalog's clusters, reaching it over private connectivity. The WAF
-  and any public certificate belong to that edge.
-- **Nodes have no public IPs.** NAT gateways keep theirs, because they
-  accept no inbound connections (D9, D11).
-- **Storage and secret stores block public access.** Resources with a
-  network setting (Azure Storage, Key Vault) turn public network access off
-  and use private endpoints (D11), so the adopter's pipeline must run
-  inside the network to reach Azure state and Key Vault.
-- **Enforced at two layers.** Plan rules fail any public endpoint,
-  internet-facing load balancer, external Gateway class, public IP other
-  than NAT's, public storage or Key Vault access, and Gateway listeners
-  without TLS 1.2 or later. Gatekeeper denies `Ingress` objects,
-  `LoadBalancer` and `NodePort` Services, Gateways outside the catalog's
-  namespace, and routes that attach to anything else.
-- **Two parts are checked in PRs 3 and 5** before the components rely on
-  them: an ACM certificate on an Auto Mode Gateway listener, and Key Vault
-  certificate sync on the Azure Gateway path.
-- **CI proves the rules, not the load balancers.** The emulators run k3s
-  with no cloud load balancers, so CI tests the plan rules and the
-  Gatekeeper denials (D7).
-
-### D15. Monitoring, threat detection, audit-log export and evidence
-
-The per-cloud detail is in
-[`docs/monitoring-and-evidence.md`](../monitoring-and-evidence.md).
-
-**Monitoring uses each cloud's managed Prometheus,** with no self-hosted
-Prometheus or Alertmanager in the clusters. On AWS the metrics workspace
-uses an AWS-owned key, because managed scrapers refuse a customer-managed
-one; D13's customer-key rule covers Secrets, disks, backups and evidence,
-not metrics.
-
-The catalog ships a baseline of alerts, all routed to the stack's
-`alert_destination` (D3), which the adopter owns:
-
-- backups that fail or don't complete in time, and an unavailable backup
-  location (D12);
-- use of the break-glass group (D13);
-- Gatekeeper audit violations and webhook errors (D6), and Ratify failing
-  to answer (D16);
-- Gateway certificates close to expiry (D14);
-- a catalog key scheduled for deletion or disabled (D13), raised from the
-  key service's audit events, not from Prometheus;
-- namespace quotas close to their limits (D6);
-- the API server reporting errors.
-
-**Threat detection and image scanning are the adopter's, and SOC 2 stacks
-must name them.** Both are turned on for a whole account, subscription,
-registry or organization, usually by a security team, which a cluster
-catalog doesn't do. The `soc2` profile requires `threat_detection` and
-`image_scanning` (D3) to name the services, and a stack rule fails a SOC 2
-stack that leaves either empty. The cluster components work alongside the
-threat-detection agents, whose namespaces get the exemptions they need as
-entries in `compliance/exceptions.yaml` (D6). Trivy still scans the
-catalog's own images (D10).
-
-**Application logs are the adopter's.** Where container logs go, their
-retention and their encryption are the adopter's; the adopter guide lists
-each cloud's default. Control-plane audit logs are the catalog's (D13).
-
-**Audit logs are exported outside the cluster's account.** On SOC 2 stacks,
-`audit_log_export` (D3) names a destination in another account,
-subscription or project that the adopter controls and its SIEM reads, so
-someone with control of the cluster's account can't erase the trail. A
-stack rule requires the input, and a plan rule checks that the delivery
-exists. These are deliveries between cloud services, so they add no public
-interface (D14).
-
-**Compliance evidence is kept in write-once storage for the audit
-period.** A SOC 2 Type II report covers a period, usually twelve months,
-and neither Gatekeeper, Azure Policy nor GitHub Actions keeps results that
-long, so the catalog keeps its own:
-
-- **admission denials** come from the control-plane audit logs, which
-  record each denial and its message (confirmed on k3s in PR 6);
-- **audit violations** come from a `k8s/evidence` CronJob that snapshots
-  every constraint's status daily, the same way on all three clouds. It
-  runs in the `compliance-evidence` namespace, which D6's network policy
-  lets reach the API server and the evidence bucket, and its image is in
-  `compliance/trusted-images.yaml` like the other catalog images (D16);
-- **deployment evidence** comes from a `make evidence` target that the
-  adopter's pipeline calls after each apply, recording the stack and plan
-  rules' OPA results, the plan's hash, the commit and the approver (CC8.1);
-- **storage** is a `<cloud>/evidence-storage` bucket per stack region,
-  separate from the backup bucket, with a *locked* retention equal to
-  `audit_log_retention_days` (D3, D13), a catalog customer-managed key
-  under D13's rules, and a locked replica in another region. The writers'
-  identities can add objects but not delete them, and plan rules check the
-  locks, the retention, the key and the grants.
-
-The catalog's own CI runs aren't evidence: they prove the catalog's code
-works, not the adopter's controls (as for restores, D12).
-`docs/compliance.md` lists the evidence source of each control, and the
-adopter guide says where an auditor finds it.
-
-**Incident response stays the adopter's.** The catalog supplies what it
-needs: the alerts, the exported audit trail, the evidence, the break-glass
-procedure and the restore runbooks (D12). Evaluating, responding to and
-recovering from incidents (CC7.3–CC7.5) is the adopter's process.
-
-**CI proves the rules and the wiring, not the services.** The emulators run
-k3s with no managed Prometheus or threat detection, so CI tests the plan
-and stack rules, runs the alert rules through `promtool` unit tests, and
-checks that the evidence storage refuses deletes where the emulator
-enforces locks (an exception with an expiry on floci-az).
-
-### D16. Image signing and digest pinning
-
-The per-cloud detail is in [`docs/supply-chain.md`](../supply-chain.md).
-
-**One verifier on all three clouds: Ratify behind Gatekeeper.** None of the
-platforms offers a native check that blocks unsigned images at admission
-and fits the single constraint library (D6): EKS has none, AKS Image
-Integrity is an audit-only preview, and GKE Binary Authorization's
-Sigstore check runs after deploy and only for Artifact Registry. Ratify, a
-CNCF sandbox project, serves Gatekeeper as an external data provider and
-verifies cosign and Notation signatures. A `k8s/ratify` helmfile component
-installs it in `gatekeeper-system`, and a catalog constraint asks it about
-every container, init container and ephemeral container image:
-
-- **EKS and GKE** use the catalog's own Gatekeeper.
-- **AKS Automatic** uses Ratify with the Azure Policy add-on's Gatekeeper,
-  through a custom Azure Policy definition with effect `deny`, the same
-  delivery path as the rest of the library (D6).
-- **GKE Binary Authorization** is an optional, post-deploy second signal,
-  not the enforcement point.
-
-The pin stays on Ratify's 1.x chart until a stable 2.0 is released, which
-`upstream-drift` tracks; moving to it is its own PR (D5).
-
-**Rules on SOC 2 stacks** (enforcement is `deny`; elsewhere it is `warn`,
-as in D6):
-
-- **Images are referenced by digest** (`K8sImageDigests`), because a tag
-  can be moved and a digest can't. The catalog's wrapper charts (D10) pin
-  their images by digest too. Ratify's tag-to-digest mutation, on by
-  default in its chart, is turned off (`provider.enableMutation: false`):
-  it rewrites a tag to the digest it verified before `K8sImageDigests`
-  runs, so tag-only references are never denied, and it rewrites
-  Deployment and CronJob specs, which a GitOps or Terraform diff then
-  fights. Its mutators also fail closed in every namespace but
-  `gatekeeper-system` and `kube-system`, so with it on, a Ratify outage
-  blocks pods even where no Ratify constraint applies
-  ([evidence](0001-evidence.md#ratify-with-gatekeeper-on-floci-2026-12-15)).
-- **Images must be signed by a key the stack trusts.** `image_signing` (D3)
-  lists the verifiers and their public keys or certificates, never a
-  private key, and a stack rule fails a SOC 2 stack that leaves it empty.
-- **The adopter signs its own images** in its CI, with a key in the cloud's
-  key service. Signing, key custody and who may sign are the adopter's.
-- **Catalog images are trusted by digest** from
-  `compliance/trusted-images.yaml`, each verified against upstream's
-  signature where one is published and reviewed in its bump PR where not.
-  The platforms' system namespaces are excluded, because the provider
-  manages those images.
-- **If Ratify can't answer, the image is denied.** Ratify runs with at
-  least two replicas across zones and a PodDisruptionBudget, and
-  `gatekeeper-system` and `kube-system` are excluded so that the verifier
-  can always restart. Two replicas work without Ratify's experimental
-  high-availability mode, each with its own cache, so that mode isn't
-  used. A failing verifier is a baseline alert (D15).
-- **Signatures come from keys, without the public transparency log.**
-  Adopters sign with keys in their cloud's key service, so `image_signing`
-  turns cosign's transparency-log check off by default; uploading to the
-  public Rekor log would publish image names and digests. An adopter that
-  uses Rekor or keyless signing turns it on.
-
-**Public registries stay allowed, and integrity doesn't depend on where an
-image is pulled from.** Clusters pull outbound over NAT, so D14 holds.
-Requiring the pull-through cache would contradict D9, since the cache
-needs a credential the catalog can't create, and the digest and signature
-rules give the same assurance whether or not it is on. An adopter who
-wants no public registry lists only its own registry or the cache endpoint
-in the allowed registries (D6).
-
-**CI proves verification on the emulators** (PR 6): a signed test image is
-admitted, and an unsigned image, a tag-only reference, an image signed by
-an untrusted key and any image while Ratify is down are each denied. All
-five passed on Floci with Ratify 1.4.9 and Gatekeeper 3.24.0, using cosign
-([evidence](0001-evidence.md#ratify-with-gatekeeper-on-floci-2026-12-15));
-the Notation path is still to be run in PR 6. The
-AKS Azure Policy path and Ratify's high-availability setup on each
-platform are first-deployment checks (D12).
-
 ## Consequences
 
 ### Positive
@@ -1818,14 +1823,14 @@ platform are first-deployment checks (D12).
   tested in CI (D7, D12).
 - **Azure costs a Key Vault per namespace.** Each has a private endpoint,
   and a removed namespace's vault stays for 90 days under purge
-  protection (D6, D13). One vault with a role assignment per secret would
+  protection (D6, D17). One vault with a role assignment per secret would
   avoid that, but only if every secret were declared in the stack.
 - **Purge protection is permanent.** A Key Vault with purge protection
   can't be purged before its retention ends, so a mistaken vault or key
-  occupies its name for up to 90 days (D13).
+  occupies its name for up to 90 days (D17).
 - **Rotated keys keep their old versions.** Data encrypted under an earlier
   version stays readable only while that version is enabled, so versions
-  are destroyed by a reviewed step, never automatically (D13).
+  are destroyed by a reviewed step, never automatically (D17).
 - **The catalog's own changes have one person behind them.** The
   required AI review and the logged bypass make up for a second reviewer
   only in part, so adopters keep their own two-person review of each
@@ -1919,7 +1924,7 @@ platform are first-deployment checks (D12).
    - emulator images pinned by digest (D7);
    - the engine matrix in `validate` (fmt, validate, test, tflint), with a
      mocked test of an ephemeral value written through a write-only
-     attribute on both engines (D13);
+     attribute on both engines (D17);
    - the `ci/workflows.rego` no-live-accounts rule, with its tests;
    - legacy components raised to AWS `~> 6.75` through their override files;
    - the provider-currency check in `upstream-drift`;
@@ -1933,7 +1938,7 @@ platform are first-deployment checks (D12).
      and the CI leg that validates and plans on it (D5);
    - the `account-map` `included_paths` fix.
 2. **Policy scaffolding:** `schemas.opa` in `atmos.yaml`, the control catalog,
-   the exceptions file, the secrets-in-state plan and stack rules (D13),
+   the exceptions file, the secrets-in-state plan and stack rules (D17),
    stack-layer Rego with `opa test`, the shared-interface lint, and the
    matrix generator. Also the optional `cis-level1` mixin,
    the CIS mapping schema, and the mapping check with its fixture (D13).
@@ -1945,16 +1950,16 @@ platform are first-deployment checks (D12).
    no-internet setup with its preload list (D7). `aws/tfstate-backend` uses S3
    native locking (`use_lockfile`) and creates no DynamoDB table: native locking
    passed on Floci under both engines, and both engines support it. Also the
-   Kubernetes version rule and `compliance/k8s-support.yaml` (D5), and the D13
-   cluster settings and plan rules for EKS, and the D15 inputs, export and
+   Kubernetes version rule and `compliance/k8s-support.yaml` (D5), the D13
+   and D17 cluster settings and plan rules for EKS, and the D15 inputs, export and
    plan rules. Also the `snapshot-controller` add-on and the Auto Mode
    VolumeSnapshotClass (D2), the optional `egress.next_hop` (D11), and the
    per-namespace secrets identities (D6), the key deletion windows, the
    key-deletion alert and cluster deletion
-   protection (D13).
+   protection (D17).
 4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and an Autopilot `gcp/gke`
    on floci-gcp,
-   with the D13 settings and plan rules for GKE, and D15's, the
+   with the D13 and D17 settings and plan rules for GKE, and D15's, the
    per-namespace secrets grants (D6), and
    `egress.next_hop` (D11).
 5. **Azure:** `azure/tfstate-backend`, `azure/network` and an AKS Automatic
@@ -1963,8 +1968,8 @@ platform are first-deployment checks (D12).
    with AKS Automatic (D11). floci-az doesn't emulate `natGateways` today
    ([floci-io/floci-az#985](https://github.com/floci-io/floci-az/issues/985)),
    so either the emulator gains it first or the NAT gateway is an expiring
-   exception in the Azure emulator leg. The D13 settings and plan rules for AKS,
-   and D15's, including Key Vault purge protection, a Key Vault per
+   exception in the Azure emulator leg. The D13 and D17 settings and plan
+   rules for AKS, and D15's, including Key Vault purge protection, a Key Vault per
    namespace (D6), and `egress.next_hop`
    (D11).
 6. **Gatekeeper and namespaces:** the Gatekeeper helmfile component for EKS

@@ -3,7 +3,9 @@
 The design detail behind [ADR 0001](adr/0001-multi-cloud-secure-kubernetes.md),
 decision D13. The ADR records the decisions: CIS Level 1 is an optional
 layer, adopters own the item-by-item mapping, and the catalog ships the
-settings and controls with defaults at least as strict as Level 1. This note
+settings and controls with defaults at least as strict as Level 1. The
+keys, secrets, retention and deletion-protection controls the table cites
+are required on SOC 2 stacks either way and are decided in D17. This note
 records which settings and controls meet each part of the benchmarks. It can
 change as the components are built, but a change that contradicts D13 needs
 a new ADR.

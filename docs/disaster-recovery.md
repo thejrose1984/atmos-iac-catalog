@@ -102,7 +102,7 @@ identity reads only that namespace's secrets (ADR D6). A stack-layer rule
 fails a SOC 2 stack that doesn't name it. `<cloud>/backup-storage` generates
 the password with an ephemeral `random_password` and writes it through the
 secret version's write-only attribute, so it never enters Terraform state (ADR
-D13). A restore into a second cluster doesn't prove this, since both clusters
+D17). A restore into a second cluster doesn't prove this, since both clusters
 can share the default.
 
 ### Alerts
@@ -198,13 +198,13 @@ remains usable when the primary region is lost: an AWS multi-region key, a
 Cloud KMS multi-region key ring, or a Key Vault in the DR region. Access is
 limited to Velero's identity and the operators who restore.
 The keys rotate automatically every `kms_rotation_days`, which
-`<cloud>/backup-storage` takes like the cluster components (ADR D3, D13).
+`<cloud>/backup-storage` takes like the cluster components (ADR D3, D17).
 Earlier key versions stay enabled, because backups written under them must
 still decrypt until their retention ends. Destroying the key would make
 locked backups unreadable, so each key has its cloud's longest deletion
 window (30 days on AWS KMS, 90-day soft delete with purge protection in Key
 Vault, 30 days or more on Cloud KMS), and scheduling its deletion raises an
-alert (ADR D13, D15).
+alert (ADR D15, D17).
 
 ## Restore runbooks
 
@@ -272,7 +272,7 @@ all the time. These facts were checked on 2026-12-15:
 
 ## Decommissioning a cluster
 
-The protections in this note and in ADR D13 and D15 exist to stop deletes,
+The protections in this note and in ADR D15 and D17 exist to stop deletes,
 so taking a cluster out of service is a series of reviewed changes spread
 over the retention periods, not one `atmos terraform destroy`. Each step
 is an apply with its approval, so `make evidence` records it like any other
@@ -343,7 +343,7 @@ about:
 - AKS Automatic with a StandardV2 NAT gateway on a custom virtual network
   (ADR D11);
 - AKS Automatic created with a disk encryption set, and the CMEK
-  StorageClass on GKE Autopilot (ADR D13);
+  StorageClass on GKE Autopilot (ADR D17);
 - the Defender for Containers sensor on AKS Automatic (ADR D15);
 - Ratify's signature check through a custom Azure Policy definition on AKS
   Automatic, and Ratify's high-availability setup on each platform (ADR

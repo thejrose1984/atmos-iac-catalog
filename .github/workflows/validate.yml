@@ -11,6 +11,9 @@ name: validate
 #   (`atmos terraform test` and `lint`, D17), then plans of the legacy
 #   components against the pinned Floci emulator. No cloud account or
 #   credentials.
+# - engines-passed: fails unless every test-engines leg passed. The ruleset on
+#   main requires this one name, not the legs', which carry the Atmos version
+#   and so change with every Atmos bump (D10).
 on:
   pull_request:
   push:
@@ -85,3 +88,19 @@ jobs:
       - name: atmos catalog smoke
         if: success() || failure()
         run: atmos catalog smoke
+
+  # A required check, so keep the name. `always()` because a skipped job would
+  # pass a required check: without it, a failed leg would let a PR merge.
+  engines-passed:
+    needs: test-engines
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fail unless every test-engines leg passed
+        env:
+          RESULT: ${{ needs.test-engines.result }}
+        run: |
+          echo "test-engines: $RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$RESULT" = success ]

@@ -209,10 +209,14 @@ supported ways to adopt it:
 **Upstream-owned and adopter-owned paths.** So that a fork can merge each
 release without conflicts, the catalog owns `components/`, `stacks/catalog/`,
 `stacks/mixins/`, `stacks/schemas/`, `stacks/deploy/examples/`,
-`compliance/controls.yaml` and its own workflows. Adopters put their changes in
-paths the catalog never writes to: `stacks/deploy/<adopter>/`,
+`compliance/controls.yaml`, `compliance/exceptions.yaml`,
+`compliance/trusted-images.yaml`, `compliance/k8s-support.yaml`,
+`compliance/cis/schema.json` and its own workflows. Adopters put their
+changes in paths the catalog never writes to: `stacks/deploy/<adopter>/`,
 `compliance/exceptions.d/<adopter>.yaml`, `compliance/cis.d/<adopter>/`
-(their CIS mapping, D13), and workflows of their own. A fork
+(their CIS mapping, D13), `.github/live-deploy-workflows.yaml` (their
+deploy workflows, D7; the catalog ships it empty and never changes it) and
+workflows of their own. A fork
 that edits upstream-owned files can, but then owns the conflicts. A CI lint in
 the catalog checks that no release writes to adopter-owned paths.
 

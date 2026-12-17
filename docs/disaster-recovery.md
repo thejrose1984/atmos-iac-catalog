@@ -423,14 +423,14 @@ infrastructure) and A1.3 (recovery testing):
   named Kopia repository password secret, `soft_delete_org_policy_enforced`
   on GCP and, on Azure until its runbook exists, the A1.3 exception;
 - the plan layer checks resource shapes: Auto Mode on, the AKS Automatic
-  SKU, Autopilot on, NAT that survives a zone (one gateway
-  per zone on AWS and Azure Standard, a StandardV2 gateway on Azure, Cloud
-  NAT on GCP), and, on the backup bucket, replication plus the cloud's
-  protection: Object Lock in compliance mode on AWS, a locked version-level
-  immutability policy on Azure, and 90-day soft delete with *no* retention
-  policy on GCP. State backends need versioning, and the same rule applies
-  to them: a GCS retention policy on a state bucket would refuse the
-  state overwrite every `apply` makes.
+  SKU, Autopilot on, NAT that survives a zone (one gateway per zone on AWS,
+  a StandardV2 gateway on Azure, Cloud NAT on GCP), and, on the backup
+  bucket, replication plus the cloud's protection: Object Lock in
+  compliance mode on AWS, a locked version-level immutability policy on
+  Azure, and 90-day soft delete with *no* retention policy on GCP. State
+  backends need versioning, and the same rule applies to them: a GCS
+  retention policy on a state bucket would refuse the state overwrite
+  every `apply` makes.
 
 ## The CI recovery test
 

@@ -29,7 +29,8 @@ name: ai-review
 #   or a reply has dealt with. The step after the review resolves only IDs
 #   from that list, so Claude can't resolve anyone else's thread, and it
 #   needs no tool to do it. A resolved thread stays on the PR, and the
-#   maintainer can unresolve it.
+#   maintainer can unresolve it. It reads the first 100 threads and the first
+#   20 comments of each; on a PR past that, an older finding can come back.
 # - Actions pinned by full commit SHA; Dependabot keeps them current.
 #
 # What this job does not cover:
@@ -82,7 +83,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends bubblewrap socat
 
       # Unresolved threads the bot started, with replies, for the prompt.
-      - id: threads
+      - name: Collect earlier findings
+        id: threads
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}

@@ -7,12 +7,13 @@
 #      `version:` against the newest tag of the repo in its `uri:`;
 #   2. tools: every exact pin in .tool-versions (the engines and every CLI)
 #      against the newest stable release of its upstream repo;
-#   3. Atmos: the version the workflows install against Atmos's newest release;
+#   3. Atmos: the image CI installs (the setup-atmos action's default) against
+#      Atmos's newest release;
 #   3b. emulator images: each image:tag in stacks/catalog/emulator/ against the
 #      newest X.Y.Z tag on Docker Hub (Dependabot can't see Atmos emulator
 #      components);
 #   4. providers: each catalog constraint (`~> MAJOR.MINOR`, in the legacy
-#      overlay and catalog-owned versions.tf) against the provider's newest
+#      version policy and catalog-owned versions.tf) against the provider's newest
 #      release in the Terraform registry: a newer minor means the floor is
 #      behind.
 #
@@ -23,10 +24,12 @@ set -euo pipefail
 
 behind=0
 
-# latest_tag REPO_URL: newest X.Y.Z tag (pre-releases excluded), as tagged.
+# latest_tag REPO_URL [PREFIX]: newest X.Y.Z tag (pre-releases excluded), as
+# tagged, with PREFIX (a tag scheme like jq's `jq-1.8.2`) removed.
 latest_tag() {
   git ls-remote --tags --refs "$1" 2>/dev/null \
     | awk -F/ '{print $NF}' \
+    | sed "s/^${2:-}//" \
     | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' \
     | sort -V | tail -1
 }
@@ -62,6 +65,7 @@ tool_repo() {
     gator) echo open-policy-agent/gatekeeper ;;
     cosign) echo sigstore/cosign ;;
     notation) echo notaryproject/notation ;;
+    jq) echo jqlang/jq ;;
     *) echo "" ;;
   esac
 }
@@ -91,14 +95,16 @@ while read -r tool pinned _; do
     behind=$((behind + 1))
     continue
   fi
-  row "$tool" "$pinned" "$(latest_tag "https://github.com/$repo.git")"
+  prefix=""; [[ "$tool" == jq ]] && prefix="jq-"   # jq tags releases jq-X.Y.Z
+  row "$tool" "$pinned" "$(latest_tag "https://github.com/$repo.git" "$prefix")"
 done <.tool-versions
 
 echo
 echo "== Atmos"
-atmos_pins=$(sed -nE 's/^[[:space:]]+atmos-version:[[:space:]]*"?([0-9][^"[:space:]]*)"?.*/\1/p' .github/workflows/*.yml | sort -u)
+# CI's Atmos: the setup-atmos action's default image (atmos.yaml's `use`).
+atmos_pins=$(grep -hoE 'ghcr\.io/cloudposse/atmos:[0-9]+\.[0-9]+\.[0-9]+@' .github/actions/setup-atmos/action.yml | sed -E 's/.*:([^@]+)@/\1/' | sort -u)
 atmos_latest=$(latest_tag https://github.com/cloudposse/atmos.git)
-for p in $atmos_pins; do row "atmos (workflows)" "$p" "$atmos_latest"; done
+for p in $atmos_pins; do row "atmos (CI image)" "$p" "$atmos_latest"; done
 
 echo
 echo "== Emulator images (stacks/catalog/emulator)"
@@ -112,7 +118,7 @@ done
 
 echo
 echo "== Providers (constraint floor vs newest release)"
-for f in overlays/catalog-versions.tf $(ls components/terraform/{aws,azure,gcp}/*/versions.tf 2>/dev/null); do
+for f in stacks/catalog/versions/legacy.yaml $(ls components/terraform/{aws,azure,gcp,test}/*/versions.tf 2>/dev/null); do
   # `source = "hashicorp/x"` followed by `version = "~> M.N"` in each block.
   awk '/source[[:space:]]*=/{gsub(/[" ]/,"",$0); split($0,a,"="); src=a[2]}
        /version[[:space:]]*=/ && src!=""{gsub(/[" ]/,"",$0); split($0,a,"="); print src, a[2]; src=""}' "$f"
@@ -130,7 +136,7 @@ fi
 
 echo
 if [[ $behind -ne 0 ]]; then
-  echo "Drift: $behind pin(s) behind. Components: bump component.yaml and run \`make govcheck\`. Tools and Atmos: bump the pin (and every place check-versions.sh names) in its own PR. Emulator images: bump the tag and digest in stacks/catalog/emulator/ in its own PR. Providers: raise the floor in the overlay and every catalog-owned versions.tf together (docs/versions.md)."
+  echo "Drift: $behind pin(s) behind. Components: bump component.yaml and run \`atmos catalog govcheck\`. Tools and Atmos: bump the pin (and every place check-versions.sh names) in its own PR. Emulator images: bump the tag and digest in stacks/catalog/emulator/ in its own PR. Providers: raise the floor in stacks/catalog/versions/legacy.yaml and every catalog-owned versions.tf together (docs/versions.md)."
   exit 1
 fi
 echo "All pins are current."

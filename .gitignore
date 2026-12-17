@@ -23,7 +23,7 @@ terraform.rc
 vendor/
 
 # Atmos-managed toolchain binaries (install_path in atmos.yaml). Materialized
-# by `atmos toolchain install` / `make tools`, never committed.
+# by `atmos toolchain install` or on first use, never committed.
 .tools/
 
 # --- JIT (just-in-time) vendoring ----------------------------------------
@@ -47,11 +47,22 @@ vendor/
 !/components/terraform/aws/**
 !/components/terraform/azure/**
 !/components/terraform/gcp/**
+!/components/terraform/test/**
 /components/terraform/*/*/.terraform/
 /components/terraform/*/*/.terraform.lock.hcl
+# Files Atmos writes into committed components on each command.
+/components/terraform/*/*/*.terraform.tfvars.json
+/components/terraform/*/*/*.planfile
+/components/terraform/*/*/backend.tf.json
+/components/terraform/*/*/terraform.tfstate.d/
+/components/terraform/*/*/providers_override.tf.json
+/components/terraform/*/*/*.junit.xml
 
 # Editors / OS
 .idea/
 .vscode/
 .DS_Store
 *.swp
+
+# Atmos holds this file lock while it writes vendor.lock.yaml (committed).
+/vendor.lock.yaml.lock

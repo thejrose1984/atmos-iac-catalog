@@ -86,7 +86,7 @@ Documentation checked 2026-12-15:
   on EKS and GKE, the Azure Policy add-on's on AKS), and writes one JSON
   file a day. It uses no alpha feature. Gatekeeper's metrics still drive
   the alerts; the snapshots are the record.
-- **Deployment evidence:** `make evidence` uploads the stack and plan
+- **Deployment evidence:** `atmos catalog evidence` (a later PR) uploads the stack and plan
   rules' OPA results as JSON, the plan's hash, the commit SHA and the
   approver.
 

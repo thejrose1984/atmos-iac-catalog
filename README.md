@@ -29,6 +29,7 @@ at the latest stable releases and checked in CI — see
 ```
 .
 ├── atmos.yaml                       # Atmos config for developing/validating THIS catalog
+├── .atmos.d/commands.yaml           # `atmos catalog <task>`: vendor, validate, lint, test, smoke, govcheck, scan, drift
 ├── components/
 │   └── terraform/                   # JIT target — only component.yaml manifests committed
 │       ├── tfstate-backend/         # Tier 0: remote state (S3+DynamoDB) @ v2.1.1
@@ -37,28 +38,28 @@ at the latest stable releases and checked in CI — see
 │       ├── account/                 # Tier 1: a member account @ v2.1.0
 │       ├── account-map/             # Tier 1: account/role lookup @ v1.537.2
 │       ├── vpc/                     # Tier 3 workload @ v2.3.0
-│       └── vpc-flow-logs-bucket/    # Tier 3 workload @ v1.537.0
-├── overlays/                        # HCL files copied into vendored components
-│   ├── catalog-versions.tf          # legacy version overlay: Terraform ~> 1.17, AWS ~> 6.75
-│   ├── opentofu.tofu                # legacy OpenTofu pin: ~> 1.13
-│   ├── sandbox-provider.tf          # single-account provider, no role assumption (make sandbox-plan)
-│   └── floci-provider.tf            # local-dev: point a component at Floci (make floci-plan)
+│       ├── vpc-flow-logs-bucket/    # Tier 3 workload @ v1.537.0
+│       └── test/write-only/         # D17 test fixture (committed, mocked providers)
 ├── stacks/
 │   ├── catalog/                     # Curated config (default vars) per component
+│   │   ├── versions/legacy.yaml     # legacy version policy Atmos writes in: Terraform ~> 1.17, OpenTofu ~> 1.13, AWS ~> 6.75
+│   │   ├── providers/               # single-account provider (no role assumption) Atmos writes in
 │   │   └── emulator/                # Floci emulators (atmos emulator), images pinned by digest
 │   ├── mixins/                      # YAML Atmos mixins (stack imports)
 │   ├── schemas/opa/ci/              # the workflow rule (Rego) and its tests
 │   └── deploy/                      # Deployable stacks (validated in CI)
 │       ├── sandbox.yaml             # single-account on-ramp (start here)
 │       ├── foundation.yaml          # Tier 0 + Tier 1 multi-account foundation
-│       └── example.yaml             # org-coupled vpc workload reference
+│       ├── example.yaml             # org-coupled vpc workload reference
+│       ├── aws/floci.yaml           # CI: legacy components planned against Floci (ci-use1-floci)
+│       └── test.yaml                # CI: the offline test fixtures (ci-use1-test)
 ├── compliance/exceptions.yaml       # accepted gaps, each with an owner and an expiry
-├── tests/engines/write-only/        # mocked D17 test run on both engines
-├── scripts/                         # version lint, workflow rule, scans, override-merge and drift checks
-├── Makefile                         # make vendor / lint / policy / scan / govcheck / drift / validate / sandbox-plan
+├── scripts/                         # version lint, workflow rule, scans, override-merge and drift checks (run by atmos catalog)
+├── vendor.lock.yaml                 # receipt of every vendored file (atmos vendor verify)
 ├── .tool-versions                   # every CLI pinned: terraform 1.17.3, opentofu 1.13.11, tflint, opa, trivy, …
 ├── examples/consumer/vendor.yaml    # How a downstream repo vendors from this catalog
 ├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md, disaster-recovery.md, cis-level1.md, networking.md, monitoring-and-evidence.md, supply-chain.md, policy-and-tenancy.md, ci-emulators.md
+├── .github/actions/setup-atmos/     # atmos from the official image, pinned by digest
 └── .github/workflows/              # validate, scan, governance, upstream-drift, floci-smoke, release-please, ai
 ```
 
@@ -88,10 +89,11 @@ Lean single-account projects skip Tier 1 entirely. See
 
 ## How vendoring works here
 
-Each component ships a pinned `component.yaml` (source repo + version). `make
-vendor` runs `atmos vendor pull` to fetch the upstream Terraform into a
-git-ignored directory and overlays the version constraints — nothing is
-committed. Downstream projects vendor the curated **catalog YAML** from here and
+Each component ships a pinned `component.yaml` (source repo + version).
+`atmos catalog vendor` runs `atmos vendor pull` to fetch the upstream Terraform
+into a git-ignored directory and checks it against `vendor.lock.yaml`; on every
+terraform command Atmos writes the version policy in as override files —
+nothing vendored is committed. Downstream projects vendor the curated **catalog YAML** from here and
 run the same flow. See [`docs/vendoring.md`](docs/vendoring.md) and
 [`docs/versions.md`](docs/versions.md).
 
@@ -114,18 +116,31 @@ Release PR, and once it is merged the next run tags the version, updates
 
 ## Local development
 
+Everything runs through Atmos, which installs every tool it needs at the
+version pinned in `.tool-versions`. `atmos catalog --help` lists the tasks:
+
 ```bash
-make vendor       # JIT-vendor every component + apply the version overlay
-make lint         # version-policy lint and its tests, offline
-make validate     # atmos validate stacks
-make govcheck     # EXECUTE the override merge on both engines
-make drift        # report whether any upstream component pin is behind latest
-make sandbox-plan # single-account plan against your own AWS account (see docs/sandbox.md)
+atmos catalog vendor     # JIT-vendor every legacy component, verify against vendor.lock.yaml
+atmos catalog validate   # stacks, workflows (actionlint), committed HCL formatting, offline
+atmos catalog lint       # version-policy lint and its tests, OPA tests, workflow rule, offline
+atmos catalog test       # the mocked D17 fixture: atmos terraform test + lint, offline
+atmos catalog smoke      # start Floci, plan the legacy components against it, stop it
+atmos catalog govcheck   # EXECUTE the override merge on both engines
+atmos catalog scan       # Trivy: pinned images and catalog-owned HCL
+atmos catalog drift      # report whether any pin is behind latest
+
+# Single-account plan against your own AWS account (see docs/sandbox.md):
+atmos catalog vendor vpc-flow-logs-bucket
+atmos terraform plan vpc-flow-logs-bucket -s plat-use1-sandbox
+
+# Pick the engine per command:
+ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos catalog test
 ```
 
-CI runs the offline `validate` (fmt + `atmos validate stacks` + version lint) on
-every PR, the `governance` workflow that executes the version override merge, and
-a weekly `upstream-drift` check.
+CI runs the same commands, and each writes its results to the GitHub job
+summary: `validate` (validate, lint, and test + smoke on both engines and on
+Atmos's `use` and floor) on every PR, `governance` (the override merge),
+`scan`, and the weekly `upstream-drift` check.
 
 ## License
 

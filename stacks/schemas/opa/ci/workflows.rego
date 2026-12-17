@@ -134,6 +134,47 @@ deny contains msg if {
 	msg := sprintf("%s: %s uses %s; pin images by digest (D16)", [input.path, job, ref])
 }
 
+# Every other image a workflow names: job containers, service containers, an
+# `image` input to a step (the local setup-atmos action takes one) and matrix
+# values that feed those. An expression (`${{ matrix.image }}`) is checked
+# where its value is written.
+images contains [job, ref] if {
+	some job, def in jobs
+	c := object.get(def, "container", null)
+	is_string(c)
+	ref := c
+}
+
+images contains [job, ref] if {
+	some job, def in jobs
+	ref := object.get(def, "container", {}).image
+}
+
+images contains [job, ref] if {
+	some job, def in jobs
+	some svc in object.get(def, "services", {})
+	ref := svc.image
+}
+
+images contains [job, ref] if {
+	some [job, step] in steps
+	ref := object.get(step, "with", {}).image
+}
+
+images contains [job, ref] if {
+	some job, def in jobs
+	some entry in object.get(object.get(object.get(def, "strategy", {}), "matrix", {}), "include", [])
+	ref := entry.image
+}
+
+deny contains msg if {
+	some [job, ref] in images
+	is_string(ref)
+	not contains(ref, "${{")
+	not regex.match(`@sha256:[0-9a-f]{64}$`, ref)
+	msg := sprintf("%s: %s uses image %s; pin images by digest (D16)", [input.path, job, ref])
+}
+
 cloud_login_actions := {
 	"aws-actions/configure-aws-credentials",
 	"azure/login",

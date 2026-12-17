@@ -9,9 +9,10 @@ version: 2
 # groups, so they open as separate PRs, named for the group, to review first;
 # grouping never delays them.
 #
-# Not covered here: .tool-versions (every CLI), the Atmos version floor and
-# the legacy overlays. Dependabot has no ecosystem for them, so the
-# upstream-drift workflow watches them (D5).
+# Not covered here: .tool-versions (every CLI), the Atmos image CI installs
+# (.github/actions/setup-atmos), the Atmos floor and the legacy version policy
+# (stacks/catalog/versions/legacy.yaml). Dependabot has no ecosystem for them,
+# so the upstream-drift workflow watches them (D5).
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -30,15 +31,18 @@ updates:
       - dependencies
 
   # Providers in catalog-owned components' versions.tf (D4, D5). Not the
-  # legacy overlays: upstream-drift watches those. One PR raises every
+  # legacy version policy: upstream-drift watches it. One PR raises every
   # component together, which the version lint requires (one catalog-wide
-  # constraint per provider); raise overlays/catalog-versions.tf in the same
-  # PR for AWS.
+  # constraint per provider); raise stacks/catalog/versions/legacy.yaml in the
+  # same PR for AWS.
   - package-ecosystem: terraform
     directories:
       - /components/terraform/aws/*
       - /components/terraform/azure/*
       - /components/terraform/gcp/*
+      # The test fixtures: check-versions.sh holds their providers to the same
+      # catalog-wide constraint, so the grouped PR raises them too.
+      - /components/terraform/test/*
     schedule:
       interval: daily
     groups:

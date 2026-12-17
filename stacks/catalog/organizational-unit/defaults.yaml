@@ -12,11 +12,15 @@
 #
 # Layered model: single-account ("lean") projects DO NOT need this.
 
+import:
+  - catalog/versions/legacy
+
 components:
   terraform:
     organizational-unit:
       metadata:
         component: organizational-unit
+        inherits: [legacy-versions]   # version policy (catalog/versions/legacy.yaml)
       # Per-OU, set in the deploy stack (no safe defaults):
       #   vars:
       #     name: "core"      # or "workloads", "platform", ...

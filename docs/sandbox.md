@@ -22,12 +22,14 @@ Stop after Step 1 if all you need is managed remote state.
 
 ## How it differs from the org tier
 
-The Cloud Posse components ship a `provider.tf` that **assumes a role** derived
+The Cloud Posse components ship a `providers.tf` that **assumes a role** derived
 from the multi-account `account-map` component. A single account has no such role
-to assume. So the sandbox flow swaps that provider for a plain one
-([`overlays/sandbox-provider.tf`](../overlays/sandbox-provider.tf)) that uses your
-ambient AWS credentials directly — the same delete-and-replace mechanism the
-Floci dev loop uses. `make sandbox-plan` does the swap for you.
+to assume. So in the sandbox stack the components inherit
+`single-account-provider`
+([`stacks/catalog/providers/single-account.yaml`](../stacks/catalog/providers/single-account.yaml)),
+and Atmos replaces that file, before every command, with a plain provider that
+uses your ambient AWS credentials directly. The Floci stack uses the same
+provider.
 
 > **Trade-off:** you give up the multi-account guardrails (cross-account roles,
 > account-map) for a zero-Organization on-ramp. When you need them, graduate to
@@ -39,7 +41,7 @@ Floci dev loop uses. `make sandbox-plan` does the swap for you.
 
 - An AWS account and credentials with admin rights, exported the standard way
   (`AWS_PROFILE`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, or SSO).
-- `atmos` (the pinned `terraform` engine from
+- `atmos` >= 1.235.0 (the pinned `terraform` engine from
   [`../.tool-versions`](../.tool-versions) is auto-installed on first run).
 - Set your region: `export AWS_REGION=us-east-1` (or match the stack's `region`).
 
@@ -53,8 +55,8 @@ Remote state is a chicken-and-egg: the backend can't store its own state until
 it exists. So apply it first with **local** state, then migrate it into itself.
 
 ```bash
-make sandbox-plan  COMPONENT=tfstate-backend STACK=plat-use1-sandbox   # review
-# (the plan target stops at plan; apply it once you're happy)
+atmos catalog vendor tfstate-backend
+atmos terraform plan  tfstate-backend -s plat-use1-sandbox   # review
 atmos terraform apply tfstate-backend -s plat-use1-sandbox
 ```
 
@@ -72,7 +74,8 @@ From here every component — including this one — uses remote state. Full det
 ## Step 2 — Flow-logs bucket
 
 ```bash
-make sandbox-plan COMPONENT=vpc-flow-logs-bucket STACK=plat-use1-sandbox
+atmos catalog vendor vpc-flow-logs-bucket
+atmos terraform plan  vpc-flow-logs-bucket -s plat-use1-sandbox
 atmos terraform apply vpc-flow-logs-bucket -s plat-use1-sandbox
 ```
 
@@ -85,28 +88,28 @@ Apply **last**: the VPC reads the flow-logs bucket via `terraform_remote_state`,
 so it needs the S3 backend enabled (Step 1 migrated) and Step 2 applied.
 
 ```bash
-make sandbox-plan COMPONENT=vpc STACK=plat-use1-sandbox
+atmos catalog vendor vpc
+atmos terraform plan  vpc -s plat-use1-sandbox
 atmos terraform apply vpc -s plat-use1-sandbox
 ```
 
 Network sizing (CIDR, AZs) lives in
 [`stacks/deploy/sandbox.yaml`](../stacks/deploy/sandbox.yaml) — adjust there.
 
-## Note on `make sandbox-plan`
+## What Atmos writes into the component
 
-`sandbox-plan` only **plans** (the catalog never applies on your behalf). It
-vendors the component, applies the version overlay, swaps in the single-account
-provider, and runs `atmos terraform plan`. To deploy, run the corresponding
-`atmos terraform apply` as shown above (the vendored, provider-swapped directory
-is already in place from the plan).
-
-`COMPONENT`/`STACK` are overridable; `STACK` defaults to the Floci stack, so pass
-`STACK=plat-use1-sandbox` explicitly for this path.
+The catalog never applies on your behalf; you run the `plan` and `apply`.
+Before each command Atmos writes the version policy's override files and the
+single-account `providers.tf` into the vendored component (`atmos describe
+component vpc -s plat-use1-sandbox` lists them under `generate`). Credentials
+are whatever your shell already has: the stack's identity is `ambient`, which
+leaves the environment alone.
 
 ## Graduating to multi-account
 
 When you outgrow a single account, move to the org tier:
 `tfstate-backend → organization → organizational-unit → account → account-map`,
-then drop the sandbox provider swap (the real `provider.tf` assume-role chain
-takes over). See [`bootstrap.md`](bootstrap.md) and the
+in the org-tier stacks, whose components don't inherit
+`single-account-provider`, so upstream's `providers.tf` assume-role chain takes
+over (run `atmos catalog vendor` first to restore it). See [`bootstrap.md`](bootstrap.md) and the
 [Foundational layer](../README.md#foundational-layer-start-here).

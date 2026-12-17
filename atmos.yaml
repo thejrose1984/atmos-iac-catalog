@@ -31,7 +31,7 @@ version:
 # `.terraform-version`. Atmos auto-installs the pinned engine into install_path
 # (git-ignored) on first use — `atmos terraform ...` and `atmos toolchain exec`
 # install-if-missing, so no explicit `atmos toolchain install` is required
-# (`make tools` only pre-warms it). https://atmos.tools/cli/configuration/toolchain
+# (`atmos toolchain install` only pre-warms it). https://atmos.tools/cli/configuration/toolchain
 toolchain:
   file_path: ".tool-versions"
   install_path: ".tools"
@@ -52,6 +52,24 @@ toolchain:
     gator: open-policy-agent/gatekeeper
     cosign: sigstore/cosign
     notation: notaryproject/notation
+    jq: jqlang/jq
+
+# Identities (ADR 0001, D7). Declaring any identity makes Atmos resolve one for
+# every command, so:
+# - `ambient` is the default: it leaves the environment untouched, so a stack
+#   uses whatever credentials you already have (env vars, SSO profile,
+#   instance role) exactly as it would with no auth section. CI never has any.
+# - `floci` gives Floci's endpoint and test credentials to the Floci stack
+#   (stacks/deploy/aws/floci.yaml), which makes it that stack's default. Never
+#   a default here, so no other stack points at an emulator.
+auth:
+  identities:
+    ambient:
+      kind: ambient
+      default: true
+    floci:
+      kind: aws/emulator
+      emulator: ci-use1-floci/aws
 
 # Redact secrets from all Atmos output (terminal, files, pipes). Defense in
 # depth for consumers that wire the `stores` block below.
@@ -76,6 +94,13 @@ ci:
 components:
   terraform:
     base_path: "components/terraform"
+
+    # Write each stack's `generate:` files on every terraform command: the
+    # legacy version policy (stacks/catalog/versions/legacy.yaml), the
+    # single-account provider (stacks/catalog/providers/single-account.yaml)
+    # and the Floci stack's awsutils provider (stacks/deploy/aws/floci.yaml).
+    # Off by default in Atmos.
+    auto_generate_files: true
 
     # Engine selection. Components are engine-agnostic — both Terraform and
     # OpenTofu are pinned in `.tool-versions` and installable by the toolchain

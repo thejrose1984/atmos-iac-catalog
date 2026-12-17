@@ -404,3 +404,51 @@ real pod there.
   descriptor"); the same script as a single `CMD-SHELL` string passed.
 - **Older installed Atmos.** Atmos 1.234.1 stopped on the `>= 1.235.0`
   constraint instead of switching to `version.use`.
+
+## Atmos-native tooling (2026-12-17)
+
+All on Atmos 1.235.1 with Terraform 1.17.3 and OpenTofu 1.13.11, no AWS
+account or credentials.
+
+- **Plans in the Floci stack** (`ci-use1-floci`, no files copied by hand):
+  `vpc-flow-logs-bucket` 11 to add, `tfstate-backend` 9, `vpc` 36, the same
+  on both engines. The caller identity read back as `000000000000`, Floci's
+  account, through the stack's `floci` identity.
+- **awsutils reached real AWS.** Before the Floci stack generated an
+  `awsutils` provider with STS and IAM endpoints, `tfstate-backend`'s plan
+  sent the test credentials to the real STS endpoint and got a 403: the
+  awsutils provider ignores `AWS_ENDPOINT_URL`. The generated block points
+  it at `127.0.0.1:4566`.
+- **Mixins skipped.** A local-file `mixins:` entry in `component.yaml` was
+  skipped without a message on `atmos vendor pull`: Atmos checks whether the
+  mixin's source exists ("already materialized") instead of its destination.
+  A relative path without `../` failed with "relative paths require a module
+  with a pwd". So the version policy is a `generate:` section, not a mixin.
+- **`required_providers` not inherited.** Atmos's `required_version` and
+  `required_providers` keys took effect only in a component's own section,
+  not from an abstract component it inherits or the stack-level
+  `terraform:` section; `generate:` sections were inherited from both.
+  `generate` wrote nothing on `plan` until
+  `components.terraform.auto_generate_files: true`.
+- **Identity needed everywhere.** Declaring the `floci` identity made every
+  other stack fail with "no default identity configured". A global default
+  identity of `kind: ambient` fixed it without changing their credentials,
+  and the Floci stack's own default still won there.
+- **Vendor lock.** After a generated `providers.tf` replaced upstream's,
+  `atmos vendor verify` reported a checksum mismatch, and `atmos vendor pull`
+  restored upstream's file from `vendor.lock.yaml`.
+- **Job summaries.** In a simulated GitHub Actions run (`GITHUB_ACTIONS=true`,
+  `GITHUB_STEP_SUMMARY` set), `atmos terraform plan`, `test` and `lint`
+  wrote their own summaries; `atmos validate stacks`, `atmos ci validate`
+  and `atmos vendor verify` wrote none, so the `atmos catalog` commands
+  write a results table through the `ci` module's `ci.summary`. Nested
+  `ci.group` calls inside a command step produced no log groups (GitHub
+  groups don't nest), so checks print a header instead.
+- **Identity placement on the floor.** Atmos 1.235.0 rejected the Floci
+  stack's default identity under `terraform: auth:` ("additionalProperties
+  'auth' not allowed"), which 1.235.1 accepts. A stack-level `auth:` section
+  validated on both, and the Floci plan read Floci's account on both.
+- **No Docker socket.** With the `/var/run/docker.sock` bind mount removed
+  from the emulator, `atmos emulator up` still reported healthy and the
+  three Floci plans (11, 9 and 36 to add) were unchanged: none of them needs
+  a container started by the emulator.

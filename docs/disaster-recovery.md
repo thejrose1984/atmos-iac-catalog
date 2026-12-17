@@ -334,7 +334,7 @@ all the time. These facts were checked on 2026-12-15:
 The protections in this note and in ADR D15 and D17 exist to stop deletes,
 so taking a cluster out of service is a series of reviewed changes spread
 over the retention periods, not one `atmos terraform destroy`. Each step
-is an apply with its approval, so `make evidence` records it like any other
+is an apply with its approval, so `atmos catalog evidence` records it like any other
 change (ADR D15), and those records are the disposal evidence C1.2 asks
 for. CI never runs this procedure: the emulators are discarded with the
 runner instead (ADR D7). The order:

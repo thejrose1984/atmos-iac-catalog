@@ -35,12 +35,13 @@ component (`//src` @ `v2.3.0`), paired with [`aws-vpc-flow-logs-bucket`](https:/
 ## Vendoring & version governance
 
 These AWS components are JIT-vendored via `atmos vendor pull` (pinned in each
-`components/terraform/<name>/component.yaml`) and the catalog version overlay is
-applied on top — see [`versions.md`](versions.md). Pull and overlay with:
+`components/terraform/<name>/component.yaml`), and Atmos writes the catalog
+version policy in on every terraform command — see [`versions.md`](versions.md).
+Pull and check with:
 
 ```bash
-make vendor   # atmos vendor pull -c <name>, then copy overlays/catalog-versions.tf
-make lint     # version policy (docs/versions.md)
+atmos catalog vendor   # atmos vendor pull + verify against vendor.lock.yaml
+atmos catalog lint     # version policy (docs/versions.md)
 ```
 
 The vendored `.tf` is git-ignored; only the `component.yaml` manifests are

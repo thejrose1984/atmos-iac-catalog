@@ -12,13 +12,17 @@
 #   tfstate-backend  ->  account  ->  account-map
 # `account` is account-map's prerequisite (Tier 1 sibling — scaffold next).
 
+import:
+  - catalog/versions/legacy
+
 components:
   terraform:
     account-map:
       metadata:
         component: account-map
+        inherits: [legacy-versions]   # version policy (catalog/versions/legacy.yaml)
       # Source/version pinned in components/terraform/account-map/component.yaml
-      # (vendored via `make vendor`; AWS provider ~> 6.75; see docs/versions.md).
+      # (vendored via `atmos catalog vendor`; AWS provider ~> 6.75; see docs/versions.md).
       vars:
         # Read account data directly from AWS Organizations (modern default).
         import_organization_accounts: true

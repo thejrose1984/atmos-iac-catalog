@@ -19,37 +19,34 @@ Two JIT mechanisms exist, in order of preference:
 > exact schema, template-variable casing, and materialization path against your
 > installed Atmos version with `atmos terraform source describe`.
 
-> **Version-governed AWS components use mechanism 2 deliberately.** To pin the
-> AWS provider and the engines we overlay constraint files
-> (`overlays/catalog-versions.tf` and `overlays/opentofu.tofu`) onto each
-> component, which needs a deterministic
-> vendored directory. So AWS components ship a `component.yaml` and are pulled
-> with `make vendor`. This is still JIT (git-ignored, pulled in the pipeline).
-> See [`versions.md`](versions.md).
+> **Version-governed AWS components use mechanism 2.** They ship a
+> `component.yaml` and are pulled with `atmos catalog vendor`, which also checks
+> every file against the committed `vendor.lock.yaml` receipt. This is still
+> JIT (git-ignored, pulled in the pipeline). Their version policy and, in
+> single-account stacks, their provider are stack configuration that Atmos
+> writes into the vendored directory (below). See [`versions.md`](versions.md).
 
-### A note on `overlays/` — it's a local convention, not an Atmos feature
+### Files Atmos writes into vendored components
 
-`overlays/` holds HCL files we copy into each vendored component. **There is no
-Atmos feature called "overlays."** The copy is plain shell — `make vendor` runs
-`atmos vendor pull` and then `cp overlays/<file> components/terraform/<c>/` — so
-Atmos is unaware of the directory; it works because it's just file copying.
+The catalog never copies files into a vendored component by hand. Abstract
+components carry them as `generate:` sections, and a component inherits the
+ones it needs (`metadata.inherits`). With `components.terraform.auto_generate_files`
+on in `atmos.yaml`, Atmos writes them before every `atmos terraform` command:
 
-Atmos *does* natively support the same capability, under the name
-[**`mixins`**](https://atmos.tools/vendor/component-manifest/mixins/): a
-`spec.mixins` list in `component.yaml` downloads files and overlays them onto the
-vendored component (later entries override same-named files; each takes `uri`,
-optional `version`, `filename`).
+| Abstract component | File(s) | Inherited by |
+|---|---|---|
+| `legacy-versions` ([`stacks/catalog/versions/legacy.yaml`](../stacks/catalog/versions/legacy.yaml)) | `catalog-versions_override.tf`, `opentofu_override.tofu` | every legacy component, from its catalog entry |
+| `single-account-provider` ([`stacks/catalog/providers/single-account.yaml`](../stacks/catalog/providers/single-account.yaml)) | `providers.tf` (replaces upstream's assume-role provider) | the legacy components in the sandbox and Floci stacks |
 
-- **`catalog-versions.tf` is `mixins:`-migratable.** It only *adds* a file, which
-  is exactly what a mixin does. Once this catalog is tagged, the `cp` can become
-  the native `mixins:` entry already sketched in
-  [`components/terraform/vpc/component.yaml`](../components/terraform/vpc/component.yaml)
-  (remote Git `uri` — fully supported; local/relative `uri` paths need Atmos
-  ≥ v1.4.27).
-- **`floci-provider.tf` is *not* `mixins:`-migratable.** `make floci-plan` must
-  first **delete** the Cloud Posse `provider.tf`, and `mixins` can only add or
-  override files, never delete one. So the Floci provider swap stays a Makefile
-  (`cp` + `rm`) step by necessity. See [`floci-local.md`](floci-local.md).
+`atmos describe component <name> -s <stack>` shows what a stack writes, under
+`generate`. Atmos overwrites but never deletes, so after a single-account stack
+replaced `providers.tf`, `atmos catalog vendor` restores upstream's from the
+lock before an org-tier stack uses it.
+
+Why not Atmos's `mixins:` in `component.yaml`, which pulls files in at vendor
+time: Atmos 1.235.1 silently skips local-file mixins, and a mixin would put the
+policy in each component's manifest instead of the stack, where
+`describe component` shows it.
 
 ---
 

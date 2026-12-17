@@ -325,8 +325,8 @@ Rules:
   inputs. There's no `null-label`, and no naming logic in HCL.
 - **Existing vendored components** (`organization`, `organizational-unit`,
   `account`, `account-map`, and the current `vpc` / `vpc-flow-logs-bucket` /
-  `tfstate-backend`) become **legacy**. They stay under the current overlay
-  mechanism, with AWS raised to the latest stable major (D5); whether
+  `tfstate-backend`) become **legacy**. They keep override-file version pins, which
+  Atmos writes from stack configuration (`stacks/catalog/versions/legacy.yaml`), with AWS raised to the latest stable major (D5); whether
   existing deployments plan cleanly on it is checked in PR 1 (D8). New
   components never depend on them. ADR 0002 decides whether the Organization
   tier is rewritten or retired.
@@ -580,7 +580,7 @@ physical security.
 | CC7.1: configuration and vulnerability detection | shared | the control list as the configuration standard, plan rules, Gatekeeper audit with daily evidence snapshots (D15), Dependabot and Trivy for the catalog's own images (D10); scanning the adopter's images is the adopter's, and SOC 2 stacks must name the scanner (D15) |
 | CC7.2: monitoring for anomalies | shared | control-plane audit logs with retention (D17) and export outside the cluster's account, baseline alerts on each cloud's managed Prometheus, and room for the adopter's threat detection, which SOC 2 stacks must name (D15) |
 | CC7.3–CC7.5: incident evaluation, response, recovery | shared | restore runbooks and scripts (D12); incident response is the adopter's |
-| CC8.1: change management | shared | for the catalog's own changes, required checks, code owners on every file (for Dependabot and Release PRs; the maintainer's own PRs bypass them), a required AI review and the maintainer's logged bypass, since the catalog has one maintainer (D10), and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own, and `make evidence` keeps their results in write-once storage (D15) |
+| CC8.1: change management | shared | for the catalog's own changes, required checks, code owners on every file (for Dependabot and Release PRs; the maintainer's own PRs bypass them), a required AI review and the maintainer's logged bypass, since the catalog has one maintainer (D10), and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own, and `atmos catalog evidence` keeps their results in write-once storage (D15) |
 | CC9.1: business disruption | shared | HA by default, protected backups and a tested restore into a new cluster (D12); recovery targets, regional failover and continuity planning are the adopter's |
 | CC9.2: vendors and partners | adopter | nothing |
 | A1.1: capacity | shared | serverless compute the platform scales, and per-namespace quotas and limit ranges (D6); cloud quotas and capacity planning are the adopter's |
@@ -690,8 +690,38 @@ own pipelines, in their fork or their own repo (D1).
   tracking issues, D5 and D10), or mint a GitHub App token outside
   `release-please.yml` (D10);
 - reference an action by tag or branch instead of a full commit SHA (the
-  repository's `sha_pinning_required` setting is on too), or lack a
-  top-level `permissions:` block.
+  repository's `sha_pinning_required` setting is on too), name an image
+  (a job or service container, a step's `image` input, or a matrix value
+  feeding one) without a digest, or lack a top-level `permissions:` block.
+
+**Everything runs through Atmos.** The IaC, the emulators and every tool are
+Atmos-managed, so a local run is the CI run:
+
+- each task is an `atmos catalog <task>` custom command
+  (`.atmos.d/commands.yaml`: vendor, validate, lint, policy, test, smoke,
+  govcheck, scan, drift), with no Makefile; each command declares the CLIs
+  it calls in `dependencies.tools`, at the `.tool-versions` versions (the
+  lint checks), and Atmos installs them;
+- files the catalog used to copy into vendored components (the legacy
+  version policy, the single-account and emulator providers) are abstract
+  components with `generate:` sections that a component inherits, and Atmos
+  writes them on every terraform command; `vendor.lock.yaml` is the
+  committed receipt `atmos vendor verify` checks;
+- an emulator stack's default identity is the emulator one
+  (`kind: aws/emulator`), so endpoints and test credentials come from Atmos,
+  never from workflow environment variables; the global default identity is
+  `ambient`, which leaves the environment alone;
+- CI installs Atmos from the official `ghcr.io/cloudposse/atmos` image,
+  pinned by digest, through a local action on the runner host (the
+  emulators bind the host's 127.0.0.1), not the deprecated setup action;
+- no emulator mounts the Docker socket, which would make code execution in
+  a third-party emulator image root on the runner; a component whose
+  emulated service needs containers adds the mount in its own PR, with an
+  exceptions entry;
+- every command writes its results to the GitHub job summary: native
+  commands (`terraform plan`, `test`, `lint`) their own, the others a
+  results table with the output of each failure
+  (`scripts/atmos/report.star`, through Atmos's `ci` module).
 
 Literal dummy credentials that emulators expect are allowed. The rule has
 its own tests, and the exceptions file can't waive it. A fork that deploys
@@ -840,7 +870,7 @@ Rules:
 - The `opentofu` ecosystem is not configured. Providers are declared only in
   `versions.tf` (D4), which the `terraform` ecosystem already covers.
 - The `terraform` ecosystem is enabled only for catalog-owned components, not
-  `overlays/`. The `CLAUDE.md` note that it is deliberately disabled is
+  the legacy version policy (`stacks/catalog/versions/legacy.yaml`). The `CLAUDE.md` note that it is deliberately disabled is
   replaced.
 - The tool pins (`.tool-versions`, every CLI, D5), the Atmos floor, the
   legacy overrides and the emulator images stay with `upstream-drift` (D5),
@@ -882,7 +912,7 @@ nothing merges automatically:
   them on once the repository is public or on GitHub Pro. Until then the
   AI review runs but nothing requires it.
 - **Code owners for every file.** Almost any file can weaken a control:
-  `Makefile` and `scripts/` run the policy checks and lints,
+  `.atmos.d/` and `scripts/` run the policy checks and lints,
   `stacks/catalog/` and `components/` hold the D3 defaults
   (`deletion_protection`, `kms_rotation_days`, `zone_count`), which the
   SOC 2 rules check only on stacks that import the `soc2` mixin, and the
@@ -894,7 +924,7 @@ nothing merges automatically:
   `stacks/mixins/compliance/` and `stacks/mixins/availability/` (which set
   the profiles the rules key on), `components/helmfile/k8s/` (the
   constraint library, the signature trust policy, the Pod Security labels,
-  Velero, the evidence job, secret stores and Gateways), `Makefile`,
+  Velero, the evidence job, secret stores and Gateways), `.atmos.d/`,
   `scripts/`, `atmos.yaml` (which registers `schemas.opa`),
   `.tool-versions`, `stacks/catalog/emulator/` (the emulator digests) and
   `.github/` (the workflows, `dependabot.yml` and `CODEOWNERS` itself).
@@ -1399,7 +1429,7 @@ long, so the catalog keeps its own:
   runs in the `compliance-evidence` namespace, which D6's network policy
   lets reach the API server and the evidence bucket, and its image is in
   `compliance/trusted-images.yaml` like the other catalog images (D16);
-- **deployment evidence** comes from a `make evidence` target that the
+- **deployment evidence** comes from an `atmos catalog evidence` command that the
   adopter's pipeline calls after each apply, recording the stack and plan
   rules' OPA results, the plan's hash, the commit and the approver (CC8.1);
 - **storage** is a `<cloud>/evidence-storage` bucket per stack region,
@@ -1876,6 +1906,13 @@ bucket and the evidence buckets.
    - the Atmos version floor in `atmos.yaml`, set from Atmos's changelog,
      and the CI leg that validates and plans on it (D5);
    - the `account-map` `included_paths` fix.
+1b. **Atmos-native tooling** (`feat!`, D5, D7): the Makefile replaced by
+   `atmos catalog` commands, the copied overlays by generated files from
+   stack configuration (the legacy version policy, the single-account
+   provider), the Floci stack with its emulator identity, the D17 fixture as
+   an Atmos component run by `atmos terraform test` and `lint`, the
+   committed vendor lock, jq in the toolchain, Atmos from its pinned image
+   in CI, and every job's results in the job summary.
 2. **Policy scaffolding:** `schemas.opa` in `atmos.yaml`, the control catalog,
    the exceptions file, the secrets-in-state plan and stack rules (D17),
    stack-layer Rego with `opa test`, the shared-interface lint, and the
@@ -1922,7 +1959,7 @@ bucket and the evidence buckets.
    the baseline alert rules with their `promtool` tests and per-cloud
    delivery (D15), the agent exemptions for threat detection (D15),
    the `k8s/evidence` snapshot job, `<cloud>/evidence-storage`, the
-   `make evidence` target, and the check that audit logs record
+   `atmos catalog evidence` command, and the check that audit logs record
    admission denials (D15),
    the `k8s/ratify` component, the digest and signature constraints with
    their Azure Policy definitions, `compliance/trusted-images.yaml` and the

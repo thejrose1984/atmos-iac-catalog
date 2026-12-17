@@ -7,9 +7,10 @@
 # org tier (stacks/deploy/foundation.yaml) later.
 #
 # How the single-account path works: the Cloud Posse components ship a provider
-# that assumes a role from account-map remote state (the org model). `make
-# sandbox-plan` swaps that for a plain provider using your ambient credentials
-# (overlays/sandbox-provider.tf). See docs/sandbox.md for the full quickstart.
+# that assumes a role from account-map remote state (the org model). Here they
+# inherit `single-account-provider` (catalog/providers/single-account.yaml), so
+# Atmos replaces it with a plain provider using your ambient credentials. See
+# docs/sandbox.md for the full quickstart.
 #
 # Stack name resolves via name_pattern "{tenant}-{environment}-{stage}" ->
 # plat-use1-sandbox. Distinct from example.yaml (core-use1-sandbox), which is the
@@ -19,10 +20,10 @@
 # repo, also validated by `atmos validate stacks` in CI.
 
 import:
+  - catalog/providers/single-account
   - catalog/tfstate-backend/defaults
   - catalog/vpc-flow-logs-bucket/defaults
   - catalog/vpc/defaults
-  - catalog/emulator/aws        # Floci, for plans with no AWS account (make floci-up)
 
 vars:
   namespace: acme
@@ -47,22 +48,28 @@ components:
     # single-account project that only needs state management can stop here.
     # No inbound remote-state reads, so it plans/applies standalone.
     # ----------------------------------------------------------------------
-    tfstate-backend: {}
+    tfstate-backend:
+      metadata:
+        inherits: [legacy-versions, single-account-provider]
 
     # ----------------------------------------------------------------------
     # Step 2 — Flow-logs bucket. Encrypted, versioned S3 bucket the VPC writes
     # flow logs to. Also a leaf (no inbound remote state), so it is runnable
     # against a single account immediately after the backend exists.
     # ----------------------------------------------------------------------
-    vpc-flow-logs-bucket: {}
+    vpc-flow-logs-bucket:
+      metadata:
+        inherits: [legacy-versions, single-account-provider]
 
     # ----------------------------------------------------------------------
     # Step 3 — Network. Apply LAST: the VPC reads the flow-logs bucket via
     # terraform_remote_state, so it requires the S3 backend to be enabled
-    # (Step 1 migrated) and Step 2 applied first. With the sandbox provider
-    # overlay there is no account-map dependency.
+    # (Step 1 migrated) and Step 2 applied first. With the single-account
+    # provider there is no account-map dependency.
     # ----------------------------------------------------------------------
     vpc:
+      metadata:
+        inherits: [legacy-versions, single-account-provider]
       vars:
         # Environment-specific network sizing.
         ipv4_primary_cidr_block: "10.20.0.0/16"

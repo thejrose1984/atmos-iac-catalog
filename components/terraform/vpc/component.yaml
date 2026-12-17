@@ -10,11 +10,7 @@ spec:
     version: "v2.3.0"
     included_paths:
       - "**/*.tf"
-  # The catalog-wide version overlay (overlays/catalog-versions.tf) is applied
-  # after vendoring to pin the engines and AWS provider ~> 6.75. `make
-  # vendor` (and CI) copy it into the vendored dir deterministically. The catalog
-  # is tagged, so this could instead be a native Atmos mixin (pin to the latest tag):
-  #
-  #   mixins:
-  #     - uri: "github.com/thejrose1984/atmos-iac-catalog.git//overlays/catalog-versions.tf?ref=v0.4.0"
-  #       filename: "catalog-versions_override.tf"   # Terraform override file (see docs/versions.md)
+  # The version policy (engines, AWS ~> 6.75) is stack configuration: this
+  # component's catalog entry inherits `legacy-versions`
+  # (stacks/catalog/versions/legacy.yaml), and Atmos writes it in as override
+  # files on every terraform command. See docs/versions.md.

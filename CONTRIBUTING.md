@@ -30,6 +30,7 @@ Consumers then pin their `vendor.yaml` to the new tag.
 ## Before you push
 
 ```bash
-make lint       # version policy and its tests (docs/versions.md)
-make validate   # atmos validate stacks
+atmos catalog validate   # stacks, workflows (actionlint), HCL formatting
+atmos catalog lint       # version policy and its tests, OPA tests, workflow rule
+atmos catalog test       # the mocked test fixtures (atmos terraform test + lint)
 ```

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Trivy scans for the catalog (ADR 0001, D10). Used by the scan workflow and
-# `make scan`.
+# `atmos catalog scan`.
 #
 #   scan.sh images   every emulator image pinned in stacks/catalog/emulator/: fail on a
 #                    HIGH or CRITICAL CVE that has a fixed version

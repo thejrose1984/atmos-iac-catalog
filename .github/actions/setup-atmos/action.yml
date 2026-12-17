@@ -1,0 +1,33 @@
+name: setup-atmos
+description: >-
+  Put the atmos binary from the official image, pinned by digest, on PATH.
+  Replaces the deprecated cloudposse/github-action-setup-atmos. It runs on the
+  runner host rather than as a job container, so `atmos emulator` can bind the
+  emulators to the host's 127.0.0.1. Atmos then installs every other tool
+  itself (dependencies.tools, .tool-versions).
+inputs:
+  image:
+    description: >-
+      ghcr.io/cloudposse/atmos:<version>@sha256:<digest>. The default is
+      atmos.yaml's version.use; validate.yml's test-engines matrix passes the
+      floor. scripts/check-versions.sh keeps both in step with atmos.yaml, and
+      the workflow rule requires the digest.
+    default: ghcr.io/cloudposse/atmos:1.235.1@sha256:f82c87a1bb7662f6976a2a5575a5a3a013778734cf4d2177c89cd7226b04fcaa
+runs:
+  using: composite
+  steps:
+    - name: Copy atmos out of ${{ inputs.image }}
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: |
+        set -euo pipefail
+        [[ "$IMAGE" =~ ^ghcr\.io/cloudposse/atmos:[0-9]+\.[0-9]+\.[0-9]+@sha256:[0-9a-f]{64}$ ]] \
+          || { echo "::error::image must be ghcr.io/cloudposse/atmos:<version>@sha256:<digest> (got $IMAGE)"; exit 1; }
+        dir="$RUNNER_TEMP/atmos-bin"
+        mkdir -p "$dir"
+        id=$(docker create --platform linux/amd64 "$IMAGE")
+        docker cp "$id:/usr/local/bin/atmos" "$dir/atmos"
+        docker rm "$id" >/dev/null
+        echo "$dir" >>"$GITHUB_PATH"
+        "$dir/atmos" version

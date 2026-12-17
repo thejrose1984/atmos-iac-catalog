@@ -1,0 +1,25 @@
+# Test stack: the catalog's offline test fixtures (components/terraform/test/),
+# run by `atmos catalog test` (atmos terraform test + lint) in CI on both
+# engines. Mocked providers only: no emulator, no cloud account, no
+# credentials. Stack name (name_pattern): ci-use1-test.
+
+vars:
+  namespace: acme
+  tenant: ci
+  environment: use1
+  stage: test
+  region: us-east-1
+
+# Must match .tool-versions (scripts/check-versions.sh asserts it).
+dependencies:
+  tools:
+    terraform: "1.17.3"
+    opentofu: "1.13.11"
+
+components:
+  terraform:
+    # D17: an ephemeral value written through a write-only attribute stays out
+    # of the plan and the state (write_only.tftest.hcl).
+    test-write-only:
+      metadata:
+        component: test/write-only

@@ -190,8 +190,8 @@ jobs:
             where present) records its decisions. Report:
 
             1. Bugs: wrong Terraform/OpenTofu, Atmos stack config, Rego,
-               workflow YAML, or scripts; anything `make lint` or
-               `make validate` would catch.
+               workflow YAML, or scripts; anything `atmos catalog lint` or
+               `atmos catalog validate` would catch.
             2. Security: anything that widens a control, such as new
                exceptions, trusted images, Rego or Gatekeeper changes,
                workflow permissions, secrets, public endpoints, or secret

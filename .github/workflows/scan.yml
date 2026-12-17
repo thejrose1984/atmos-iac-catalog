@@ -10,9 +10,9 @@ name: scan
 #   misconfiguration.
 # A HIGH or CRITICAL CVE with a fixed version available fails the job. On the
 # daily run on main, a failure opens (or updates) a tracking issue, so a fix
-# that needs more than a version bump isn't missed. Trivy is the version
-# pinned in .tool-versions, run through the Atmos toolchain (no third-party
-# action).
+# that needs more than a version bump isn't missed. `atmos catalog scan` runs
+# the Trivy pinned in .tool-versions through the Atmos toolchain (no
+# third-party action).
 on:
   pull_request:
   schedule:
@@ -39,18 +39,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: cloudposse/github-action-setup-atmos@0f4e8270f912595d1fc45c4fe1cd47c8de155f31 # v3.8.0
-        with:
-          atmos-version: "1.235.1"
-          # No wrapper: it captures output and leaves stdin unread, so a piped
-          # `opa eval --stdin-input` waits forever.
-          install-wrapper: "false"
+      - uses: ./.github/actions/setup-atmos
 
-      - name: Scan pinned images for fixable HIGH and CRITICAL CVEs
-        run: ./scripts/scan.sh images
-
-      - name: Scan catalog-owned HCL for misconfiguration
-        run: ./scripts/scan.sh config
+      # Fixable HIGH and CRITICAL CVEs in pinned images, then misconfiguration
+      # in catalog-owned HCL; results in the job summary.
+      - name: atmos catalog scan
+        run: atmos catalog scan
 
   # Only this job can write issues, and only on the scheduled run (the D7
   # workflow rule allows issues: write in scan.yml for this).

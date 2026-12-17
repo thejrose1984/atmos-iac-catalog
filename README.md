@@ -101,8 +101,9 @@ run the same flow. See [`docs/vendoring.md`](docs/vendoring.md) and
 
 Consumers pin to **git tags** (`vMAJOR.MINOR.PATCH`); a component's variables and
 outputs are its public contract. Releases are **automated** with
-[release-please](.github/workflows/release-please.yml): conventional-commit merges
-to `main` accumulate into a Release PR, and merging it tags the version, updates
+[release-please](.github/workflows/release-please.yml), weekly on Wednesday
+evenings (US Eastern): conventional-commit merges to `main` accumulate into a
+Release PR, and once it is merged the next run tags the version, updates
 [CHANGELOG.md](CHANGELOG.md), and publishes the GitHub Release. See
 [CONTRIBUTING.md](CONTRIBUTING.md) for the commit convention.
 

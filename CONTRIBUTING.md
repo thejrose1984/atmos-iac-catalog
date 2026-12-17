@@ -18,8 +18,12 @@ Scopes are encouraged: `feat(vpc): ...`, `fix(versions): ...`.
 ## Release flow
 
 1. Merge conventional-commit PRs into `main`.
-2. release-please opens/updates a **Release PR** (version bump + CHANGELOG).
-3. Merge the Release PR → it tags `vX.Y.Z` and publishes the GitHub Release.
+2. Every Wednesday evening (US Eastern), release-please opens or updates a
+   **Release PR** (version bump + CHANGELOG) with what has merged since the
+   last release.
+3. Merge the Release PR. The next run tags `vX.Y.Z` and publishes the GitHub
+   Release; to release right away, run the `release-please` workflow by hand
+   from `main`.
 
 Consumers then pin their `vendor.yaml` to the new tag.
 

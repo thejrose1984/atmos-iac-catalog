@@ -1,19 +1,23 @@
 name: floci-smoke
 
-# Opt-in, NON-BLOCKING smoke test: run a real `terraform plan` for a leaf
-# component against the Floci local AWS emulator — no AWS account or credentials.
-# Deliberately separate from validate.yml: it's heavier and still maturing
-# (see docs/floci-local.md), so it must not gate merges. It runs only when
-# manually dispatched, or on a PR explicitly labeled `floci-smoke`.
+# Opt-in, NON-BLOCKING: plan chosen legacy components against the Floci local
+# AWS emulator in the Floci stack (stacks/deploy/aws/floci.yaml), on a chosen
+# engine. No AWS account or credentials: the stack's `floci` identity points
+# every command at the emulator. validate.yml's test-engines already plans the
+# default components on every PR; this is for other components or a quick
+# check. It runs only when manually dispatched, or on a PR labeled
+# `floci-smoke`. Each plan writes its summary (badges, diff) to the job.
 on:
   workflow_dispatch:
     inputs:
-      component:
-        description: "Component to plan against Floci"
-        default: "vpc-flow-logs-bucket"
-      stack:
-        description: "Atmos stack"
-        default: "core-use1-sandbox"
+      components:
+        description: "Comma-separated components to plan against Floci"
+        default: "vpc-flow-logs-bucket,tfstate-backend,vpc"
+      engine:
+        description: "Engine"
+        type: choice
+        options: [terraform, tofu]
+        default: terraform
   pull_request:
     types: [labeled, synchronize, reopened]
 
@@ -31,59 +35,21 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.pull_request.labels.*.name, 'floci-smoke')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       # workflow_dispatch supplies these; on a labeled PR they fall back here.
-      COMPONENT: ${{ github.event.inputs.component || 'vpc-flow-logs-bucket' }}
-      STACK: ${{ github.event.inputs.stack || 'core-use1-sandbox' }}
-      # Throwaway creds + the single Floci endpoint. AWS_ENDPOINT_URL is honored
-      # globally by the AWS provider (>= 5.21) across every service, so it covers
-      # any component without a per-service endpoints allowlist to maintain.
-      AWS_ACCESS_KEY_ID: test
-      AWS_SECRET_ACCESS_KEY: test
-      AWS_REGION: us-east-1
-      AWS_ENDPOINT_URL: http://localhost:4566
+      COMPONENTS: ${{ github.event.inputs.components || 'vpc-flow-logs-bucket,tfstate-backend,vpc' }}
+      ATMOS_COMPONENTS_TERRAFORM_COMMAND: ${{ github.event.inputs.engine || 'terraform' }}
+      # The Atmos toolchain checks some tools' release attestations with
+      # `gh attestation verify`, which needs a token (read-only here).
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      # Same Atmos-managed engine as validate.yml: the toolchain auto-installs
-      # the pinned Terraform from .tool-versions when `atmos terraform plan`
-      # runs below — no explicit `toolchain install` step needed.
-      - uses: cloudposse/github-action-setup-atmos@0f4e8270f912595d1fc45c4fe1cd47c8de155f31 # v3.8.0
-        with:
-          atmos-version: "1.235.1"
-          # No wrapper: it captures output and leaves stdin unread, so a piped
-          # `opa eval --stdin-input` waits forever.
-          install-wrapper: "false"
+      - uses: ./.github/actions/setup-atmos
 
-      # Floci is the stack's `aws` emulator component
-      # (stacks/catalog/emulator/aws.yaml, image pinned by digest); `up` waits
-      # until it is healthy.
-      - name: Start Floci
-        run: atmos emulator up aws -s "$STACK"
-
-      # Inlined from the `floci-plan` Make target so the smoke test is
-      # self-contained and does not drift with local dev tooling. Mirrors
-      # docs/floci-local.md: vendor, apply the version overlay, swap the Cloud
-      # Posse assume-role provider for the Floci provider, then plan.
-      - name: Plan ${{ env.COMPONENT }} against Floci
-        run: |
-          DIR="components/terraform/$COMPONENT"
-
-          echo "==> vendoring $COMPONENT"
-          atmos vendor pull -c "$COMPONENT"
-          cp overlays/catalog-versions.tf "$DIR/catalog-versions_override.tf"
-          cp overlays/opentofu.tofu "$DIR/opentofu_override.tofu"
-
-          echo "==> replacing the Cloud Posse assume-role provider with the Floci provider"
-          rm -f "$DIR/provider.tf" "$DIR/providers.tf"
-          cp overlays/floci-provider.tf "$DIR/floci-provider.tf"
-
-          echo "==> planning $COMPONENT in $STACK against Floci"
-          atmos terraform plan "$COMPONENT" -s "$STACK"
-
-      - name: Stop Floci
-        if: always()
-        run: atmos emulator down aws -s "$STACK"
+      # Starts Floci (image pinned by digest), plans each component, stops it.
+      - name: atmos catalog smoke
+        run: atmos catalog smoke --components "$COMPONENTS"

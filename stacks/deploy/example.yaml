@@ -7,7 +7,6 @@
 import:
   - catalog/vpc-flow-logs-bucket/defaults
   - catalog/vpc/defaults
-  - catalog/emulator/aws        # Floci, for plans with no AWS account (make floci-up)
 
 vars:
   namespace: acme

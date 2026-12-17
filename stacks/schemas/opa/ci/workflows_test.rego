@@ -251,6 +251,117 @@ jobs:
 `)) == 0
 }
 
+test_container_tag_denied if {
+	denied(
+		`on: push
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    container: ghcr.io/cloudposse/atmos:1.235.1
+    steps:
+      - run: atmos version
+`,
+		"pin images by digest",
+	)
+}
+
+test_container_image_tag_denied if {
+	denied(
+		`on: push
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/cloudposse/atmos:1.235.1
+    services:
+      db:
+        image: postgres@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    steps:
+      - run: atmos version
+`,
+		"pin images by digest",
+	)
+}
+
+test_service_tag_denied if {
+	denied(
+		`on: push
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17
+    steps:
+      - run: true
+`,
+		"pin images by digest",
+	)
+}
+
+test_step_image_input_tag_denied if {
+	denied(
+		`on: push
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: ./.github/actions/setup-atmos
+        with:
+          image: ghcr.io/cloudposse/atmos:1.235.1
+`,
+		"pin images by digest",
+	)
+}
+
+test_matrix_image_tag_denied if {
+	denied(
+		`on: push
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        atmos: ["1.235.1"]
+        include:
+          - atmos: "1.235.1"
+            image: ghcr.io/cloudposse/atmos:1.235.1
+    steps:
+      - uses: ./.github/actions/setup-atmos
+        with:
+          image: ${{ matrix.image }}
+`,
+		"pin images by digest",
+	)
+}
+
+test_images_by_digest_allowed if {
+	count(deny_for(`on: push
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/cloudposse/atmos:1.235.1@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    strategy:
+      matrix:
+        include:
+          - image: ghcr.io/cloudposse/atmos:1.235.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    steps:
+      - uses: ./.github/actions/setup-atmos
+        with:
+          image: ${{ matrix.image }}
+      - uses: ./.github/actions/setup-atmos
+        with:
+          image: ghcr.io/cloudposse/atmos:1.235.1@sha256:0000000000000000000000000000000000000000000000000000000000000000
+`)) == 0
+}
+
 test_cloud_login_denied if {
 	denied(
 		`on: push

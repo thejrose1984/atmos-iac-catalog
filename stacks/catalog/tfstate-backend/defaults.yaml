@@ -8,13 +8,17 @@
 # Secure-by-default: encryption at rest, unencrypted uploads rejected, and the
 # state bucket protected from accidental deletion.
 
+import:
+  - catalog/versions/legacy
+
 components:
   terraform:
     tfstate-backend:
       metadata:
         component: tfstate-backend
+        inherits: [legacy-versions]   # version policy (catalog/versions/legacy.yaml)
       # Source/version pinned in components/terraform/tfstate-backend/component.yaml
-      # (vendored via `make vendor`; AWS provider ~> 6.75; see docs/versions.md).
+      # (vendored via `atmos catalog vendor`; AWS provider ~> 6.75; see docs/versions.md).
       vars:
         # Terraform state can contain secrets — encrypt it and reject plaintext.
         enable_server_side_encryption: true

@@ -10,5 +10,7 @@ spec:
     version: "v1.537.0"
     included_paths:
       - "**/*.tf"
-  # See components/terraform/vpc/component.yaml — the same overlays/catalog-versions.tf
-  # overlay is applied after vendoring to pin the engines and AWS ~> 6.75.
+  # The version policy (engines, AWS ~> 6.75) is stack configuration: this
+  # component's catalog entry inherits `legacy-versions`
+  # (stacks/catalog/versions/legacy.yaml), and Atmos writes it in as override
+  # files on every terraform command. See docs/versions.md.

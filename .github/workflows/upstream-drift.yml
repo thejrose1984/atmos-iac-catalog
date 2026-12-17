@@ -1,6 +1,7 @@
 name: upstream-drift
 
-# Scheduled drift detection for the pinned upstream component versions. The
+# Scheduled drift detection for everything the catalog pins (`atmos catalog
+# drift`): upstream components, tools, Atmos, emulator images, providers. The
 # catalog's job is curating versions, so it must notice when its exact tag pins
 # fall behind upstream — and Dependabot's `terraform` ecosystem is intentionally
 # off (it would fight the AWS-provider cap), so nothing else watches these.
@@ -20,28 +21,25 @@ permissions:
 jobs:
   check-pins:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      # The Atmos toolchain checks some tools' release attestations with
+      # `gh attestation verify`, which needs a token (read-only here).
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Check upstream component versions
+      - uses: ./.github/actions/setup-atmos
+
+      # Writes the drift report to the job summary; exits non-zero on drift.
+      - name: atmos catalog drift
         id: drift
         run: |
           set +e
-          out=$(./scripts/check-upstream-versions.sh)
-          code=$?
-          echo "$out"
-          echo "$out" > drift.txt
-          {
-            echo "## Upstream component drift"
-            echo
-            echo '```'
-            echo "$out"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+          atmos catalog drift 2>&1 | tee drift.txt
+          echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
 
       - name: Open or update tracking issue on drift
         if: steps.drift.outputs.code != '0'
@@ -49,7 +47,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           title="Upstream component drift detected"
-          body=$(printf 'One or more pinned upstream components are behind latest.\n\n```\n%s\n```\n\nBump the pin in the relevant `components/terraform/<name>/component.yaml`, then re-run `make govcheck`.' "$(cat drift.txt)")
+          report=$(sed -n '/^== Upstream components/,/^Drift:/p' drift.txt)
+          body=$(printf 'One or more pins are behind latest.\n\n```\n%s\n```\n\nBump the pin (see the last line), then re-run `atmos catalog govcheck`.' "$report")
           existing=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number')
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "$body"

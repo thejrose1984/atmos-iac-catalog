@@ -61,11 +61,16 @@ cloud keys stay forbidden everywhere, and every other rule above still applies
 to every workflow, the listed ones included.
 
 **Emulator wiring is stack configuration, not component code.** Emulator stacks
-(`stacks/deploy/<cloud>/floci.yaml`) point providers at the emulator. They use
-Atmos's `providers:` section, rendered as a `providers_override.tf.json` that
-both engines read, plus the providers' endpoint environment variables.
-Components contain no emulator branches. This replaces today's `floci-plan` hack
-that deletes the vendored `provider.tf`.
+(`stacks/deploy/<cloud>/floci.yaml`; `aws/floci.yaml`, stack `ci-use1-floci`,
+today) point providers at the emulator. The stack's default identity is the
+emulator one (`kind: aws/emulator` in `atmos.yaml`): Atmos sets the endpoint
+and test credentials for each command and writes a
+`providers_override.tf.json` with them, which both engines read. Legacy
+components there inherit `single-account-provider`, so Atmos replaces
+upstream's assume-role `providers.tf` too, and a provider that ignores the
+endpoint variable (awsutils) gets a generated provider block with its
+endpoints. Components contain no emulator branches, and nothing is copied or
+deleted by hand. `atmos catalog smoke` runs the emulator and the plans.
 
 **CI state lives in the emulator.** Each emulator job first applies
 `<cloud>/tfstate-backend` to the emulator with local state, exactly as the

@@ -9,11 +9,15 @@
 #
 # Layered model: single-account ("lean") projects DO NOT need this.
 
+import:
+  - catalog/versions/legacy
+
 components:
   terraform:
     organization:
       metadata:
         component: organization
+        inherits: [legacy-versions]   # version policy (catalog/versions/legacy.yaml)
       vars:
         # Enable all Organizations features (consolidated billing + policies).
         feature_set: "ALL"

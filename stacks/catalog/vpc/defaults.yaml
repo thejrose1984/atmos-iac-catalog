@@ -9,13 +9,17 @@
 # by the `account-map` component + the S3/DynamoDB remote-state backend. Deploy
 # those (and vpc-flow-logs-bucket) before this. See docs/soc2-vpc.md.
 
+import:
+  - catalog/versions/legacy
+
 components:
   terraform:
     vpc:
       metadata:
         component: vpc
-      # Source/version + the version overlay are pinned in
-      # components/terraform/vpc/component.yaml and vendored via `make vendor`
+        inherits: [legacy-versions]   # version policy (catalog/versions/legacy.yaml)
+      # Source/version are pinned in
+      # components/terraform/vpc/component.yaml and vendored via `atmos catalog vendor`
       # (see docs/versions.md). This file carries configuration only.
       vars:
         # --- Network isolation / defense-in-depth (CC6.1, CC6.6) ---

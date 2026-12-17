@@ -14,13 +14,17 @@
 #
 # Layered model: single-account ("lean") projects DO NOT need this.
 
+import:
+  - catalog/versions/legacy
+
 components:
   terraform:
     account:
       metadata:
         component: account
+        inherits: [legacy-versions]   # version policy (catalog/versions/legacy.yaml)
       # Source/version pinned in components/terraform/account/component.yaml
-      # (vendored via `make vendor`; AWS provider ~> 6.75; see docs/versions.md).
+      # (vendored via `atmos catalog vendor`; AWS provider ~> 6.75; see docs/versions.md).
       vars:
         # Never auto-close a member account on `terraform destroy`.
         close_on_deletion: false

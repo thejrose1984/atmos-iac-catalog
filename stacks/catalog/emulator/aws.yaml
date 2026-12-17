@@ -8,8 +8,8 @@
 # - The image is pinned by digest, with the release tag, like every image the
 #   catalog runs (D16); upstream-drift reports newer releases, and each bump
 #   is its own PR that runs the full checks.
-# - The port is bound to 127.0.0.1 only, at Floci's usual 4566, which
-#   overlays/floci-provider.tf points at.
+# - The port is bound to 127.0.0.1 only, at Floci's usual 4566, which the
+#   Floci stack's awsutils provider (stacks/deploy/aws/floci.yaml) points at.
 # - The Docker socket lets Floci start the containers its services run (EKS
 #   clusters as k3s, Lambda runtimes).
 # - ephemeral: every `up` starts from empty state, as CI needs.

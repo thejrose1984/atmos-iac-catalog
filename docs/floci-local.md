@@ -1,47 +1,66 @@
 # Local dev against Floci (local AWS emulator)
 
 [Floci](https://floci.io) is an MIT-licensed local AWS emulator (LocalStack
-alternative) that serves AWS-shaped APIs on `http://localhost:4566`. We use it
+alternative) that serves AWS-shaped APIs on `http://127.0.0.1:4566`. We use it
 to take catalog components past the offline checks (`atmos validate stacks`,
-`fmt`, version lint) and actually run `terraform init → plan` — without an AWS
+`fmt`, version lint) and actually run `terraform init → plan`, without an AWS
 account, credentials, or spend.
 
-> **Status: proof-of-concept.** Wired for one component
-> (`vpc-flow-logs-bucket`) to validate the approach before broadening. See
-> [Scope & limits](#scope--limits) before assuming a component will work.
+Everything is Atmos: the emulator, the credentials, the provider and the plan.
+Nothing is copied into a component by hand.
 
 ## Prerequisites
 
-- Docker, and Atmos >= 1.235.0: Floci is the stack's `aws` emulator component ([`stacks/catalog/emulator/aws.yaml`](../stacks/catalog/emulator/aws.yaml)), which `atmos emulator` runs with its image pinned by digest and its port bound to 127.0.0.1
-- `atmos` (the pinned engine from `.tool-versions` is auto-installed on first run; `make tools` pre-warms it)
+- Docker.
+- Atmos >= 1.235.0 (the floor). It installs the pinned engines and every
+  other tool itself.
 
 ## Quick start
 
 ```bash
-make floci-up                      # atmos emulator up aws -s $STACK (127.0.0.1:4566)
-make floci-plan                    # vendor vpc-flow-logs-bucket + plan against Floci
-make floci-plan COMPONENT=vpc STACK=core-use1-sandbox   # try another component
-make floci-down                    # stop the emulator
+atmos catalog smoke                                   # up, plan vpc-flow-logs-bucket, tfstate-backend, vpc, down
+atmos catalog smoke --components vpc-flow-logs-bucket # just one
+ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos catalog smoke   # on OpenTofu
+
+# Or step by step:
+atmos emulator up aws -s ci-use1-floci                # starts Floci and waits until healthy
+atmos catalog vendor vpc
+atmos terraform plan vpc -s ci-use1-floci
+atmos emulator down aws -s ci-use1-floci
 ```
 
-`STACK` defaults to `core-use1-sandbox` — the stack resolved from
-[`stacks/deploy/example.yaml`](../stacks/deploy/example.yaml) via the
-`{tenant}-{environment}-{stage}` name pattern.
+## How it works
 
-## How `floci-plan` works
+The Floci stack, [`stacks/deploy/aws/floci.yaml`](../stacks/deploy/aws/floci.yaml)
+(`ci-use1-floci`), carries everything emulator-specific as stack
+configuration:
 
-The vendored Cloud Posse components ship a `provider.tf` that **assumes a role
-derived from the `account-map` component's remote state** — a chain that needs
-real AWS Organizations and an S3 state backend. Floci emulates neither, so the
-target rewrites the JIT-vendored component before planning:
-
-1. `atmos vendor pull -c <COMPONENT>` — pull the component's `.tf` (git-ignored).
-2. Copy [`overlays/catalog-versions.tf`](../overlays/catalog-versions.tf) in (the normal version overlay).
-3. **Delete `provider.tf`/`providers.tf`** and copy [`overlays/floci-provider.tf`](../overlays/floci-provider.tf) in — a plain `aws` provider with throwaway creds and no role assumption. The emulator endpoint comes from `AWS_ENDPOINT_URL=http://localhost:4566` (exported by the target), which the provider applies to every service.
-4. `atmos terraform plan <COMPONENT> -s <STACK>`.
+1. **The emulator.** It imports
+   [`stacks/catalog/emulator/aws.yaml`](../stacks/catalog/emulator/aws.yaml):
+   the `aws` emulator component, driver `floci/aws`, image pinned by digest,
+   port bound to 127.0.0.1. `atmos emulator up` starts it and waits for its
+   `/_floci/init` readiness endpoint.
+2. **The credentials.** The `floci` identity (`kind: aws/emulator` in
+   `atmos.yaml`) is this stack's default. Every command in the stack gets
+   Floci's endpoint and test credentials, and Atmos writes a
+   `providers_override.tf.json` with them and the skip flags. No other stack
+   can point at an emulator: the global default identity is `ambient`.
+3. **The provider.** The vendored Cloud Posse components ship a `providers.tf`
+   that **assumes a role derived from the `account-map` component's remote
+   state**, a chain that needs real AWS Organizations and an S3 state backend.
+   The components here inherit `single-account-provider`
+   ([`stacks/catalog/providers/single-account.yaml`](../stacks/catalog/providers/single-account.yaml)),
+   so Atmos overwrites that file with a plain provider before each command.
+   `tfstate-backend` also gets a generated `awsutils` provider pointed at
+   Floci: its STS and IAM calls would otherwise go to real AWS.
+4. **The version policy.** As in every stack, the legacy components inherit
+   `legacy-versions` (docs/versions.md).
+5. `atmos terraform plan <component> -s ci-use1-floci`.
 
 State is local: `auto_generate_backend_file` is `false` in
-[`atmos.yaml`](../atmos.yaml), so no S3 backend is needed to `plan`.
+[`atmos.yaml`](../atmos.yaml), so no S3 backend is needed to `plan`. After a
+plan here, `atmos catalog vendor` restores upstream's `providers.tf` (from
+`vendor.lock.yaml`) before you use the component in an org-tier stack.
 
 ## Scope & limits
 
@@ -50,34 +69,22 @@ org/account-vending components cannot be planned against it:
 
 | Component | Backing service | Floci-plannable |
 |---|---|---|
-| `vpc-flow-logs-bucket` | S3 | ✅ (current target) |
-| `tfstate-backend` | S3 + DynamoDB | ✅ likely |
-| `vpc` | EC2/VPC | ⚠️ needs the remote-state read to `vpc-flow-logs-bucket` stubbed |
+| `vpc-flow-logs-bucket` | S3 | ✅ |
+| `tfstate-backend` | S3 + DynamoDB | ✅ |
+| `vpc` | EC2/VPC | ✅ with flow logs off in the Floci stack (they read the bucket through remote state) |
 | `organization`, `organizational-unit`, `account`, `account-map` | AWS Organizations | ❌ unsupported by Floci |
-
-### Expected first-run blocker
-
-Removing `provider.tf` removes the inline `module "iam_roles"` block in the
-leaf S3 components. If a component references `account-map` remote state
-*elsewhere* (the `vpc` component reads the flow-logs bucket this way), `plan`
-will fail on a `terraform_remote_state` data source. That is the next
-integration step — stub or point those reads at a Floci-backed state bucket —
-and is why `vpc-flow-logs-bucket` (no inbound remote state) is the first target.
 
 ## CI
 
-A **separate, opt-in** workflow runs this plan in CI:
-[`.github/workflows/floci-smoke.yml`](../.github/workflows/floci-smoke.yml). It
-is deliberately not part of `validate.yml` (which stays fast and offline) and is
-**non-blocking** — it runs only when:
+`validate.yml`'s `test-engines` job runs `atmos catalog smoke` on every PR, on
+both engines and on Atmos's `use` and floor. Each plan writes its summary
+(resource badges, the diff, a reproduce command) to the job summary.
 
-- **manually dispatched** (Actions → `floci-smoke` → Run workflow, with optional
-  `component` / `stack` inputs), or
+A **separate, opt-in** workflow,
+[`.github/workflows/floci-smoke.yml`](../.github/workflows/floci-smoke.yml),
+plans other components or another engine. It is **non-blocking** and runs only
+when:
+
+- **manually dispatched** (Actions → `floci-smoke` → Run workflow, with
+  `components` and `engine` inputs), or
 - a pull request is **labeled `floci-smoke`**.
-
-It runs the same steps as the `make floci-*` targets — start Floci, wait until
-its `/_floci/init` readiness endpoint answers, then vendor + provider-swap +
-`atmos terraform plan` — but **inlines them** rather than calling `make`, so the
-smoke test stays self-contained and doesn't drift with local dev tooling.
-Because it only triggers on dispatch or an explicit label, it never gates
-ordinary merges while the emulated plan matures.

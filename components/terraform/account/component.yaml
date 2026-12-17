@@ -10,7 +10,10 @@ spec:
     version: "v2.1.0"
     included_paths:
       - "**/*.tf"
-  # overlays/catalog-versions.tf is applied after vendoring (`make vendor`) to pin
-  # the engines and AWS provider ~> 6.75. The upstream component caps AWS at
-  # < 6.0; the override file replaces that stale cap (ADR 0001, D5), and the
-  # component initializes and validates on 6.75 under both engines.
+  # The version policy (engines, AWS ~> 6.75) is stack configuration: this
+  # component's catalog entry inherits `legacy-versions`
+  # (stacks/catalog/versions/legacy.yaml), and Atmos writes it in as override
+  # files on every terraform command. See docs/versions.md.
+  # The upstream component caps AWS at < 6.0; the override file replaces that
+  # stale cap (ADR 0001, D5), and the component initializes and validates on
+  # 6.75 under both engines.

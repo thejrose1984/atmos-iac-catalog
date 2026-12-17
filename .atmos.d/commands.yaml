@@ -1,0 +1,187 @@
+# The catalog's developer and CI tasks, as Atmos custom commands (Atmos loads
+# every file in .atmos.d/ into atmos.yaml). `atmos catalog --help` lists them.
+# CI runs the same commands, so a local run is the CI run.
+#
+# - Each command declares the CLIs it calls under dependencies.tools; Atmos
+#   installs them into .tools/ and puts them on PATH. Versions must equal
+#   .tool-versions (scripts/check-versions.sh asserts it).
+# - Checks run through scripts/atmos/report.star: one log group per check, and
+#   a results table in the GitHub job summary (atmos.yaml: ci.summary). Native
+#   commands (terraform plan/test/lint) write their own summaries.
+# - Terraform/OpenTofu come from the stack's dependencies.tools; pick the
+#   engine with ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu.
+commands:
+  - name: catalog
+    description: Catalog tasks (vendor, validate, lint, policy, test, smoke, govcheck, scan, drift)
+    commands:
+      - name: vendor
+        description: JIT-vendor legacy components (all, or one) and verify them against vendor.lock.yaml (network)
+        arguments:
+          - name: component
+            description: One component (default all legacy components)
+            required: false
+        steps:
+          - name: vendor
+            type: script
+            interpreter: starlark
+            script: |
+              load("scripts/atmos/report.star", "run_checks")
+              want = ctx.arguments["component"]
+              found = exec.run(["sh", "-c", "ls components/terraform/*/component.yaml"], output = "capture")
+              legacy = [p.split("/")[2] for p in found.stdout.strip().split("\n")]
+              if want and want not in legacy:
+                  fail(want + " is not a legacy component (no components/terraform/" + want + "/component.yaml)")
+              names = [want] if want else legacy
+              # vendor.lock.yaml is the committed receipt: pull restores any
+              # lock-owned file that doesn't match it (such as a providers.tf a
+              # single-account stack overwrote), and verify fails if what's on
+              # disk isn't what the receipt records.
+              run_checks("Vendor legacy components",
+                  [{"name": "vendor pull " + n, "argv": ["atmos", "vendor", "pull", "-c", n]} for n in names] +
+                  [{"name": "vendor verify " + n, "argv": ["atmos", "vendor", "verify", "--component", n]} for n in names])
+
+      - name: validate
+        description: Validate stacks, workflows (actionlint) and committed HCL formatting on both engines (offline)
+        dependencies:
+          tools:
+            terraform: "1.17.3"
+            opentofu: "1.13.11"
+        steps:
+          - name: validate
+            type: script
+            interpreter: starlark
+            script: |
+              load("scripts/atmos/report.star", "run_checks")
+              # Committed HCL: catalog-owned components and the test fixtures.
+              dirs = exec.run(["sh", "-c", "ls -d components/terraform/aws components/terraform/azure components/terraform/gcp components/terraform/test 2>/dev/null || true"], output = "capture").stdout.split()
+              run_checks("Validate", [
+                  {"name": "atmos validate stacks", "argv": ["atmos", "validate", "stacks"]},
+                  {"name": "atmos ci validate (actionlint)", "argv": ["atmos", "ci", "validate"]},
+                  {"name": "terraform fmt -check", "argv": ["terraform", "fmt", "-recursive", "-check", "-diff"] + dirs},
+                  {"name": "tofu fmt -check", "argv": ["tofu", "fmt", "-recursive", "-check", "-diff"] + dirs},
+              ])
+
+      - name: lint
+        description: Version-policy lint and its tests, OPA policy tests, workflow rule (offline)
+        dependencies:
+          tools:
+            opa: "1.23.3"
+            jq: "1.8.2"
+        steps:
+          - name: lint
+            type: script
+            interpreter: starlark
+            script: |
+              load("scripts/atmos/report.star", "run_checks")
+              run_checks("Lint", [
+                  {"name": "version policy (check-versions.sh)", "argv": ["./scripts/check-versions.sh"]},
+                  {"name": "version policy tests", "argv": ["./scripts/test-check-versions.sh"]},
+                  {"name": "OPA policy tests", "argv": ["opa", "test", "stacks/schemas/opa"]},
+                  {"name": "workflow rule (check-workflows.sh)", "argv": ["./scripts/check-workflows.sh"]},
+              ])
+
+      - name: policy
+        description: OPA policy tests and the workflow rule only (offline)
+        dependencies:
+          tools:
+            opa: "1.23.3"
+            jq: "1.8.2"
+        steps:
+          - name: policy
+            type: script
+            interpreter: starlark
+            script: |
+              load("scripts/atmos/report.star", "run_checks")
+              run_checks("Policy", [
+                  {"name": "OPA policy tests", "argv": ["opa", "test", "stacks/schemas/opa"]},
+                  {"name": "workflow rule (check-workflows.sh)", "argv": ["./scripts/check-workflows.sh"]},
+              ])
+
+      - name: test
+        description: "D17 fixture: atmos terraform test (mocked providers) and lint on the current engine (offline)"
+        dependencies:
+          tools:
+            tflint: "v0.66.0"
+        steps:
+          # Both write their own job summary and annotations.
+          - name: test
+            type: atmos
+            command: terraform test test-write-only -s ci-use1-test
+          - name: lint
+            type: atmos
+            command: terraform lint test-write-only -s ci-use1-test
+
+      - name: smoke
+        description: Start Floci, plan legacy components in the Floci stack on the current engine, stop Floci (no AWS account)
+        flags:
+          - name: components
+            description: Comma-separated components to plan
+            default: "vpc-flow-logs-bucket,tfstate-backend,vpc"
+        steps:
+          - name: smoke
+            type: script
+            interpreter: starlark
+            script: |
+              stack = "ci-use1-floci"
+              names = [n.strip() for n in ctx.flags["components"].split(",") if n.strip()]
+              up = exec.run(["atmos", "emulator", "up", "aws", "-s", stack], check = False)
+              failed = []
+              if up.exit_code != 0:
+                  failed.append("emulator up")
+              else:
+                  for n in names:
+                      # Each plan writes its own job summary (badges, diff).
+                      for argv in (["atmos", "vendor", "pull", "-c", n],
+                                   ["atmos", "terraform", "plan", n, "-s", stack, "--", "-input=false"]):
+                          if exec.run(argv, check = False).exit_code != 0:
+                              failed.append(n)
+                              break
+              # Always stop the emulator, pass or fail.
+              exec.run(["atmos", "emulator", "down", "aws", "-s", stack], check = False)
+              if failed:
+                  fail("smoke failed: " + ", ".join(failed))
+
+      - name: govcheck
+        description: Execute the legacy override merge on both engines; assert AWS resolves inside the policy (network, no AWS account)
+        dependencies:
+          tools:
+            jq: "1.8.2"
+        steps:
+          - name: govcheck
+            type: script
+            interpreter: starlark
+            script: |
+              load("scripts/atmos/report.star", "run_checks")
+              run_checks("Override merge", [
+                  {"name": "override merge (Terraform and OpenTofu)", "argv": ["./scripts/check-override-merge.sh"]},
+              ])
+
+      - name: scan
+        description: "Trivy: fixable HIGH/CRITICAL CVEs in pinned images, misconfiguration in catalog-owned HCL (network)"
+        dependencies:
+          tools:
+            trivy: "v0.77.0"
+            opa: "1.23.3"
+        steps:
+          - name: scan
+            type: script
+            interpreter: starlark
+            script: |
+              load("scripts/atmos/report.star", "run_checks")
+              run_checks("Trivy scan", [
+                  {"name": "pinned images (CVEs)", "argv": ["./scripts/scan.sh", "images"]},
+                  {"name": "catalog-owned HCL (misconfiguration)", "argv": ["./scripts/scan.sh", "config"]},
+              ])
+
+      - name: drift
+        description: Report whether any pinned upstream version is behind latest (network); exits non-zero on drift
+        dependencies:
+          tools:
+            jq: "1.8.2"
+        steps:
+          - name: drift
+            type: script
+            interpreter: starlark
+            script: |
+              load("scripts/atmos/report.star", "report")
+              report("Upstream drift", {"name": "check-upstream-versions.sh", "argv": ["./scripts/check-upstream-versions.sh"]})

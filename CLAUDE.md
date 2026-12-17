@@ -14,65 +14,69 @@ This is a **vendorable, JIT-first [Atmos](https://atmos.tools) catalog**. It shi
   git — the `.tf` files appear there only after a vendor pull and must never be
   committed (see `.gitignore`).
 - What the repo actually contains: per-component `source` declarations + curated
-  default variables (`stacks/catalog/<name>/`), version-governance overlays, and
+  default variables (`stacks/catalog/<name>/`), the version policy Atmos writes in, and
   the tooling to vendor + validate them.
 
-So when a component's `.tf` isn't on disk, that's expected — run `make vendor`
-(or `atmos vendor pull -c <name>`) to materialize it. Don't go looking for
-committed module code.
+So when a component's `.tf` isn't on disk, that's expected — run
+`atmos catalog vendor` (or `atmos catalog vendor <name>`) to materialize it.
+Don't go looking for committed module code.
 
 ## Common commands
 
-```bash
-make tools      # optional: pre-install every CLI in .tool-versions (Atmos otherwise auto-installs)
-make vendor     # JIT-vendor every component + copy the version overlay in
-make lint       # version-policy lint + OPA tests + workflow rule (offline; no AWS/network needed)
-make policy     # just the OPA tests and the workflow rule
-make scan       # Trivy: pinned images and catalog-owned HCL (needs network)
-make validate   # atmos validate stacks
-make help       # list targets
+Everything is Atmos: the IaC, the emulators and every tool. There is no
+Makefile. The tasks are custom commands in `.atmos.d/commands.yaml`, and CI
+runs the same commands.
 
-atmos vendor pull -c <name>          # vendor a single component
-ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos <cmd>   # run a single command on OpenTofu instead of terraform
+```bash
+atmos catalog vendor [name]   # JIT-vendor legacy components, verify against vendor.lock.yaml
+atmos catalog validate        # stacks, workflows (actionlint), committed HCL fmt on both engines (offline)
+atmos catalog lint            # version-policy lint + its tests, OPA tests, workflow rule (offline)
+atmos catalog policy          # just the OPA tests and the workflow rule
+atmos catalog test            # D17 fixture: atmos terraform test + lint (offline, mocked providers)
+atmos catalog smoke           # Floci up, plan legacy components in ci-use1-floci, Floci down
+atmos catalog govcheck        # EXECUTE the legacy override merge on both engines (network)
+atmos catalog scan            # Trivy: pinned images and catalog-owned HCL (network)
+atmos catalog drift           # is any pin behind latest? (network)
+
+ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos <cmd>   # run on OpenTofu instead of terraform
 ```
 
-The Terraform/OpenTofu engines are managed by **Atmos's toolchain** (`toolchain:`
-in `atmos.yaml`), pinned in `.tool-versions` (`terraform 1.17.3`, `opentofu
-1.13.11`) — not tfenv. Atmos's toolchain names OpenTofu `opentofu`
-(`atmos toolchain exec opentofu -- …`), not `tofu`. Atmos **auto-installs**
-the pinned engine into `.tools/`
-(git-ignored), but a component run only knows it needs the engine when the stack
-declares a **`dependencies.tools`** block — the deploy stacks
-(`stacks/deploy/*.yaml`) pin `terraform`/`opentofu` there (must match
-`.tool-versions`; `check-versions.sh` asserts it). Without that, `atmos terraform
-plan` falls back to a bare `$PATH` lookup and fails. `atmos toolchain exec`
-auto-installs without the declaration; `make tools` only pre-warms. Every other
-CLI is pinned in `.tool-versions` too, with an alias to its Aqua package under
-`toolchain.aliases` in `atmos.yaml` (tflint, trivy and velero keep the tag's
-`v`; the Atmos floor needs it). CI (`.github/workflows/validate.yml`) runs
-`terraform fmt -check`, `atmos validate stacks`, `scripts/check-versions.sh`,
-the OPA tests and `scripts/check-workflows.sh`; its `test-engines` job runs both
-engines on Atmos's `use` and its floor (`version.constraint.require`, 1.235.0).
+Run `atmos catalog validate && atmos catalog lint` before pushing.
+
+**Tools.** Every CLI is pinned in `.tool-versions` (`terraform 1.17.3`,
+`opentofu 1.13.11`, tflint, opa, trivy, jq, …), with an alias to its Aqua
+package under `toolchain.aliases` in `atmos.yaml` (tflint, trivy and velero
+keep the tag's `v`). Atmos installs them into `.tools/` (git-ignored): each
+`atmos catalog` command declares the CLIs it calls in `dependencies.tools`,
+and each deploy stack declares the engines there (without that, `atmos
+terraform plan` falls back to a bare `$PATH` lookup). Those versions must
+equal `.tool-versions`; `check-versions.sh` asserts it. Atmos's toolchain
+names OpenTofu `opentofu` (`atmos toolchain exec opentofu -- …`), not `tofu`.
+
+**Atmos version.** `atmos.yaml` pins `version.use` (1.235.1) and a floor,
+`version.constraint.require` (>= 1.235.0). An installed atmos older than the
+floor stops ("requires Atmos >= 1.235.0") instead of switching to `use`, so
+upgrade it. CI installs Atmos from `ghcr.io/cloudposse/atmos` pinned by digest
+through `.github/actions/setup-atmos` (on the runner host, so emulators bind
+its 127.0.0.1); `validate.yml`'s `test-engines` runs both engines on `use` and
+the floor.
+
+**Job summaries.** Every `atmos catalog` command writes its results to the
+GitHub job summary: native commands (`terraform plan/test/lint`) their own,
+the rest a results table through `scripts/atmos/report.star` (Atmos's `ci`
+module; `ci:` in `atmos.yaml`). New checks go through `run_checks` there.
+
+**Floci.** Floci is an Atmos emulator component
+(`stacks/catalog/emulator/{aws,azure,gcp}.yaml`: driver `floci/aws|az|gcp`,
+image pinned by digest, port bound to 127.0.0.1), imported by the Floci stack
+`stacks/deploy/aws/floci.yaml` (`ci-use1-floci`). That stack's default
+identity is `floci` (`kind: aws/emulator` in `atmos.yaml`), which gives every
+command Floci's endpoint and test credentials; the global default identity is
+`ambient` (leaves the environment alone), so no other stack touches an
+emulator. `atmos emulator up|down aws -s ci-use1-floci` starts and stops it;
+`atmos catalog smoke` does both around the plans. See `docs/floci-local.md`.
+
 `scan.yml` runs Trivy; accepted findings go only in `compliance/exceptions.yaml`.
-Run `make lint && make validate` before pushing.
-
-Local Floci emulator loop (run a real `terraform plan` with no AWS account — see
-`docs/floci-local.md`):
-
-```bash
-make floci-up                          # atmos emulator up aws -s $STACK (127.0.0.1:4566)
-make floci-plan                        # vendor + provider-swap + plan vpc-flow-logs-bucket
-make floci-plan COMPONENT=x STACK=y    # another component/stack
-make floci-down
-```
-
-Floci is an **Atmos emulator component**, not a hand-run container: each cloud's
-emulator is declared in `stacks/catalog/emulator/{aws,azure,gcp}.yaml` (driver
-`floci/aws|az|gcp`, image pinned by digest, port bound to 127.0.0.1) and imported
-by the sandbox stacks; `atmos emulator up|down <name> -s <stack>` starts and stops
-it (`up` waits until healthy). This needs Atmos >= 1.235.0 (the floor): an older
-installed `atmos` stops with "requires Atmos >= 1.235.0" instead of switching to
-`use`, so upgrade it.
 
 ## Version governance (the central non-obvious mechanism)
 
@@ -86,30 +90,44 @@ AWS `~> 6.75`, azurerm `~> 5.16`, google `~> 8.12`.
   (`components/terraform/{aws,azure,gcp}/*`, committed HCL) keep the only
   `required_providers` block plus Terraform's pin in `versions.tf`, and only
   OpenTofu's pin in `opentofu.tofu`.
-- **Legacy vendored components** keep the override mechanism: `make vendor`
-  copies `overlays/catalog-versions.tf` in as `catalog-versions_override.tf`
-  (merges per provider, replacing upstream's aws constraint and stale `< 6.0.0`
-  caps; a plain second file would fail `init`) and `overlays/opentofu.tofu` as
-  `opentofu_override.tofu`.
-- **`scripts/check-versions.sh`** (offline, `make lint`) checks everything
-  against `.tool-versions`; `scripts/test-check-versions.sh` tests the lint.
-  **`scripts/check-override-merge.sh`** (`make govcheck`) runs the merge on
-  both engines.
+- **Legacy vendored components** keep override files, but nobody copies them:
+  each legacy component's catalog entry inherits the abstract component
+  `legacy-versions` (`stacks/catalog/versions/legacy.yaml`), whose `generate:`
+  section Atmos writes on every terraform command
+  (`components.terraform.auto_generate_files: true`):
+  `catalog-versions_override.tf` (merges per provider, replacing upstream's aws
+  constraint and stale `< 6.0.0` caps; a plain second file would fail `init`)
+  and `opentofu_override.tofu`. `generate:`, not Atmos's
+  `required_version`/`required_providers` keys: those aren't inherited (Atmos
+  1.235.1).
+- **`scripts/check-versions.sh`** (offline, `atmos catalog lint`) checks
+  everything against `.tool-versions`; `scripts/test-check-versions.sh` tests
+  the lint. **`scripts/check-override-merge.sh`** (`atmos catalog govcheck`)
+  runs the merge on both engines.
 
-To move a pin, change `.tool-versions`, the deploy stacks' `dependencies.tools`,
-the overlays and every catalog-owned `versions.tf`/`opentofu.tofu` together;
-the lint fails until they agree.
+To move a pin, change `.tool-versions`, the deploy stacks' and commands'
+`dependencies.tools`, `stacks/catalog/versions/legacy.yaml` and every
+catalog-owned `versions.tf`/`opentofu.tofu` together; the lint fails until
+they agree.
 
-## `overlays/` vs `stacks/mixins/` (don't confuse them)
+## Files Atmos writes into vendored components
 
-- **`overlays/`** holds HCL files copied into vendored components. **There is no
-  Atmos "overlays" feature** — the copy is a plain `cp` in the `make vendor` /
-  `make floci-plan` targets. The native Atmos equivalent is the `mixins:` key in
-  `component.yaml`. `catalog-versions.tf` is `mixins:`-migratable (it only adds a
-  file); `floci-provider.tf` is **not**, because `floci-plan` must *delete* the
-  Cloud Posse `provider.tf` first and `mixins` cannot delete files.
-- **`stacks/mixins/`** is reserved for true YAML Atmos mixins (stack `import:`
-  fragments) — currently just a README.
+Nothing is copied into a vendored component by hand. Abstract components hold
+`generate:` sections and components inherit them (`metadata.inherits`):
+
+- `legacy-versions` (`stacks/catalog/versions/legacy.yaml`): the version
+  policy, inherited by every legacy component's catalog entry.
+- `single-account-provider` (`stacks/catalog/providers/single-account.yaml`):
+  replaces upstream's assume-role `providers.tf` with a plain provider (and
+  declares `account_map_enabled`/`account_map`, which upstream declares
+  there). Inherited in the sandbox and Floci stacks only.
+
+`atmos describe component <c> -s <stack>` shows them under `generate`. Atmos
+overwrites but never deletes, so after a single-account stack, run
+`atmos catalog vendor` (which restores upstream's files from
+`vendor.lock.yaml`) before an org-tier stack. `component.yaml` `mixins:` aren't
+used: Atmos 1.235.1 silently skips local-file mixins. `stacks/mixins/` is for
+YAML stack-import fragments only.
 
 ## Stacks model
 
@@ -117,7 +135,9 @@ the lint fails until they agree.
   vars + `source`/`metadata`). **Imported, never deployed directly** (excluded as
   top-level stacks in `atmos.yaml`).
 - `stacks/deploy/**` — the only top-level (deployable) stacks; they `import:` the
-  catalog entries and fill in concrete tenant/environment/stage values. Stack
+  catalog entries and fill in concrete tenant/environment/stage values.
+  `aws/floci.yaml` (`ci-use1-floci`) and `test.yaml` (`ci-use1-test`, the
+  offline fixtures under `components/terraform/test/`) are CI's stacks. Stack
   names resolve via `name_pattern: {tenant}-{environment}-{stage}` (e.g.
   `core-use1-sandbox`).
 
@@ -126,8 +146,8 @@ the lint fails until they agree.
 `docs/vendoring.md` covers both. Preferred is the inline `source` provisioner
 (declared in the stack config; Atmos auto-vendors). **Version-governed AWS
 components deliberately use the `atmos vendor pull` + `component.yaml` path
-instead**, because the overlay needs a deterministic vendored directory to copy
-into. Template-var casing differs between the two (`{{ .version }}` inline vs
+instead**: they predate it, `vendor.lock.yaml` records exactly what was
+pulled, and the generated files land in a fixed directory. Template-var casing differs between the two (`{{ .version }}` inline vs
 `{{ .Version }}` in `vendor.yaml`/`component.yaml`).
 
 ## Bootstrap & dependency order
@@ -156,4 +176,5 @@ Organizations).
 - Dependabot (`.github/dependabot.yml`) keeps GitHub Actions, the emulator
   images and catalog-owned providers (`components/terraform/{aws,azure,gcp}/*`)
   current; it never sees the legacy vendored components, which
-  `upstream-drift` watches with every `.tool-versions` pin and Atmos.
+  `upstream-drift` (`atmos catalog drift`) watches with every `.tool-versions`
+  pin and the Atmos image.

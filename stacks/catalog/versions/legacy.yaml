@@ -1,0 +1,43 @@
+# Version policy for LEGACY vendored components (ADR 0001, D4/D5), as stack
+# configuration. `legacy-versions` is an abstract component; each legacy
+# component's catalog entry imports this file and inherits it
+# (metadata.inherits), so only legacy components get these files. On every
+# `atmos terraform` command (components.terraform.auto_generate_files in
+# atmos.yaml) Atmos writes into the component:
+#
+# - catalog-versions_override.tf: an override file, so it merges into
+#   upstream's versions.tf per provider, replacing the aws constraint (and any
+#   stale `< 6.0.0` cap) while keeping the component's other providers. A plain
+#   second file would fail init ("only one required_providers configuration").
+# - opentofu_override.tofu: OpenTofu's pin. OpenTofu reads required_version
+#   only from .tofu files, and Terraform ignores them.
+#
+# `generate:` rather than Atmos's required_version/required_providers keys:
+# those don't inherit from abstract components or stack-level sections
+# (Atmos 1.235.1), and OpenTofu's pin needs a .tofu file anyway.
+#
+# Floors sit at the latest stable minor, ceilings at the next major (D5).
+# scripts/check-versions.sh checks both against .tool-versions. Catalog-owned
+# components (components/terraform/{aws,azure,gcp}) don't inherit this: they
+# carry versions.tf and opentofu.tofu themselves (D4).
+components:
+  terraform:
+    legacy-versions:
+      metadata:
+        type: abstract
+      generate:
+        catalog-versions_override.tf: |
+          terraform {
+            required_version = "~> 1.17.0"
+
+            required_providers {
+              aws = {
+                source  = "hashicorp/aws"
+                version = "~> 6.75"
+              }
+            }
+          }
+        opentofu_override.tofu: |
+          terraform {
+            required_version = "~> 1.13.0"
+          }

@@ -670,8 +670,9 @@ own pipelines, in their fork or their own repo (D1).
   cloud login action, or point a cloud endpoint anywhere but a local
   emulator;
 - trigger on `pull_request_target`, merge PRs or turn on auto-merge (D10),
-  or grant write permissions outside `release-please.yml` (and
-  `pull-requests: write` for `ai-review.yml`, D10);
+  or grant write permissions outside `release-please.yml` (and, for
+  `ai-review.yml`, `pull-requests: write` on its review job and
+  `contents: write` only on its `resolve` job, D10);
 - reference an action by tag or branch instead of a full commit SHA (the
   repository's `sha_pinning_required` setting is on too), or lack a
   top-level `permissions:` block.
@@ -920,8 +921,17 @@ bypass. To make up for the missing second person:
   Actions to create and approve pull requests" off, so it can't approve.
   The workflow passes `GITHUB_TOKEN` to the action explicitly, so the
   action does no OIDC token exchange. Claude's tools are a strict list:
-  read the PR and post inline comments, nothing that could post a runner
-  file or the environment holding its token.
+  read the PR and committed files and post inline comments, nothing that
+  could post a runner file or the environment holding its token.
+- **It resolves its own threads once they're addressed.** Each review gets
+  the PR's open threads it started, with replies from people with write
+  access, doesn't repeat those findings, and names the threads the diff or
+  a reply has dealt with. A separate `resolve` job resolves only those
+  threads, after checking each is an open bot thread on that PR. GitHub
+  refuses to resolve a thread without `contents: write` (undocumented;
+  checked 2026-12-16 in the workflow's own runs), so the D7 rule allows
+  that permission in this one job, which checks out nothing and runs no
+  Claude or PR code. The review job keeps `contents: read`.
   The token isn't a cloud credential, so the no-live-accounts rule is
   unaffected. Another reviewer, such as a GitHub App, can replace it under
   the same rules.

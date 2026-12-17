@@ -25,9 +25,12 @@ contradicts D7 needs a new ADR.
 - grants any write permission (`write` on any scope, or `write-all`),
   except `contents: write` and `pull-requests: write` for
   `release-please.yml`, which needs them to open the Release PR and tag
-  releases (matched by path), and `pull-requests: write` for
-  `ai-review.yml`, which posts the AI review's comments (ADR D10). Neither
-  can merge;
+  releases (matched by path), and, in `ai-review.yml`,
+  `pull-requests: write` on the `review` job, which posts the AI review's
+  comments, and `contents: write` and `pull-requests: write` on the
+  `resolve` job, which resolves addressed review threads and checks out
+  nothing (ADR D10). `contents: write` could merge through the API, so the
+  ban on merging above applies to these jobs too;
 - sets a cloud endpoint variable (such as `AWS_ENDPOINT_URL` or
   `ARM_METADATA_HOSTNAME`) to anything other than a local emulator address;
 - references an action by tag or branch instead of a full-length commit

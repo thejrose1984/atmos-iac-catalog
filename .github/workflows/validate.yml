@@ -16,6 +16,11 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # The Atmos toolchain checks some tools' release attestations with
+      # `gh attestation verify`, which needs a token (read-only here).
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,6 +33,9 @@ jobs:
         uses: cloudposse/github-action-setup-atmos@0f4e8270f912595d1fc45c4fe1cd47c8de155f31 # v3.8.0
         with:
           atmos-version: "1.235.1"
+          # No wrapper: it captures output and leaves stdin unread, so a piped
+          # `opa eval --stdin-input` waits forever.
+          install-wrapper: "false"
 
       # `toolchain exec` auto-installs the pinned terraform if absent, then runs it.
       - name: terraform fmt -check (committed HCL)
@@ -93,6 +101,9 @@ jobs:
       # Stay on this leg's Atmos instead of switching to atmos.yaml's `use`.
       ATMOS_VERSION_USE: ${{ matrix.atmos }}
       FIXTURE: tests/engines/write-only
+      # The Atmos toolchain checks some tools' release attestations with
+      # `gh attestation verify`, which needs a token (read-only here).
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,6 +112,9 @@ jobs:
       - uses: cloudposse/github-action-setup-atmos@0f4e8270f912595d1fc45c4fe1cd47c8de155f31 # v3.8.0
         with:
           atmos-version: ${{ matrix.atmos }}
+          # No wrapper: it captures output and leaves stdin unread, so a piped
+          # `opa eval --stdin-input` waits forever.
+          install-wrapper: "false"
 
       - name: atmos validate stacks
         run: atmos validate stacks

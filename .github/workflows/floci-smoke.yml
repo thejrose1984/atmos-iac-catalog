@@ -54,6 +54,9 @@ jobs:
       - uses: cloudposse/github-action-setup-atmos@0f4e8270f912595d1fc45c4fe1cd47c8de155f31 # v3.8.0
         with:
           atmos-version: "1.235.1"
+          # No wrapper: it captures output and leaves stdin unread, so a piped
+          # `opa eval --stdin-input` waits forever.
+          install-wrapper: "false"
 
       # The emulator image is pinned by digest in ci/emulators.compose.yaml;
       # `--wait` returns once its healthcheck reports Floci ready.

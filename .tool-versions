@@ -1,5 +1,5 @@
 terraform 1.17.3
-opentofu 1.13.11
+opentofu 1.13.12
 tflint v0.66.0
 opa 1.23.3
 trivy v0.77.0

@@ -44,7 +44,7 @@ ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos <cmd>   # run on OpenTofu instead 
 Run `atmos catalog validate && atmos catalog lint` before pushing.
 
 **Tools.** Every CLI is pinned in `.tool-versions` (`terraform 1.17.3`,
-`opentofu 1.13.11`, tflint, opa, trivy, jq, …), with an alias to its Aqua
+`opentofu 1.13.12`, tflint, opa, trivy, jq, …), with an alias to its Aqua
 package under `toolchain.aliases` in `atmos.yaml` (tflint, trivy and velero
 keep the tag's `v`). Atmos installs them into `.tools/` (git-ignored): each
 `atmos catalog` command declares the CLIs it calls in `dependencies.tools`,
@@ -82,7 +82,7 @@ emulator. `atmos emulator up|down aws -s ci-use1-floci` starts and stops it;
 
 ADR 0001 D4/D5 (`docs/versions.md`): engines and providers are pinned at
 their latest stable release, and **both Terraform and OpenTofu are tested**.
-Terraform `1.17.3` / components `~> 1.17.0`; OpenTofu `1.13.11` / `~> 1.13.0`;
+Terraform `1.17.3` / components `~> 1.17.0`; OpenTofu `1.13.12` / `~> 1.13.0`;
 AWS `~> 6.75`, azurerm `~> 5.16`, google `~> 8.12`.
 
 - **OpenTofu reads `required_version` only from `.tofu` files**, and Terraform

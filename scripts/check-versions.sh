@@ -172,9 +172,9 @@ else
   done
   matrix=$(sed -nE 's/^[[:space:]]+atmos:[[:space:]]*\[(.*)\].*/\1/p' .github/workflows/validate.yml 2>/dev/null | tr -d '" ' | head -1)
   if [[ "$matrix" == "$use,$floor" ]]; then
-    ok "validate.yml engines matrix runs Atmos $use and the floor $floor"
+    ok "validate.yml test-engines matrix runs Atmos $use and the floor $floor"
   else
-    bad "validate.yml's engines matrix atmos must be [\"$use\", \"$floor\"] (has [${matrix}])"
+    bad "validate.yml's test-engines matrix atmos must be [\"$use\", \"$floor\"] (has [${matrix}])"
   fi
 fi
 

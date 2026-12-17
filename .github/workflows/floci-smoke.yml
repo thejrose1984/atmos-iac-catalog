@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  smoke:
+  plan-component:
     # Opt-in gate: manual dispatch, or a PR carrying the `floci-smoke` label.
     if: >-
       github.event_name == 'workflow_dispatch' ||

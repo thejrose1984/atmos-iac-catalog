@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  scan:
+  run-trivy:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -54,8 +54,8 @@ jobs:
 
   # Only this job can write issues, and only on the scheduled run (the D7
   # workflow rule allows issues: write in scan.yml for this).
-  report:
-    needs: scan
+  report-findings:
+    needs: run-trivy
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 5

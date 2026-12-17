@@ -44,7 +44,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release-please:
+  release:
     # A manual run from another branch would have release-please act on it.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

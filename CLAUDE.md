@@ -51,7 +51,7 @@ CLI is pinned in `.tool-versions` too, with an alias to its Aqua package under
 `toolchain.aliases` in `atmos.yaml` (tflint, trivy and velero keep the tag's
 `v`; the Atmos floor needs it). CI (`.github/workflows/validate.yml`) runs
 `terraform fmt -check`, `atmos validate stacks`, `scripts/check-versions.sh`,
-the OPA tests and `scripts/check-workflows.sh`; its `engines` job runs both
+the OPA tests and `scripts/check-workflows.sh`; its `test-engines` job runs both
 engines on Atmos's `use` and its floor (`version.constraint.require`, 1.210.0).
 `scan.yml` runs Trivy; accepted findings go only in `compliance/exceptions.yaml`.
 Run `make lint && make validate` before pushing.

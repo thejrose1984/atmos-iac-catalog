@@ -2,7 +2,7 @@ name: validate
 
 # Catalog CI: formatting of committed HCL, Atmos stack validation, the
 # version-policy lint and its tests (docs/versions.md), the OPA policy tests,
-# and the workflow rule over every workflow (ADR 0001, D7). The engines job
+# and the workflow rule over every workflow (ADR 0001, D7). The test-engines job
 # runs each engine on the Atmos version the catalog develops against and on
 # its floor (D4, D5).
 on:
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 jobs:
-  validate:
+  lint:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -85,7 +85,7 @@ jobs:
   # mocked write-only test fixture (an ephemeral value written through a
   # write-only attribute; validate, test, tflint) and plans a legacy component
   # against the pinned Floci emulator. No cloud account or credentials.
-  engines:
+  test-engines:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -95,7 +95,7 @@ jobs:
         # Keep equal to atmos.yaml's version.use and version.constraint.require
         # (scripts/check-versions.sh asserts it).
         atmos: ["1.235.1", "1.210.0"]
-    name: engines (${{ matrix.engine }}, atmos ${{ matrix.atmos }})
+    name: test-engines (${{ matrix.engine }}, atmos ${{ matrix.atmos }})
     env:
       ENGINE: ${{ matrix.engine }}
       # Stay on this leg's Atmos instead of switching to atmos.yaml's `use`.

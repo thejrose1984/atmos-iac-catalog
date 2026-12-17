@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  override-merge:
+  check-override-merge:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

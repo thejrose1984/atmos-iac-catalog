@@ -1,0 +1,32 @@
+# The catalog's accepted gaps (ADR 0001, D6). Each entry has an owner, the
+# controls it affects and an expiry no more than a year out; an adopter's go in
+# compliance/exceptions.d/<adopter>.yaml (D1). A later PR adds the CI rule that
+# fails on expired or malformed entries; until then, scripts/scan.sh honours
+# the expiry itself (Trivy stops ignoring a finding the day it expires).
+#
+# kind: vulnerability  a Trivy finding (CVE) in a pinned image; `images` lists
+#                      the image:tag it applies to, so a bump to a new tag
+#                      re-checks it.
+exceptions:
+  - id: emulator-base-image-cves-2026-12
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [CC7.1]
+    created: 2026-12-17
+    expires: 2027-01-31
+    reason: >-
+      The latest floci-az and floci-gcp releases ship Red Hat UBI 9 packages
+      with fixed HIGH CVEs (glibc, pcre2, libcap, libacl); only nightly builds
+      are newer, and nightlies are no pin for CI. The emulators run only in CI
+      and local tests, bound to 127.0.0.1, with no real credentials or data
+      (D7). Bump to the first release that carries the fixed packages.
+    images:
+      - floci/floci-az:0.20.0
+      - floci/floci-gcp:0.16.0
+    vulnerabilities:
+      - CVE-2026-136270 # glibc
+      - CVE-2026-103111 # pcre2
+      - CVE-2026-86145 # pcre2
+      - CVE-2026-89161 # pcre2
+      - CVE-2026-4878 # libcap
+      - CVE-2026-54369 # libacl

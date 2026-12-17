@@ -1,0 +1,71 @@
+name: scan
+
+# Trivy detection (ADR 0001, D10). The advisory database behind Dependabot's
+# security updates has no Terraform, Docker or Helm, so this is what notices
+# that an image or the catalog's HCL needs a fix:
+# - every image the catalog pins, for CVEs: today the emulators in
+#   ci/emulators.compose.yaml; Gatekeeper, Ratify, Velero and External Secrets
+#   Operator join as their components land;
+# - catalog-owned HCL (components/terraform/{aws,azure,gcp}), for
+#   misconfiguration.
+# A HIGH or CRITICAL CVE with a fixed version available fails the job. On the
+# daily run on main, a failure opens (or updates) a tracking issue, so a fix
+# that needs more than a version bump isn't missed. Trivy is the version
+# pinned in .tool-versions, run through the Atmos toolchain (no third-party
+# action).
+on:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * *" # daily, 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cloudposse/github-action-setup-atmos@0f4e8270f912595d1fc45c4fe1cd47c8de155f31 # v3.8.0
+        with:
+          atmos-version: "1.235.1"
+
+      - name: Scan pinned images for fixable HIGH and CRITICAL CVEs
+        run: ./scripts/scan.sh images
+
+      - name: Scan catalog-owned HCL for misconfiguration
+        run: ./scripts/scan.sh config
+
+  # Only this job can write issues, and only on the scheduled run (the D7
+  # workflow rule allows issues: write in scan.yml for this).
+  report:
+    needs: scan
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Trivy found fixable HIGH or CRITICAL findings"
+          body=$(printf 'The daily scan on main failed: %s\n\nBump the affected image or fix the HCL, or record an accepted finding with an owner and an expiry (ADR 0001, D10).' "$RUN_URL")
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "\"$title\" in:title" --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi

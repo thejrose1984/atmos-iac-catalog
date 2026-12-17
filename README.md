@@ -43,19 +43,23 @@ at the latest stable releases and checked in CI — see
 │   ├── opentofu.tofu                # legacy OpenTofu pin: ~> 1.13
 │   ├── sandbox-provider.tf          # single-account provider, no role assumption (make sandbox-plan)
 │   └── floci-provider.tf            # local-dev: point a component at Floci (make floci-plan)
-├── mixins/                          # reserved for YAML Atmos mixins (stack imports)
 ├── stacks/
 │   ├── catalog/                     # Curated config (default vars) per component
+│   ├── mixins/                      # YAML Atmos mixins (stack imports)
+│   ├── schemas/opa/ci/              # the workflow rule (Rego) and its tests
 │   └── deploy/                      # Deployable stacks (validated in CI)
 │       ├── sandbox.yaml             # single-account on-ramp (start here)
 │       ├── foundation.yaml          # Tier 0 + Tier 1 multi-account foundation
 │       └── example.yaml             # org-coupled vpc workload reference
-├── scripts/                         # version lint + executed override-merge + upstream-drift checks
-├── Makefile                         # make vendor / lint / govcheck / drift / validate / sandbox-plan
-├── .tool-versions                   # toolchain pin: terraform 1.17.3, opentofu 1.13.11
+├── compliance/exceptions.yaml       # accepted gaps, each with an owner and an expiry
+├── tests/engines/write-only/        # mocked D17 test run on both engines
+├── ci/emulators.compose.yaml        # Floci emulators, pinned by digest
+├── scripts/                         # version lint, workflow rule, scans, override-merge and drift checks
+├── Makefile                         # make vendor / lint / policy / scan / govcheck / drift / validate / sandbox-plan
+├── .tool-versions                   # every CLI pinned: terraform 1.17.3, opentofu 1.13.11, tflint, opa, trivy, …
 ├── examples/consumer/vendor.yaml    # How a downstream repo vendors from this catalog
 ├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md, disaster-recovery.md, cis-level1.md, networking.md, monitoring-and-evidence.md, supply-chain.md, policy-and-tenancy.md, ci-emulators.md
-└── .github/workflows/              # validate, governance, upstream-drift, floci-smoke, release-please
+└── .github/workflows/              # validate, scan, governance, upstream-drift, floci-smoke, release-please, ai-review
 ```
 
 > Each `stacks/catalog/<name>/` entry mirrors a `components/terraform/<name>/`

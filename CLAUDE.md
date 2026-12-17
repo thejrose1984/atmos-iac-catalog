@@ -92,7 +92,7 @@ To move a pin, change `.tool-versions`, the deploy stacks' `dependencies.tools`,
 the overlays and every catalog-owned `versions.tf`/`opentofu.tofu` together;
 the lint fails until they agree.
 
-## `overlays/` vs `mixins/` (don't confuse them)
+## `overlays/` vs `stacks/mixins/` (don't confuse them)
 
 - **`overlays/`** holds HCL files copied into vendored components. **There is no
   Atmos "overlays" feature** — the copy is a plain `cp` in the `make vendor` /
@@ -100,8 +100,8 @@ the lint fails until they agree.
   `component.yaml`. `catalog-versions.tf` is `mixins:`-migratable (it only adds a
   file); `floci-provider.tf` is **not**, because `floci-plan` must *delete* the
   Cloud Posse `provider.tf` first and `mixins` cannot delete files.
-- **`mixins/`** is reserved for true YAML Atmos mixins (stack `import:` fragments)
-  — currently just a README.
+- **`stacks/mixins/`** is reserved for true YAML Atmos mixins (stack `import:`
+  fragments) — currently just a README.
 
 ## Stacks model
 

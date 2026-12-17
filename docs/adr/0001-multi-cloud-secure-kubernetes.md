@@ -250,7 +250,7 @@ resources:
 | Cloud | State | Network | Cluster |
 |---|---|---|---|
 | AWS | `aws/tfstate-backend` (S3) | `aws/network`: VPC, private subnets per zone, NAT per zone, VPC endpoints, flow logs to an encrypted bucket, default SG locked to deny-all | `aws/eks`: **EKS Auto Mode** cluster (compute, block storage and load balancing), network policy enforcement, KMS secrets encryption, control-plane logs, access entries |
-| Azure | `azure/tfstate-backend` (Storage) | `azure/network`: VNet, subnets, zone-redundant StandardV2 NAT gateway, private endpoints, NSG flow logs | `azure/aks`: **AKS Automatic** cluster (custom virtual network, API server virtual network integration), Entra ID with Azure RBAC, local accounts off, OIDC issuer and workload identity, Key Vault KMS, diagnostic logs |
+| Azure | `azure/tfstate-backend` (Storage) | `azure/network`: VNet, subnets, zone-redundant StandardV2 NAT gateway, private endpoints, virtual network flow logs (Azure has refused new NSG flow logs since 2025-06-30 and retires them on 2027-09-30; Microsoft's Network Watcher docs, checked 2026-12-16) | `azure/aks`: **AKS Automatic** cluster (custom virtual network, API server virtual network integration), Entra ID with Azure RBAC, local accounts off, OIDC issuer and workload identity, Key Vault KMS, diagnostic logs |
 | GCP | `gcp/tfstate-backend` (GCS) | `gcp/network`: VPC, regional subnets with secondary ranges, Cloud NAT, Private Google Access, flow logs | `gcp/gke`: regional **GKE Autopilot** cluster, private nodes, Workload Identity, Cloud KMS database encryption, logging |
 
 Each cloud also gets a `<cloud>/backup-storage` component for cluster backups
@@ -471,8 +471,9 @@ resolve under `stacks/`.
   in `.tool-versions`, and the legacy override files.
   - Floors are raised routinely.
   - A new major is adopted in its own PR once the D7 checks pass on it.
-  - Trailing behind is allowed only through a `compliance/exceptions.yaml`
-    entry with an owner and an expiry.
+  - Trailing behind is allowed only through an exceptions entry with an
+    owner and an expiry: in `compliance/exceptions.yaml` for the catalog's
+    pins, in `compliance/exceptions.d/<adopter>.yaml` for a fork's (D1).
 - **The engines follow the same rule.** Terraform and OpenTofu are pinned
   to an exact patch of their latest stable minor in `.tool-versions` (the
   Atmos toolchain accepts only exact versions), and each component's
@@ -1600,12 +1601,14 @@ in this order of preference:
    which neither the state nor the plan keeps. PR 1's mocked tests confirm
    that both pinned engines handle ephemeral resources and write-only
    attributes.
-3. **Otherwise, an exception that has to justify itself.** The entry in
-   `compliance/exceptions.yaml` names the exact resource address and
+3. **Otherwise, an exception that has to justify itself.** The entry, in
+   `compliance/exceptions.yaml` for a catalog component or
+   `compliance/exceptions.d/<adopter>.yaml` for the adopter's own
+   resources (D1), names the exact resource address and
    attribute, why neither a reference nor a write-only attribute exists
    for it, and its compensating controls (rotating the secret after the
    apply, for example), with an owner and an expiry of at most one year.
-   The file is code-owned (D10). On the maintainer's own PRs, which bypass
+   Both files are code-owned (D10). On the maintainer's own PRs, which bypass
    code-owner review, the AI review checks whether the entry widens a
    control and whether the PR says why.
 

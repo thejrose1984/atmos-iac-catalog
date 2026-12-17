@@ -60,6 +60,9 @@ YAML
 expect() {
   local name=$1 ci=$2 at=$3 text=$4 edit=$5 t="$root/$1" got out
   tree "$t"; cd "$t"; eval "$edit"
+  # Atmos unpacks its manifest schema under TMPDIR, and the cases run at the
+  # same time: sharing it, one can read another's half-written file.
+  mkdir "$t/tmp"; export TMPDIR="$t/tmp"
   for check in ci at; do
     if [[ $check == ci ]]; then out=$(./scripts/policy.sh stacks 2>&1) && got=pass || got=fail
     else out=$(atmos validate component cluster -s s 2>&1) && got=pass || got=fail; fi

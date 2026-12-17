@@ -158,7 +158,9 @@ backend override that the emulator jobs render, never in stacks or components:
   repo deploys to before the PR can merge and tag a version. For the catalog
   that is all three clouds, since it ships all three; a fork gates on its own
   set. "Deployed" in this repo's CD always means deployed
-  to an emulator.
+  to an emulator. release-please updates the Release PR with
+  `GITHUB_TOKEN`, which starts no workflows, so the maintainer closes and
+  reopens it before merging to run the gate (ADR D10).
 - **Emulator versions are pinned** by digest, with the tag as a comment,
   like every image the catalog runs (ADR D16), and bumped in their own PRs.
 - **The pull-through cache (ADR D9) is off in every CI stack.** One plan-only

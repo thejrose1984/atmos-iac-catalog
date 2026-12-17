@@ -99,16 +99,27 @@ Private Link Service or GCP Private Service Connect.
 ### Storage and secret stores
 
 S3 Block Public Access on every bucket, no `allUsers` or
-`allAuthenticatedUsers` on GCS, and blob public access off on Azure. S3 and
-GCS stay reachable through their IAM-gated cloud APIs; they aren't
-restricted to VPC endpoints.
+`allAuthenticatedUsers` on GCS, and blob public access off on Azure.
+
+- **AWS:** every bucket the catalog creates has a bucket policy that denies
+  requests not coming through the network component's S3 gateway endpoint
+  (`aws:SourceVpce`), except from AWS services that write to it (flow
+  logs, CloudTrail) and the break-glass role. The state bucket gets the
+  policy on a second apply, once `aws/network` exists (ADR D14).
+- **Azure:** storage accounts and Key Vaults turn public network access off
+  and use private endpoints.
+- **GCP:** GCS is reachable with credentials only, because restricting it
+  to the network needs VPC Service Controls and so a Google Cloud
+  organization. The optional `vpc_service_controls` input adds a service
+  perimeter where the adopter has one (ADR D14).
 
 ### What the rules check
 
 - **Plan rules:** a public cluster endpoint, GKE's DNS-based endpoint, an
   internet-facing ALB or NLB, a public load balancer frontend, GKE's
   external Gateway classes, a public IP on anything but a NAT gateway,
-  storage or Key Vault public access, and a Gateway listener without TLS
+  storage or Key Vault public access, an S3 bucket without the VPC endpoint
+  condition, and a Gateway listener without TLS
   1.2 or later.
 - **Gatekeeper:** `Ingress` objects, `LoadBalancer` Services (Gateways
   create their own), `NodePort` Services, Gateways outside the catalog's

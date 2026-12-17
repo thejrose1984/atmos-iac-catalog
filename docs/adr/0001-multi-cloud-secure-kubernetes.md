@@ -50,8 +50,11 @@ requirements are:
     need customer-managed nodes are built in forks (D1), not in the
     catalog.
 11. **No public interfaces.** Nothing the catalog creates accepts inbound
-    connections from the internet: not the cluster API, not workloads, not
-    storage. Anything public is built outside the catalog's clusters (D14).
+    connections from the internet: not the cluster API and not workloads.
+    Storage never allows anonymous access, and is reachable only from the
+    network wherever the cloud can do that without an organization-level
+    resource. Anything public is built outside the catalog's clusters
+    (D14).
 
 ### Findings that shape this decision (checked 2026-12-14)
 
@@ -565,7 +568,7 @@ physical security.
 | CC7.1: configuration and vulnerability detection | shared | the control list as the configuration standard, plan rules, Gatekeeper audit with daily evidence snapshots (D15), Dependabot and Trivy for the catalog's own images (D10); scanning the adopter's images is the adopter's, and SOC 2 stacks must name the scanner (D15) |
 | CC7.2: monitoring for anomalies | shared | control-plane audit logs with retention (D17) and export outside the cluster's account, baseline alerts on each cloud's managed Prometheus, and room for the adopter's threat detection, which SOC 2 stacks must name (D15) |
 | CC7.3–CC7.5: incident evaluation, response, recovery | shared | restore runbooks and scripts (D12); incident response is the adopter's |
-| CC8.1: change management | shared | for the catalog's own changes, required checks, code owners on control files, a required AI review and the maintainer's logged bypass, since the catalog has one maintainer (D10), and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own, and `make evidence` keeps their results in write-once storage (D15) |
+| CC8.1: change management | shared | for the catalog's own changes, required checks, code owners on control files (for Dependabot and Release PRs; the maintainer's own PRs bypass them), a required AI review and the maintainer's logged bypass, since the catalog has one maintainer (D10), and releases (D8); for the adopter's deployments, the same stack and plan rules run in its pipeline, whose approvals are its own, and `make evidence` keeps their results in write-once storage (D15) |
 | CC9.1: business disruption | shared | HA by default, protected backups and a tested restore into a new cluster (D12); recovery targets, regional failover and continuity planning are the adopter's |
 | CC9.2: vendors and partners | adopter | nothing |
 | A1.1: capacity | shared | serverless compute the platform scales, and per-namespace quotas and limit ranges (D6); cloud quotas and capacity planning are the adopter's |
@@ -630,9 +633,15 @@ Choices inside D6:
     route hostnames unique (D14);
   - a plan rule that ties every workload identity binding to a declared
     namespace and service account.
-- **Pod Security exemptions are explicit.** Only `velero` is exempt, at
-  `baseline`, because Velero's data mover pods run as root (D12); the
-  exemption is an exceptions-file entry like any other.
+- **Every exempt namespace is listed.** Of the catalog's workload
+  namespaces only `velero` is exempt, at `baseline`, because Velero's data
+  mover pods run as root (D12). Platform system namespaces (such as
+  `kube-system`), `gatekeeper-system` and the adopter's agent namespaces
+  (D15) are exempt too, and each is an entry in the exceptions file with an
+  owner and the controls it skips. Gatekeeper, Pod Security and the
+  signature check (D16) take their exclusions only from that file, so no
+  namespace is exempt without a reviewed entry. Each platform's system
+  namespaces are confirmed at first deployment (D12).
 - **Accepted gaps go in `compliance/exceptions.yaml`** (the catalog's) or
   `compliance/exceptions.d/<adopter>.yaml` (an adopter's, D1), with an owner,
   the controls affected and an expiry date of at most one year. A CI rule
@@ -826,12 +835,29 @@ nothing merges automatically:
   Dependabot's included, and code-owner review. Repository auto-merge
   stays disabled, and no workflow merges PRs (the D7 workflow rule
   enforces this).
+- **These settings need a public repository or a paid plan.** GitHub Free
+  offers rulesets, branch protection and private vulnerability reporting
+  only on public repositories. The catalog's repository is private on
+  GitHub Free (checked 2026-12-16), so none of them is on yet; PR 1 turns
+  them on once the repository is public or on GitHub Pro. Until then the
+  AI review runs but nothing requires it.
 - **Code owners for the files that can weaken a control.** `CODEOWNERS`
-  covers `compliance/exceptions.yaml` and `compliance/exceptions.d/`,
-  `compliance/trusted-images.yaml`, `compliance/controls.yaml`, the stack
-  and plan Rego, the Gatekeeper constraint library, `ci/workflows.rego`,
-  `.github/workflows/` and `CODEOWNERS` itself. The catalog's copy names
-  the maintainer; a fork names its security owner.
+  lists exact paths: `compliance/` (exceptions, trusted images, the
+  control catalog and CIS mappings), `stacks/schemas/opa/` (the stack,
+  plan and workflow Rego), `stacks/mixins/compliance/` and
+  `stacks/mixins/availability/` (which set the profiles the rules key
+  on), `components/helmfile/k8s/{gatekeeper,ratify,namespaces}/` (the
+  constraint library, the signature trust policy and the Pod Security
+  labels), `atmos.yaml` (which registers `schemas.opa`), `.tool-versions`,
+  `ci/emulators.compose.yaml` (the emulator digests) and `.github/` (the
+  workflows, `dependabot.yml` and `CODEOWNERS` itself). The catalog's copy
+  names the maintainer; a fork names its security owner.
+- **Code-owner review doesn't reach the maintainer's own PRs.** The
+  maintainer is the only code owner and bypasses the review ruleset
+  (below), so on their own PRs code-owner review never applies; it does
+  apply to Dependabot's and release-please's PRs, which the maintainer
+  approves. On the maintainer's own PRs the AI review's question of
+  whether a change widens a control is what remains.
 - The reviewer checks that the D7 checks passed, reads the changelog of the
   bumped dependency, and gives a major version extra scrutiny, since a new
   major is adopted only in its own PR (D5).
@@ -839,6 +865,15 @@ nothing merges automatically:
 - Dependabot is the PR author, so a sole maintainer can approve its PRs,
   and the same holds for release-please's Release PRs. GitHub only blocks
   approving your own PRs.
+- **The maintainer reopens a Release PR before merging it.**
+  release-please opens and updates the Release PR with `GITHUB_TOKEN`, and
+  GitHub starts no workflows for events that token causes, so the
+  required checks and the release gate (D7) never report on it. Closing
+  and reopening it as a person starts them. A required check that hasn't
+  reported blocks the merge, so forgetting fails safe, and no stored
+  credential is added. A fork that releases often can give release-please
+  a GitHub App installation token instead, at the cost of an App private
+  key as a secret and an exception to the D7 workflow rule.
 
 **One maintainer: a logged bypass and a required AI review.** The catalog
 has one maintainer, and GitHub doesn't count an author's approval of their
@@ -848,7 +883,11 @@ requests only. The checks ruleset still applies, and GitHub records every
 bypass. To make up for the missing second person:
 
 - **Every PR gets an AI code review as a required check.** The maintainer
-  fixes or answers each finding before merging. On code-owner files the
+  fixes or answers each finding before merging. The job skips Dependabot
+  PRs and PRs from forks, which get no repository secrets; a skipped job
+  passes a required check, so those PRs rely on the maintainer's approval,
+  which they need anyway (Dependabot's are not the maintainer's work, and a
+  fork's come from outside). On code-owner files the
   review also asks whether the change widens a control and whether the PR
   says why.
 - **The AI reviews; it doesn't approve.** The maintainer configures and
@@ -863,6 +902,10 @@ bypass. To make up for the missing second person:
   `GITHUB_TOKEN` with `contents: read` and `pull-requests: write` (to post
   comments) and no `id-token`, and that the repository keeps "Allow GitHub
   Actions to create and approve pull requests" off, so it can't approve.
+  The workflow passes `GITHUB_TOKEN` to the action explicitly, so the
+  action does no OIDC token exchange. Claude's tools are a strict list:
+  read the PR and post inline comments, nothing that could post a runner
+  file or the environment holding its token.
   The token isn't a cloud credential, so the no-live-accounts rule is
   unaffected. Another reviewer, such as a GitHub App, can replace it under
   the same rules.
@@ -1174,9 +1217,30 @@ detail is in [`docs/networking.md`](../networking.md#no-public-interfaces).
   network setting (Azure Storage, Key Vault) turn public network access off
   and use private endpoints (D11), so the adopter's pipeline must run
   inside the network to reach Azure state and Key Vault.
+- **S3 buckets accept requests only through the VPC's S3 endpoint.** A
+  bucket policy on every bucket the catalog creates (state, backups,
+  evidence, flow logs) denies requests whose `aws:SourceVpce` isn't the
+  network component's S3 gateway endpoint, except from AWS services that
+  write to it (flow logs, CloudTrail) and the break-glass role. The
+  gateway endpoint is free, and the adopter's pipeline already runs inside
+  the network to reach the private cluster API. The state bucket exists
+  before the network, so it gets the policy on a second apply once
+  `aws/network` is up, as the bootstrap already re-applies it to migrate
+  state (`docs/bootstrap.md`).
+- **GCS stays reachable with credentials only.** Restricting it to the
+  network needs VPC Service Controls, which need a Google Cloud
+  organization; a single-project adopter may not have one. GCS buckets
+  therefore allow no `allUsers` or `allAuthenticatedUsers` and rely on
+  IAM, and an optional `vpc_service_controls` input puts the project's
+  storage in a service perimeter when the adopter has an organization.
+  This differs from GKE's DNS-based endpoint, which the catalog turns off
+  because the catalog itself would be creating an endpoint the internet
+  can reach; GCS's API is Google's, like every cloud API the pipeline
+  calls.
 - **Enforced at two layers.** Plan rules fail any public endpoint,
   internet-facing load balancer, external Gateway class, public IP other
-  than NAT's, public storage or Key Vault access, and Gateway listeners
+  than NAT's, public storage or Key Vault access, an S3 bucket without the
+  VPC endpoint condition, and Gateway listeners
   without TLS 1.2 or later. Gatekeeper denies `Ingress` objects,
   `LoadBalancer` and `NodePort` Services, Gateways outside the catalog's
   namespace, and routes that attach to anything else.
@@ -1319,7 +1383,8 @@ as in D6):
   `compliance/trusted-images.yaml`, each verified against upstream's
   signature where one is published and reviewed in its bump PR where not.
   The platforms' system namespaces are excluded, because the provider
-  manages those images.
+  manages those images; they are the namespaces listed in the exceptions
+  file (D6), not an open category.
 - **If Ratify can't answer, the image is denied.** Ratify runs with at
   least two replicas across zones and a PodDisruptionBudget, and
   `gatekeeper-system` and `kube-system` are excluded so that the verifier
@@ -1342,10 +1407,13 @@ in the allowed registries (D6).
 
 **CI proves verification on the emulators** (PR 6): a signed test image is
 admitted, and an unsigned image, a tag-only reference, an image signed by
-an untrusted key and any image while Ratify is down are each denied. All
-five passed on Floci with Ratify 1.4.9 and Gatekeeper 3.24.0, using cosign
-([evidence](0001-evidence.md#ratify-with-gatekeeper-on-floci-2026-12-15));
-the Notation path is still to be run in PR 6. The
+an untrusted key and any image while Ratify is down are each denied. On
+Floci with Ratify 1.4.9 and Gatekeeper 3.24.0, using cosign, four of the
+five passed with mutation off, the setting the catalog ships; the
+untrusted-key case was run only with mutation on, where it was denied
+([evidence](0001-evidence.md#ratify-with-gatekeeper-on-floci-2026-12-15)).
+PR 6 reruns it with mutation off and runs the cases on the other two
+emulators; the Notation path is still to be run there too. The
 AKS Azure Policy path and Ratify's high-availability setup on each
 platform are first-deployment checks (D12).
 
@@ -1465,7 +1533,9 @@ in this order of preference:
    attribute, why neither a reference nor a write-only attribute exists
    for it, and its compensating controls (rotating the secret after the
    apply, for example), with an owner and an expiry of at most one year.
-   The file is code-owned, so the entry also gets code-owner review (D10).
+   The file is code-owned (D10). On the maintainer's own PRs, which bypass
+   code-owner review, the AI review checks whether the entry widens a
+   control and whether the PR says why.
 
 Enforcement:
 
@@ -1510,7 +1580,7 @@ bucket and the evidence buckets.
   audited against CIS turn it on without forking component code, and the
   catalog itself needs no CIS account.
 - One signature check on all three clouds, enforced at admission, with the
-  same tests on every emulator (D16).
+  same tests planned for every emulator (D16; so far run on Floci).
 
 ### Negative / risks
 
@@ -1692,16 +1762,18 @@ bucket and the evidence buckets.
      bypass; one approval and code-owner review with the owner's
      pull-request bypass), `CODEOWNERS`, the required AI review,
      `SECURITY.md` with private vulnerability reporting turned on, and the
-     scanners (D10);
+     scanners (D10). The rulesets and private reporting wait until the
+     repository is public or on GitHub Pro (D10);
    - immutable releases turned on, before the first release (D8);
    - every workflow action pinned by commit SHA, the SHA-pinning setting
      turned on, top-level `permissions:` in every workflow, and the
-     matching `ci/workflows.rego` checks (D7);
+     matching `stacks/schemas/opa/ci/workflows.rego` checks (D7);
    - emulator images pinned by digest (D7);
    - the engine matrix in `validate` (fmt, validate, test, tflint), with a
      mocked test of an ephemeral value written through a write-only
      attribute on both engines (D17);
-   - the `ci/workflows.rego` no-live-accounts rule, with its tests;
+   - the `stacks/schemas/opa/ci/workflows.rego` no-live-accounts rule,
+     with its tests;
    - legacy components raised to AWS `~> 6.75` through their override files;
    - the provider-currency check in `upstream-drift`;
    - the engines moved to their latest stable patches, with the

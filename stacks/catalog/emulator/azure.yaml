@@ -1,6 +1,6 @@
 # floci-az, the Azure emulator (ADR 0001, D7). Same rules as aws.yaml: image
 # pinned by digest, port bound to 127.0.0.1 at floci-az's usual 4577, the
-# Docker socket for the containers its services run, empty state on each `up`.
+# no Docker socket (see aws.yaml), empty state on each `up`.
 # The driver's health check (its readiness script, else a TCP connect) applies.
 #
 #   atmos emulator up azure -s <stack>
@@ -14,7 +14,3 @@ components:
         ports:
           - container: 4577
             host: "127.0.0.1:4577"
-        mounts:
-          - type: bind
-            source: /var/run/docker.sock
-            target: /var/run/docker.sock

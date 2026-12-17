@@ -448,3 +448,7 @@ account or credentials.
   stack's default identity under `terraform: auth:` ("additionalProperties
   'auth' not allowed"), which 1.235.1 accepts. A stack-level `auth:` section
   validated on both, and the Floci plan read Floci's account on both.
+- **No Docker socket.** With the `/var/run/docker.sock` bind mount removed
+  from the emulator, `atmos emulator up` still reported healthy and the
+  three Floci plans (11, 9 and 36 to add) were unchanged: none of them needs
+  a container started by the emulator.

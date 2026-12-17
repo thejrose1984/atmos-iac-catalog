@@ -173,8 +173,8 @@ Organizations).
   CHANGELOG from them (`CONTRIBUTING.md`). `feat:` → minor, `fix:` → patch,
   `docs:`/`chore:`/`ci:`/`refactor:` → no release, `feat!:`/`BREAKING CHANGE:` →
   bump. Merging the auto-generated Release PR tags `vX.Y.Z`. Consumers pin to tags.
-- Dependabot (`.github/dependabot.yml`) keeps GitHub Actions, the emulator
-  images and catalog-owned providers (`components/terraform/{aws,azure,gcp}/*`)
-  current; it never sees the legacy vendored components, which
+- Dependabot (`.github/dependabot.yml`) keeps GitHub Actions and catalog-owned
+  providers (`components/terraform/{aws,azure,gcp}/*`) current; it never sees
+  the legacy vendored components or the emulator images, which
   `upstream-drift` (`atmos catalog drift`) watches with every `.tool-versions`
   pin and the Atmos image.

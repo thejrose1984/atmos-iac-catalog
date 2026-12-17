@@ -10,8 +10,13 @@
 #   is its own PR that runs the full checks.
 # - The port is bound to 127.0.0.1 only, at Floci's usual 4566, which the
 #   Floci stack's awsutils provider (stacks/deploy/aws/floci.yaml) points at.
-# - The Docker socket lets Floci start the containers its services run (EKS
-#   clusters as k3s, Lambda runtimes).
+# - No Docker socket. Mounting /var/run/docker.sock would let Floci start the
+#   containers some services run (EKS clusters as k3s, Lambda runtimes), but
+#   anyone who got code execution in this third-party image would then have
+#   root on the runner or the developer's machine. Nothing the catalog runs
+#   yet needs it: the plans and the S3, DynamoDB and VPC services run inside
+#   the emulator. The PR that adds a component needing those containers
+#   adds the mount, with its reason, here and in compliance/exceptions.yaml.
 # - ephemeral: every `up` starts from empty state, as CI needs.
 components:
   emulator:
@@ -24,10 +29,6 @@ components:
         ports:
           - container: 4566
             host: "127.0.0.1:4566"
-        mounts:
-          - type: bind
-            source: /var/run/docker.sock
-            target: /var/run/docker.sock
         # Stricter than the driver's default (a bare TCP connect, which passes
         # before services finish loading): Floci's init endpoint reports
         # "ready":true once every service is up. The image has no curl, wget or

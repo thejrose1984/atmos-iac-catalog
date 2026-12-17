@@ -714,6 +714,10 @@ Atmos-managed, so a local run is the CI run:
 - CI installs Atmos from the official `ghcr.io/cloudposse/atmos` image,
   pinned by digest, through a local action on the runner host (the
   emulators bind the host's 127.0.0.1), not the deprecated setup action;
+- no emulator mounts the Docker socket, which would make code execution in
+  a third-party emulator image root on the runner; a component whose
+  emulated service needs containers adds the mount in its own PR, with an
+  exceptions entry;
 - every command writes its results to the GitHub job summary: native
   commands (`terraform plan`, `test`, `lint`) their own, the others a
   results table with the output of each failure

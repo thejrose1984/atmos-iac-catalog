@@ -187,7 +187,11 @@ backend override that the emulator jobs render, never in stacks or components:
   `stacks/catalog/emulator/` (drivers `floci/aws`, `floci/az`,
   `floci/gcp`), started with `atmos emulator up <name> -s <stack>`, which
   waits until it is healthy, and stopped with `atmos emulator down`. Ports
-  are bound to 127.0.0.1 only, and every `up` starts from empty state.
+  are bound to 127.0.0.1 only, every `up` starts from empty state, and no
+  emulator gets the Docker socket: code execution in an emulator image would
+  otherwise be root on the runner. A component whose emulated service needs
+  containers (EKS as k3s, Lambda runtimes) adds the mount in its own PR, with
+  an exceptions entry.
 - **Emulator versions are pinned** by digest, with the release tag, like
   every image the catalog runs (ADR D16), and bumped in their own PRs.
   `upstream-drift` reports newer releases, since Dependabot can't see these

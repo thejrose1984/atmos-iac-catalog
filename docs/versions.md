@@ -97,7 +97,9 @@ adopters resolve their own.
    [`components/terraform/test/write-only`](../components/terraform/test/write-only),
    an ephemeral value written through a write-only attribute, D17), then
    `atmos catalog smoke` (plans of the legacy components in the Floci stack on
-   the pinned emulator). Each writes its results to the job summary.
+   the pinned emulator). Each writes its results to the job summary. The
+   ruleset on `main` requires `engines-passed`, which fails unless every leg
+   passed.
 
 ## Upgrading
 

@@ -905,17 +905,21 @@ with an owner and an expiry, the same as other gaps.
 nothing merges automatically:
 
 - Branch protection on `main` is two repository rulesets. The first
-  requires the D7 checks and the AI review check (below), and nothing
-  bypasses it. The second requires **one approving review** for every PR,
-  Dependabot's included, and code-owner review. Repository auto-merge
+  requires the D7 checks and the AI review check (below), blocks force
+  pushes and deletion, and nothing bypasses it. It names `engines-passed`,
+  which fails unless every `test-engines` leg passed, rather than the legs:
+  their names carry the Atmos version, so an Atmos bump would rename a
+  required check that then never reports. The second requires **one approving review** for every PR,
+  Dependabot's included, and code-owner review, and allows only squash
+  merges. Repository auto-merge
   stays disabled, and no workflow merges PRs (the D7 workflow rule
   enforces this).
 - **These settings need a public repository or a paid plan.** GitHub Free
   offers rulesets, branch protection and private vulnerability reporting
-  only on public repositories. The catalog's repository is private on
-  GitHub Free (checked 2026-12-16), so none of them is on yet; PR 1 turns
-  them on once the repository is public or on GitHub Pro. Until then the
-  AI review runs but nothing requires it.
+  only on public repositories. The catalog's repository is public, and all
+  of them were turned on on 2026-12-17, with immutable releases (D8) and
+  the SHA-pinning setting (D7). A fork that stays private on GitHub Free
+  can't turn these on.
 - **Code owners for every file.** Almost any file can weaken a control:
   `.atmos.d/` and `scripts/` run the policy checks and lints,
   `stacks/catalog/` and `components/` hold the D3 defaults
@@ -963,9 +967,8 @@ nothing merges automatically:
   own `GITHUB_TOKEN` has no permissions. The App's private key is a
   repository secret that only that workflow reads, and the D7 workflow
   rule refuses App tokens in any other workflow. It isn't a cloud
-  credential. Until the rulesets are on, the token could push to `main`,
-  as `GITHUB_TOKEN` with `contents: write` could before. A fork creates
-  its own App.
+  credential. The rulesets keep the token from pushing to `main`. A fork
+  creates its own App.
 
 **One maintainer: a logged bypass and a required AI review.** The catalog
 has one maintainer, and GitHub doesn't count an author's approval of their
@@ -1007,8 +1010,8 @@ bypass. To make up for the missing second person:
   checked 2026-12-16 in the workflow's own runs), so the D7 rule allows
   it, with `pull-requests: write`, in this one job, which checks out
   nothing and runs no Claude or PR code. The `review-pr` job keeps `contents: read`.
-  Until the rulesets are on, that job's token could push to `main`, like
-  the release-please token above; the job runs only its fixed script, and
+  The rulesets keep that job's token from pushing to `main`, like the
+  release-please token above; the job runs only its fixed script, and
   a change to it is a change to `.github/`, which code owners cover.
   The token isn't a cloud credential, so the no-live-accounts rule is
   unaffected. Another reviewer, such as a GitHub App, can replace it under
@@ -1888,8 +1891,8 @@ bucket and the evidence buckets.
      bypass; one approval and code-owner review with the owner's
      pull-request bypass), `CODEOWNERS`, the required AI review,
      `SECURITY.md` with private vulnerability reporting turned on, and the
-     scanners (D10). The rulesets and private reporting wait until the
-     repository is public or on GitHub Pro (D10);
+     scanners (D10). The rulesets and private reporting were turned on
+     on 2026-12-17, once the repository was public (D10);
    - immutable releases turned on, before the first release (D8);
    - every workflow action pinned by commit SHA, the SHA-pinning setting
      turned on, top-level `permissions:` in every workflow, and the

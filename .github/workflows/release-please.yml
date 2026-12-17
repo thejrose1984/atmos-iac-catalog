@@ -3,15 +3,32 @@ name: release-please
 # Release automation for the catalog. On every push to main, release-please
 # maintains a "Release PR" that accumulates conventional-commit changes and the
 # changelog. Merging that PR tags vX.Y.Z, updates CHANGELOG.md, and creates the
-# GitHub Release — no manual tagging. (The 403 we hit pushing a tag was the
-# sandbox git proxy; this Action runs on GitHub with the token, so it works.)
+# GitHub Release — no manual tagging.
+#
+# Token (ADR 0001, D10): release-please acts with a GitHub App installation
+# token, not GITHUB_TOKEN, because:
+# - The repository keeps "Allow GitHub Actions to create and approve pull
+#   requests" off, so the AI review can't approve; with it off, GITHUB_TOKEN
+#   can't open the Release PR either.
+# - GitHub starts no workflows for events GITHUB_TOKEN causes, so the
+#   required checks and the release gate would never run on the Release PR.
+#   Events the App token causes start them.
+# The App is installed on this repository only, with Contents and Pull
+# requests read and write (Metadata read comes with them) and no webhook.
+# Each run mints a token limited to those two permissions; it expires after
+# an hour. The App's private key is the RELEASE_APP_PRIVATE_KEY secret and
+# its client ID the RELEASE_APP_CLIENT_ID variable. The workflow's own
+# GITHUB_TOKEN gets no permissions.
+#
+# Setup: create a GitHub App (Settings > Developer settings > GitHub Apps)
+# with no webhook and the two permissions above, install it on this
+# repository only, generate a private key, then add the variable and the
+# secret. A fork does the same with its own App.
 on:
   push:
     branches: [main]
 
-permissions:
-  contents: write        # create tags + GitHub Releases, commit changelog
-  pull-requests: write   # open/maintain the Release PR
+permissions: {}
 
 concurrency:
   group: release-please
@@ -22,14 +39,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # Version tag managed by Dependabot (.github/dependabot.yml). SHA-pinning
-      # is a possible future hardening step; tracking the tag for now.
-      - uses: googleapis/release-please-action@v5
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        with:
+          token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-          # The default GITHUB_TOKEN creates the Release PR, tag, and release.
-          # PRs opened by GITHUB_TOKEN do NOT trigger other workflows, so the
-          # `validate` checks won't run on the Release PR. To get checks there,
-          # create a PAT secret and pass it:
-          # token: ${{ secrets.RELEASE_PLEASE_TOKEN }}

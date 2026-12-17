@@ -56,7 +56,7 @@ at the latest stable releases and checked in CI — see
 ├── compliance/exceptions.yaml       # accepted gaps, each with an owner and an expiry
 ├── scripts/                         # version lint, workflow rule, scans, override-merge and drift checks (run by atmos catalog)
 ├── vendor.lock.yaml                 # receipt of every vendored file (atmos vendor verify)
-├── .tool-versions                   # every CLI pinned: terraform 1.17.3, opentofu 1.13.11, tflint, opa, trivy, …
+├── .tool-versions                   # every CLI pinned: terraform 1.17.3, opentofu 1.13.12, tflint, opa, trivy, …
 ├── examples/consumer/vendor.yaml    # How a downstream repo vendors from this catalog
 ├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md, disaster-recovery.md, cis-level1.md, networking.md, monitoring-and-evidence.md, supply-chain.md, policy-and-tenancy.md, ci-emulators.md
 ├── .github/actions/setup-atmos/     # atmos from the official image, pinned by digest

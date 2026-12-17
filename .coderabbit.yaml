@@ -1,0 +1,83 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit: an optional second AI reviewer (ADR 0001, D10). It comments,
+# doesn't approve, isn't a required check, and every code-writing feature that
+# has a setting is off. One has none: someone with write access can still reply
+# `@coderabbitai local commit` to commit a change it proposed in a comment.
+# `review-pr` in .github/workflows/ai.yml stays the required AI review.
+#
+# These are behavior settings, not a permission boundary: the GitHub App holds
+# write access to code and workflows whatever this file says. Install it on
+# this repository only.
+language: en-US
+early_access: false
+
+reviews:
+  profile: chill
+  # Never a formal approval or a "changes requested".
+  auto_approvals:
+    enabled: false
+    allow_author_approval: false
+  # Advisory: a failed or rate-limited review never blocks a merge.
+  fail_commit_status: false
+  auto_review:
+    enabled: true
+    drafts: false
+    ignore_title_keywords:
+      - "chore(main): release" # release-please's generated Release PR
+  high_level_summary: false # leave PR descriptions alone, unless one contains `@coderabbitai summary`
+  sequence_diagrams: false
+  poem: false
+  suggested_reviewers: false
+  # Features that would commit to a branch or open a PR.
+  finishing_touches:
+    unit_tests:
+      enabled: false
+    simplify:
+      enabled: false
+    autofix:
+      enabled: false
+    fix_ci:
+      enabled: false
+    resolve_merge_conflict:
+      enabled: false
+  path_filters:
+    - "!CHANGELOG.md" # written by release-please
+    - "!vendor.lock.yaml" # written by atmos vendor pull
+  # CLAUDE.md is read as a guideline by default; these are the rules most
+  # worth repeating.
+  path_instructions:
+    - path: "**"
+      instructions: |
+        docs/adr/0001-multi-cloud-secure-kubernetes.md records this
+        repository's decisions. Don't suggest changes that contradict it.
+        Flag any change that widens a security control without the PR saying
+        why.
+    - path: "components/terraform/*/component.yaml"
+      instructions: |
+        Legacy upstream tags are frozen (ADR 0001, D2). Don't suggest a
+        newer version, except for a security fix or if the component stops
+        working on the pinned engines or provider.
+    - path: "{components,stacks}/**"
+      instructions: |
+        Flag public endpoints or interfaces, emulator ports not bound to
+        127.0.0.1, a Docker socket mounted into an emulator, and secrets that
+        would be stored in Terraform state. Engine and provider pins must
+        match .tool-versions and docs/versions.md.
+    - path: ".github/workflows/**"
+      instructions: |
+        Flag pull_request_target, actions not pinned to a full commit SHA,
+        token permissions wider than the job needs, cloud credentials, and
+        anything that merges or approves a PR.
+
+chat:
+  art: false
+  auto_reply: false # reply only when mentioned
+
+issue_enrichment:
+  auto_enrich:
+    enabled: false
+  planning:
+    enabled: false
+    auto_planning:
+      enabled: false

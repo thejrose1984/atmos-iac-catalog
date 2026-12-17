@@ -29,7 +29,7 @@ at the latest stable releases and checked in CI — see
 ```
 .
 ├── atmos.yaml                       # Atmos config for developing/validating THIS catalog
-├── .atmos.d/commands.yaml           # `atmos catalog <task>`: vendor, validate, lint, test, smoke, govcheck, scan, drift
+├── .atmos.d/commands.yaml           # `atmos catalog <task>`: vendor, validate, lint, policy, matrix, test, smoke, govcheck, scan, drift
 ├── components/
 │   └── terraform/                   # JIT target — only component.yaml manifests committed
 │       ├── tfstate-backend/         # Tier 0: remote state (S3+DynamoDB) @ v2.1.1
@@ -39,26 +39,26 @@ at the latest stable releases and checked in CI — see
 │       ├── account-map/             # Tier 1: account/role lookup @ v1.537.2
 │       ├── vpc/                     # Tier 3 workload @ v2.3.0
 │       ├── vpc-flow-logs-bucket/    # Tier 3 workload @ v1.537.0
-│       └── test/write-only/         # D17 test fixture (committed, mocked providers)
+│       └── test/                    # D17 test fixtures (committed): write-only, plain-secret
 ├── stacks/
 │   ├── catalog/                     # Curated config (default vars) per component
 │   │   ├── versions/legacy.yaml     # legacy version policy Atmos writes in: Terraform ~> 1.17, OpenTofu ~> 1.13, AWS ~> 6.75
 │   │   ├── providers/               # single-account provider (no role assumption) Atmos writes in
 │   │   └── emulator/                # Floci emulators (atmos emulator), images pinned by digest
-│   ├── mixins/                      # YAML Atmos mixins (stack imports)
-│   ├── schemas/opa/ci/              # the workflow rule (Rego) and its tests
+│   ├── mixins/                      # YAML Atmos mixins (stack imports): policy, compliance/soc2
+│   ├── schemas/opa/{stack,plan,ci}/ # the OPA policy (Rego) and its tests
 │   └── deploy/                      # Deployable stacks (validated in CI)
 │       ├── sandbox.yaml             # single-account on-ramp (start here)
 │       ├── foundation.yaml          # Tier 0 + Tier 1 multi-account foundation
 │       ├── example.yaml             # org-coupled vpc workload reference
 │       ├── aws/floci.yaml           # CI: legacy components planned against Floci (ci-use1-floci)
 │       └── test.yaml                # CI: the offline test fixtures (ci-use1-test)
-├── compliance/exceptions.yaml       # accepted gaps, each with an owner and an expiry
+├── compliance/                      # controls.yaml (SOC 2 control catalog), exceptions.yaml (accepted gaps, each expiring)
 ├── scripts/                         # version lint, workflow rule, scans, override-merge and drift checks (run by atmos catalog)
 ├── vendor.lock.yaml                 # receipt of every vendored file (atmos vendor verify)
 ├── .tool-versions                   # every CLI pinned: terraform 1.17.3, opentofu 1.13.12, tflint, opa, trivy, …
 ├── examples/consumer/vendor.yaml    # How a downstream repo vendors from this catalog
-├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md, disaster-recovery.md, cis-level1.md, networking.md, monitoring-and-evidence.md, supply-chain.md, policy-and-tenancy.md, ci-emulators.md
+├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md, disaster-recovery.md, cis-level1.md, networking.md, monitoring-and-evidence.md, supply-chain.md, policy-and-tenancy.md, compliance.md (generated), ci-emulators.md
 ├── .github/actions/setup-atmos/     # atmos from the official image, pinned by digest
 └── .github/workflows/              # validate, scan, governance, upstream-drift, floci-smoke, release-please, ai
 ```

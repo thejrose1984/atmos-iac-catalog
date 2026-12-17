@@ -1,0 +1,208 @@
+# The control catalog (ADR 0001, D6): what the catalog enforces, the SOC 2
+# criteria each control supports and the CIS benchmark sections it addresses
+# (D13; sections only, never item numbers). Rules cite these IDs in their
+# METADATA, exceptions name them, and docs/compliance.md is generated from both
+# (`atmos catalog matrix`). The mapping is the catalog's own reading of the
+# criteria; an adopter's auditor judges it.
+#
+# `planned` says what is still to come for a control, by PR in ADR 0001's plan.
+# A control with no rule must have it.
+
+# scope: who is responsible, not what is enforced today. `catalog`: the catalog,
+# for the criterion's technical part; `shared`: the catalog for the mechanism,
+# and the adopter for the people, process or decision. Criteria that are
+# entirely the adopter's aren't listed.
+criteria:
+  CC5.2: {title: "Technology controls", scope: shared}
+  CC6.1: {title: "Logical access and encryption at rest", scope: catalog}
+  CC6.2: {title: "Granting and removing access", scope: shared}
+  CC6.3: {title: "Changing access, least privilege", scope: shared}
+  CC6.6: {title: "Boundary protection", scope: catalog}
+  CC6.7: {title: "Data in transit", scope: shared}
+  CC6.8: {title: "Unauthorized or malicious software", scope: shared}
+  CC7.1: {title: "Configuration and vulnerability detection", scope: shared}
+  CC7.2: {title: "Monitoring for anomalies", scope: shared}
+  CC8.1: {title: "Change management", scope: shared}
+  CC9.1: {title: "Business disruption", scope: shared}
+  A1.1: {title: "Capacity", scope: shared}
+  A1.2: {title: "Backup and recovery infrastructure", scope: catalog}
+  A1.3: {title: "Recovery testing", scope: shared}
+  C1.1: {title: "Protecting confidential information", scope: shared}
+  C1.2: {title: "Disposing of confidential information", scope: shared}
+
+controls:
+  - id: control-enforcement
+    title: Policy runs on every stack and on component plans, and can't be switched off unnoticed
+    criteria: [CC5.2]
+    decisions: [D6]
+    planned: plan policy on every component's plan in CI (PRs 3-5); today only on the test fixtures
+  - id: exception-management
+    title: Accepted gaps have an owner, a reason and an expiry
+    criteria: [CC5.2]
+    decisions: [D6]
+  - id: cluster-identity
+    title: Cluster access only through cloud identities; local accounts off
+    criteria: [CC6.1]
+    decisions: [D2, D13]
+    cis: ["4.1", "5.5", "5.8"]
+    planned: plan rules (PRs 3-5)
+  - id: secrets-encryption
+    title: Kubernetes Secrets encrypted with a customer-managed key
+    criteria: [CC6.1]
+    decisions: [D3]
+    cis: ["4.4"]
+    planned: plan rules (PRs 3-5)
+  - id: disk-encryption
+    title: Node disks and volumes encrypted with a customer-managed key
+    criteria: [CC6.1, C1.1]
+    decisions: [D17]
+    planned: plan rules (PRs 3-5)
+  - id: key-rotation
+    title: Customer-managed keys rotate at least yearly
+    criteria: [CC6.1]
+    decisions: [D17]
+    planned: plan rules (PRs 3-5)
+  - id: key-recovery
+    title: Keys get the longest recovery window the cloud allows
+    criteria: [CC6.1, A1.2]
+    decisions: [D17]
+    planned: plan rules (PRs 3-5)
+  - id: no-secrets-in-state
+    title: No secret values in stack configuration, plans or state
+    criteria: [CC6.1]
+    decisions: [D17]
+    cis: ["4.4"]
+    planned: plan policy on every component's plan in CI (PRs 3-5); today only on the test fixtures
+  - id: state-protection
+    title: Remote state encrypted, versioned and restricted
+    criteria: [CC6.1, A1.2]
+    decisions: [D2, D17]
+    planned: stack and plan rules (PRs 3-5)
+  - id: workload-identity
+    title: Each workload has its own cloud identity
+    criteria: [CC6.1, CC6.3]
+    decisions: [D6]
+    cis: ["5.2"]
+    planned: plan rules (PRs 3-5)
+  - id: namespace-access
+    title: Each namespace has an owner group and its own secrets identity
+    criteria: [CC6.2, CC6.3]
+    decisions: [D6]
+    cis: ["4.1"]
+    planned: plan and runtime rules (PRs 3-6)
+  - id: break-glass
+    title: One break-glass group, with an alert when it is used
+    criteria: [CC6.2, CC7.2]
+    decisions: [D13]
+    cis: ["4.1"]
+    planned: plan rules and alerts (PRs 3-6)
+  - id: no-public-interfaces
+    title: No public endpoints, addresses or load balancers
+    criteria: [CC6.6]
+    decisions: [D14]
+    cis: ["5.4", "5.6"]
+    planned: plan and runtime rules (PRs 3-6)
+  - id: network-policy
+    title: Default-deny network policy in every namespace
+    criteria: [CC6.6]
+    decisions: [D6]
+    cis: ["4.3"]
+    planned: plan and runtime rules (PRs 3-6)
+  - id: data-in-transit
+    title: Cloud APIs, backups and Gateways use TLS
+    criteria: [CC6.7]
+    decisions: [D14]
+    planned: plan and runtime rules (PRs 3-8)
+  - id: pod-security
+    title: Pod Security restricted, with listed exemptions only
+    criteria: [CC6.8]
+    decisions: [D6, D13]
+    cis: ["4.2"]
+    planned: runtime rules (PR 6)
+  - id: image-signing
+    title: Images pinned by digest and signed by a trusted key
+    criteria: [CC6.8]
+    decisions: [D16]
+    cis: ["5.1"]
+    planned: runtime rules (PR 6)
+  - id: image-scanning
+    title: The adopter's image scanner is named
+    criteria: [CC7.1]
+    decisions: [D15]
+    cis: ["5.1"]
+  - id: vulnerability-management
+    title: The catalog's own images, actions and providers are scanned and kept current
+    criteria: [CC7.1]
+    decisions: [D10]
+    planned: nothing more; Trivy and Dependabot cover it, outside OPA
+  - id: supported-kubernetes
+    title: Kubernetes versions stay in standard support
+    criteria: [CC7.1]
+    decisions: [D5]
+    planned: stack rule (PR 3)
+  - id: audit-logging
+    title: Control-plane audit logs on
+    criteria: [CC7.2]
+    decisions: [D3]
+    cis: ["2"]
+    planned: plan rules (PRs 3-5)
+  - id: audit-log-retention
+    title: Audit logs kept for at least a year
+    criteria: [CC7.2]
+    decisions: [D17]
+    cis: ["2"]
+    planned: plan rules (PRs 3-5)
+  - id: audit-log-export
+    title: Audit logs exported outside the cluster's account
+    criteria: [CC7.2]
+    decisions: [D15]
+    cis: ["2"]
+    planned: plan rules (PRs 3-5)
+  - id: alerting
+    title: Baseline alerts reach a destination the adopter owns
+    criteria: [CC7.2]
+    decisions: [D15]
+    planned: alert rules (PR 6)
+  - id: threat-detection
+    title: The adopter's threat detection service is named
+    criteria: [CC7.2]
+    decisions: [D15]
+  - id: change-control
+    title: CI has least privilege, pinned actions and no path to a real cloud or a merge
+    criteria: [CC8.1]
+    decisions: [D7, D10]
+  - id: compliance-evidence
+    title: Policy results kept in write-once storage
+    criteria: [CC7.1, CC8.1]
+    decisions: [D15]
+    planned: evidence job and command (PR 6)
+  - id: zone-redundancy
+    title: Nodes and NAT survive the loss of a zone
+    criteria: [A1.2, CC9.1]
+    decisions: [D11, D12]
+    planned: plan rules (PRs 3-5)
+  - id: deletion-protection
+    title: Clusters and keys can't be deleted by accident
+    criteria: [A1.2]
+    decisions: [D17]
+    planned: plan rules (PRs 3-5)
+  - id: workload-quotas
+    title: Each namespace has a quota and limit range
+    criteria: [A1.1]
+    decisions: [D6]
+    planned: runtime rules (PR 6)
+  - id: backups
+    title: Protected, replicated backups
+    criteria: [A1.2, CC9.1]
+    decisions: [D12]
+    planned: stack and plan rules (PR 8)
+  - id: restore-testing
+    title: Restores are drilled on a schedule
+    criteria: [A1.3]
+    decisions: [D12]
+    planned: stack rule and CI recovery test (PR 8)
+  - id: data-disposal
+    title: Decommissioning disposes of data by deleting its keys
+    criteria: [C1.2]
+    decisions: [D12]
+    planned: nothing more; the procedure in docs/disaster-recovery.md

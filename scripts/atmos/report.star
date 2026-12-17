@@ -60,6 +60,17 @@ def run_checks(title, checks, note = ""):
         fail(title + ": " + ", ".join([c["name"] for c, _ in failures]) + " failed")
     print(title + ": all " + str(len(checks)) + " checks passed")
 
+# The OPA policy checks, shared by `atmos catalog lint` and `policy` (ADR 0001, D6).
+POLICY_CHECKS = [
+    {"name": "OPA policy tests", "argv": ["opa", "test", "stacks/schemas/opa"]},
+    {"name": "workflow rule (check-workflows.sh)", "argv": ["./scripts/check-workflows.sh"]},
+    {"name": "stack policy", "argv": ["./scripts/policy.sh", "stacks"]},
+    {"name": "stack policy tests", "argv": ["./scripts/test-policy.sh"]},
+    {"name": "exceptions files", "argv": ["./scripts/policy.sh", "exceptions"]},
+    {"name": "control catalog", "argv": ["./scripts/policy.sh", "controls"]},
+    {"name": "compliance matrix is current", "argv": ["./scripts/policy.sh", "matrix", "--check"]},
+]
+
 # report(title, check): one check whose whole output is the report (drift),
 # shown in the summary in a code block whether it passes or not.
 def report(title, check):

@@ -5,6 +5,7 @@
 # Stack name resolves via name_pattern "{tenant}-{environment}-{stage}".
 
 import:
+  - mixins/policy
   - catalog/vpc-flow-logs-bucket/defaults
   - catalog/vpc/defaults
 

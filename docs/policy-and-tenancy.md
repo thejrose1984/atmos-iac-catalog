@@ -8,6 +8,45 @@ explicit, expiring exceptions. This note keeps the reasoning and the
 per-cloud detail. It can change as the components are built, but a change
 that contradicts D6 needs a new ADR.
 
+## Running the policy
+
+`atmos catalog policy` runs every offline check (CI runs them through
+`atmos catalog lint`):
+
+| Check | What it fails |
+|---|---|
+| stack policy | a deployable component that breaks a rule in `stacks/schemas/opa/stack/`, or isn't wired to the policy |
+| exceptions files | a malformed or expired entry in `compliance/exceptions.yaml` or `compliance/exceptions.d/*.yaml` |
+| control catalog | a rule that doesn't cite a control and a criterion it supports, or a control with no rule and no plan for one |
+| compliance matrix | a [`docs/compliance.md`](compliance.md) that is out of date; `atmos catalog matrix` rewrites it |
+
+**Turning it on in a stack.** Import `mixins/policy` for the rules every stack
+gets, or `mixins/compliance/soc2`, which includes it, for the SOC 2 profile.
+Atmos then refuses a plan or apply that breaks a rule.
+
+**Checking a plan.** Give the rules the plan as JSON, from either engine, and
+the component's path under `components/terraform/` (such as `aws/eks`), which is
+what exceptions name; the stack's name for the component can differ. The file
+holds the plan's values in clear text, so keep it in a private directory and
+delete it afterwards:
+
+```bash
+dir=$(mktemp -d)
+atmos terraform generate planfile <component> -s <stack> --format json --file "$dir/plan.json"
+./scripts/policy.sh plan <component-path> "$dir/plan.json"
+rm -rf "${dir:?}"
+```
+
+`atmos catalog test` runs this on two fixtures on both engines: one that writes
+a password through a write-only attribute, which passes, and one that passes it
+in plain text, which must be refused.
+
+**Adding a rule.** Write it as `deny contains msg if` with a `# METADATA` block
+whose `custom.controls` names a control from `compliance/controls.yaml` and a
+SOC 2 criterion it supports. Add a test, then run `atmos catalog matrix`. Don't
+nest a lookup that can fail inside `not`: OPA then drops the rule instead of
+failing the input.
+
 ## Choices in detail
 
 - **One constraint library, delivered two ways.** On EKS and GKE, Gatekeeper is

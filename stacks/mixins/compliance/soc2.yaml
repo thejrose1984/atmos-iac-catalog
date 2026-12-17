@@ -1,0 +1,13 @@
+# SOC 2 profile (ADR 0001, D6). Import it in a deploy stack to require the
+# controls in stacks/schemas/opa/stack/rules/soc2.rego. It sets no component
+# inputs: the defaults meet most rules, and the stack names the rest (alert
+# destination, threat detection, audit log export, image signing, scanning).
+#
+# `compliance` is a map, not a list: Atmos replaces lists when it merges, so
+# importing a second profile would silently drop this one.
+import:
+  - mixins/policy
+
+settings:
+  compliance:
+    soc2: true

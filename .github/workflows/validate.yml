@@ -4,11 +4,12 @@ name: validate
 # `atmos catalog <task>` is the CI run. Each command writes its results to the
 # job summary.
 # - lint: stack validation, actionlint, committed-HCL formatting on both
-#   engines, the version-policy lint and its tests, the OPA policy tests and
-#   the workflow rule (ADR 0001, D7). Offline.
+#   engines, the version-policy lint and its tests, and the OPA policy on the
+#   workflows, every stack, the exceptions and the controls (ADR 0001, D6,
+#   D7). Offline.
 # - test-engines: each engine on the Atmos version in atmos.yaml's `use` and
-#   on its floor (`require`) (D4, D5): the mocked write-only fixture
-#   (`atmos terraform test` and `lint`, D17), then plans of the legacy
+#   on its floor (`require`) (D4, D5): the D17 fixtures
+#   (`atmos terraform test` and `lint`, and the plan policy), then plans of the legacy
 #   components against the pinned Floci emulator. No cloud account or
 #   credentials.
 # - engines-passed: fails unless every test-engines leg passed. The ruleset on
@@ -80,7 +81,8 @@ jobs:
       - name: atmos validate stacks
         run: atmos validate stacks
 
-      # D17 fixture, mocked providers: atmos terraform test + lint.
+      # D17 fixtures: atmos terraform test + lint, then the plan policy on
+      # real plans (dummy credentials, no endpoint).
       - name: atmos catalog test
         run: atmos catalog test
 

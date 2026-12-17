@@ -1,17 +1,22 @@
 # The catalog's accepted gaps (ADR 0001, D6). Each entry has an owner, the
 # controls it affects and an expiry no more than a year out; an adopter's go in
-# compliance/exceptions.d/<adopter>.yaml (D1). A later PR adds the CI rule that
-# fails on expired or malformed entries; until then, scripts/scan.sh honours
-# the expiry itself (Trivy stops ignoring a finding the day it expires).
+# compliance/exceptions.d/<adopter>.yaml (D1). `atmos catalog policy` fails on
+# an expired or malformed entry (stacks/schemas/opa/ci/exceptions.rego), and
+# scripts/scan.sh stops ignoring a finding the day its entry expires.
+# `controls` are IDs from compliance/controls.yaml.
 #
 # kind: vulnerability  a Trivy finding (CVE) in a pinned image; `images` lists
 #                      the image:tag it applies to, so a bump to a new tag
 #                      re-checks it.
+# kind: secret-in-state  a secret Terraform can't keep out of state (D17): the
+#                      exact `component`, `address` and `attribute`, why there
+#                      is `no_alternative`, and the `compensating_controls`.
+# kind: gap            any other accepted gap.
 exceptions:
   - id: emulator-base-image-cves-2026-12
     kind: vulnerability
     owner: "@thejrose1984"
-    controls: [CC7.1]
+    controls: [vulnerability-management]
     created: 2026-12-17
     expires: 2027-01-31
     reason: >-

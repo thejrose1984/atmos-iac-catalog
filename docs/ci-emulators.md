@@ -107,7 +107,7 @@ backend override that the emulator jobs render, never in stacks or components:
     (mocked providers) for every catalog-owned component;
   - the same `init` + `validate` for each legacy vendored component;
   - `tflint` with the AWS, Azure and Google rulesets;
-  - `atmos validate stacks` (layer 1), `opa test` on all Rego, and the
+  - `atmos validate stacks`, the stack policy (layer 1, `atmos catalog policy`), `opa test` on all Rego, and the
     shared-interface lint (ADR D3).
 - **Every PR, once:** `gator verify` on the Gatekeeper constraint
   library (layer 3). Each template and constraint has suites of allowed

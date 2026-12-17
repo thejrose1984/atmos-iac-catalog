@@ -1,11 +1,11 @@
 name: governance
 
-# EXECUTES the version-governance override merge — the runtime companion to the
-# offline lint in validate.yml. It vendors a leaf component, copies the version
-# overlay in as a Terraform override file, runs `terraform init`/`validate` under
-# the pinned engine, and asserts the AWS provider actually resolves under the
-# `~> 5.0` cap (5.x, not 6.x). check-versions.sh only greps the overlay text; this
-# proves the merge holds against the real upstream module.
+# EXECUTES the legacy version-override merge — the runtime companion to the
+# offline lint in validate.yml. It vendors a leaf component, copies both overlays
+# in as override files, runs init/validate on each pinned engine (Terraform and
+# OpenTofu), and asserts the AWS provider resolves inside the overlay's
+# constraint. check-versions.sh only greps the overlay text; this proves the
+# merge holds against the real upstream module (ADR 0001, D5).
 #
 # Needs network (vendor pull + provider registry) but NO AWS account — the check
 # swaps in the credential-free sandbox provider. Kept separate from validate.yml
@@ -23,17 +23,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  override-merge:
+  check-override-merge:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-
-      # The managed toolchain auto-installs the pinned Terraform 1.14.x from
-      # .tool-versions when `atmos terraform validate` runs in the script.
-      - uses: cloudposse/github-action-setup-atmos@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          atmos-version: "1.221.1"
+          persist-credentials: false
 
-      - name: Execute the version override merge (assert AWS ~> 5.0)
+      # The managed toolchain auto-installs both pinned engines from
+      # .tool-versions when `atmos terraform validate` runs in the script.
+      - uses: cloudposse/github-action-setup-atmos@0f4e8270f912595d1fc45c4fe1cd47c8de155f31 # v3.8.0
+        with:
+          atmos-version: "1.235.1"
+          # No wrapper: it captures output and leaves stdin unread, so a piped
+          # `opa eval --stdin-input` waits forever.
+          install-wrapper: "false"
+
+      - name: Execute the legacy override merge on both engines
         run: ./scripts/check-override-merge.sh

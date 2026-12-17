@@ -20,7 +20,7 @@ components:
       metadata:
         component: account
       # Source/version pinned in components/terraform/account/component.yaml
-      # (vendored via `make vendor`; AWS provider ~> 5.0 / Terraform ~> 1.14).
+      # (vendored via `make vendor`; AWS provider ~> 6.75; see docs/versions.md).
       vars:
         # Never auto-close a member account on `terraform destroy`.
         close_on_deletion: false

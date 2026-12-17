@@ -11,5 +11,6 @@ spec:
     included_paths:
       - "**/*.tf"
   # overlays/catalog-versions.tf is applied after vendoring (`make vendor`) to pin
-  # Terraform ~> 1.14 and AWS provider ~> 5.0. The upstream component allows
-  # Terraform >= 1.7 and AWS >= 4.9, < 6.0 — our overlay tightens within that.
+  # the engines and AWS provider ~> 6.75. The upstream component caps AWS at
+  # < 6.0; the override file replaces that stale cap (ADR 0001, D5), and the
+  # component initializes and validates on 6.75 under both engines.

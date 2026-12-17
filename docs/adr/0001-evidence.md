@@ -356,3 +356,51 @@ real pod there.
 - Notation was not tested.
 - Images: `floci/floci@sha256:a1e100040c39…`, `registry@sha256:a3d8aaa63ed8…`,
   `gcr.io/projectsigstore/cosign@sha256:c0a27beac000…`.
+
+## Legacy components from AWS provider 5.x to 6.75 (2026-12-17)
+
+- **Run.** `floci/floci:2.7.0` (pinned by digest in
+  `ci/emulators.compose.yaml`), stack `core-use1-sandbox`, Terraform 1.17.3
+  and OpenTofu 1.13.11. For each engine, each leaf legacy component was
+  vendored, its root override file set to AWS `~> 5.0`, applied on Floci
+  (resolving `hashicorp/aws` 5.100.0), then given the catalog's `~> 6.75`
+  override, re-initialized with `-upgrade` (6.75.0) and planned against the
+  state the 5.x apply left.
+- **Result.** `tfstate-backend` v2.1.1, `vpc` v2.3.0 and
+  `vpc-flow-logs-bucket` v1.537.0 each planned "No changes" on 6.75.0, on
+  both engines. No release-note steps are needed for these three.
+- **Run conditions.** The Floci provider swap removes Cloud Posse's
+  `providers.tf`, which also declares `account_map_enabled` and
+  `account_map`; the run declared them in a shim and set
+  `account_map_enabled = false`. `tfstate-backend` reads the caller identity
+  through `cloudposse/awsutils`, which was pointed at Floci's STS. `vpc` ran
+  with `vpc_flow_logs_enabled = false`, because its flow-log module reads
+  Atmos remote state through `cloudposse/utils`, which failed offline
+  ("invalid current version"); the bucket it would write to is the
+  `vpc-flow-logs-bucket` component, checked on its own. `vpc` also needed
+  `subnet_type_tag_key`, which the sandbox stack doesn't set.
+- **Not covered.** `organization`, `organizational-unit`, `account` and
+  `account-map` need AWS Organizations, which Floci doesn't emulate; they
+  have been initialized and validated on 6.75.0 on both engines, not
+  applied and planned.
+
+## Emulators run by Atmos (2026-12-17)
+
+- **Run.** Floci as an Atmos emulator component (driver `floci/aws`, image
+  `floci/floci:2.7.0` pinned by digest, port `127.0.0.1:4566`, the Docker
+  socket mounted, `ephemeral: true`), started with `atmos emulator up aws
+  -s core-use1-sandbox`, then `make floci-plan` for `vpc-flow-logs-bucket`
+  and `atmos emulator down`.
+- **Result.** On Atmos 1.235.0 and 1.235.1, `up` returned once the
+  container was healthy (about 4 seconds), the plan showed 11 to add on
+  Terraform 1.17.3 and OpenTofu 1.13.11, and `down` left no container.
+- **Floor.** `atmos emulator` first shipped in 1.222.0. Releases 1.222.0
+  through 1.234.1 rejected the `IP:port` host binding ("cannot parse
+  'ports[0].host' as int"); 1.235.0 accepted it. Binding to every interface
+  would allow an older floor, but would expose an emulator holding the
+  Docker socket to the local network.
+- **Health check.** Atmos turns a `CMD` list into one shell command joined
+  by spaces, which lost the quoting of a `bash -c` script ("Bad file
+  descriptor"); the same script as a single `CMD-SHELL` string passed.
+- **Older installed Atmos.** Atmos 1.234.1 stopped on the `>= 1.235.0`
+  constraint instead of switching to `version.use`.

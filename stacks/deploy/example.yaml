@@ -7,6 +7,7 @@
 import:
   - catalog/vpc-flow-logs-bucket/defaults
   - catalog/vpc/defaults
+  - catalog/emulator/aws        # Floci, for plans with no AWS account (make floci-up)
 
 vars:
   namespace: acme
@@ -20,7 +21,8 @@ vars:
 # setup-terraform). Versions MUST match the canonical pin in ../../.tool-versions.
 dependencies:
   tools:
-    terraform: "1.14.9"
+    terraform: "1.17.3"
+    opentofu: "1.13.11"
 
 components:
   terraform:

@@ -12,13 +12,13 @@ account, credentials, or spend.
 
 ## Prerequisites
 
-- Docker (Floci runs as the `floci/floci:latest` container)
+- Docker, and Atmos >= 1.235.0: Floci is the stack's `aws` emulator component ([`stacks/catalog/emulator/aws.yaml`](../stacks/catalog/emulator/aws.yaml)), which `atmos emulator` runs with its image pinned by digest and its port bound to 127.0.0.1
 - `atmos` (the pinned engine from `.tool-versions` is auto-installed on first run; `make tools` pre-warms it)
 
 ## Quick start
 
 ```bash
-make floci-up                      # start the emulator on :4566
+make floci-up                      # atmos emulator up aws -s $STACK (127.0.0.1:4566)
 make floci-plan                    # vendor vpc-flow-logs-bucket + plan against Floci
 make floci-plan COMPONENT=vpc STACK=core-use1-sandbox   # try another component
 make floci-down                    # stop the emulator

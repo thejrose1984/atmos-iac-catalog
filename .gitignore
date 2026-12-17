@@ -10,6 +10,7 @@ override.tf
 override.tf.json
 *_override.tf
 *_override.tf.json
+*_override.tofu
 .terraformrc
 terraform.rc
 
@@ -34,13 +35,20 @@ vendor/
 # Inline `source:` provisioner working directories (atmos terraform source)
 .workdir/
 
-# Component code pulled into components/terraform/<name>/ (vendor pull or JIT).
-# Keep directory READMEs and any committed component.yaml manifests.
+# Legacy component code pulled into components/terraform/<name>/ (vendor pull
+# or JIT). Keep directory READMEs and the component.yaml manifests.
 /components/terraform/**
 !/components/terraform/README.md
 !/components/terraform/*/
 !/components/terraform/*/component.yaml
 !/components/terraform/*/README.md
+# Catalog-owned components are committed HCL (ADR 0001, D2), apart from
+# what init and plan write.
+!/components/terraform/aws/**
+!/components/terraform/azure/**
+!/components/terraform/gcp/**
+/components/terraform/*/*/.terraform/
+/components/terraform/*/*/.terraform.lock.hcl
 
 # Editors / OS
 .idea/

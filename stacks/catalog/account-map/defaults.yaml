@@ -18,7 +18,7 @@ components:
       metadata:
         component: account-map
       # Source/version pinned in components/terraform/account-map/component.yaml
-      # (vendored via `make vendor`; AWS provider ~> 5.0 / Terraform ~> 1.14).
+      # (vendored via `make vendor`; AWS provider ~> 6.75; see docs/versions.md).
       vars:
         # Read account data directly from AWS Organizations (modern default).
         import_organization_accounts: true

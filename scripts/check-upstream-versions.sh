@@ -1,19 +1,72 @@
 #!/usr/bin/env bash
-# Drift detection for the pinned upstream component versions.
+# Drift detection for everything the catalog pins (ADR 0001, D5). Dependabot
+# covers GitHub Actions, catalog-owned provider floors and the emulator images;
+# this covers what it can't see:
 #
-# This catalog's core job is curating versions, yet the AWS-provider cap floats
-# (`~> 5.0`) while the upstream COMPONENT pins are exact tags with no automation
-# watching them (Dependabot's terraform ecosystem is intentionally off). So the
-# pins can rot silently. For each components/terraform/*/component.yaml this reads
-# the pinned `version:` and the upstream repo from `uri:`, queries the repo's
-# tags, and reports whether a newer tag exists.
+#   1. upstream components: each components/terraform/*/component.yaml's exact
+#      `version:` against the newest tag of the repo in its `uri:`;
+#   2. tools: every exact pin in .tool-versions (the engines and every CLI)
+#      against the newest stable release of its upstream repo;
+#   3. Atmos: the version the workflows install against Atmos's newest release;
+#   3b. emulator images: each image:tag in stacks/catalog/emulator/ against the
+#      newest X.Y.Z tag on Docker Hub (Dependabot can't see Atmos emulator
+#      components);
+#   4. providers: each catalog constraint (`~> MAJOR.MINOR`, in the legacy
+#      overlay and catalog-owned versions.tf) against the provider's newest
+#      release in the Terraform registry: a newer minor means the floor is
+#      behind.
 #
-# Read-only and auth-free (git ls-remote on public repos). Exits non-zero if any
-# component is behind, so a scheduled CI run surfaces drift instead of hiding it.
+# Read-only and auth-free (git ls-remote on public repos, the public Terraform
+# registry and Docker Hub APIs). Exits non-zero if anything is behind, so the scheduled run opens an
+# issue instead of hiding drift.
 set -euo pipefail
 
 behind=0
-rows=""
+
+# latest_tag REPO_URL: newest X.Y.Z tag (pre-releases excluded), as tagged.
+latest_tag() {
+  git ls-remote --tags --refs "$1" 2>/dev/null \
+    | awk -F/ '{print $NF}' \
+    | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' \
+    | sort -V | tail -1
+}
+
+# row NAME PINNED LATEST: compare ignoring a leading v, print, count.
+row() {
+  local status
+  if [[ -z "$3" ]]; then
+    status="? could not resolve"
+  elif [[ "${2#v}" == "${3#v}" ]]; then
+    status="up to date"
+  else
+    status="BEHIND"
+    behind=$((behind + 1))
+  fi
+  printf '%-24s %-12s %-12s %s\n' "$1" "$2" "${3:-?}" "$status"
+}
+
+# GitHub repo for a .tool-versions name (the Aqua package's source repo; the
+# aliases are in atmos.yaml's toolchain.aliases).
+tool_repo() {
+  case "$1" in
+    terraform) echo hashicorp/terraform ;;
+    opentofu) echo opentofu/opentofu ;;
+    tflint) echo terraform-linters/tflint ;;
+    opa) echo open-policy-agent/opa ;;
+    trivy) echo aquasecurity/trivy ;;
+    kubectl) echo kubernetes/kubernetes ;;
+    helm) echo helm/helm ;;
+    helmfile) echo helmfile/helmfile ;;
+    velero) echo velero-io/velero ;;
+    promtool) echo prometheus/prometheus ;;
+    gator) echo open-policy-agent/gatekeeper ;;
+    cosign) echo sigstore/cosign ;;
+    notation) echo notaryproject/notation ;;
+    *) echo "" ;;
+  esac
+}
+
+echo "== Upstream components"
 printf '%-24s %-12s %-12s %s\n' "COMPONENT" "PINNED" "LATEST" "STATUS"
 printf '%-24s %-12s %-12s %s\n' "------------------------" "------------" "------------" "------"
 
@@ -25,25 +78,59 @@ for cy in components/terraform/*/component.yaml; do
   base=$(echo "$uri" | sed -E 's#\.git.*##')
   repo="https://${base}.git"
 
-  latest=$(git ls-remote --tags --refs "$repo" 2>/dev/null \
-    | awk -F/ '{print $NF}' \
-    | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' \
-    | sort -V | tail -1)
-
-  if [[ -z "$latest" ]]; then
-    status="? could not resolve tags"
-  elif [[ "$pinned" == "$latest" ]]; then
-    status="up to date"
-  else
-    status="BEHIND"
-    behind=$((behind + 1))
-  fi
-  printf '%-24s %-12s %-12s %s\n' "$name" "$pinned" "${latest:-?}" "$status"
+  row "$name" "$pinned" "$(latest_tag "$repo")"
 done
 
 echo
+echo "== Tools (.tool-versions)"
+while read -r tool pinned _; do
+  [[ -z "$tool" || "$tool" == \#* ]] && continue
+  repo=$(tool_repo "$tool")
+  if [[ -z "$repo" ]]; then
+    printf '%-24s %-12s %-12s %s\n' "$tool" "$pinned" "?" "? no upstream repo mapped in $0"
+    behind=$((behind + 1))
+    continue
+  fi
+  row "$tool" "$pinned" "$(latest_tag "https://github.com/$repo.git")"
+done <.tool-versions
+
+echo
+echo "== Atmos"
+atmos_pins=$(sed -nE 's/^[[:space:]]+atmos-version:[[:space:]]*"?([0-9][^"[:space:]]*)"?.*/\1/p' .github/workflows/*.yml | sort -u)
+atmos_latest=$(latest_tag https://github.com/cloudposse/atmos.git)
+for p in $atmos_pins; do row "atmos (workflows)" "$p" "$atmos_latest"; done
+
+echo
+echo "== Emulator images (stacks/catalog/emulator)"
+for ref in $(sed -nE 's/^[[:space:]]*image:[[:space:]]*"?([^"@[:space:]]+).*/\1/p' stacks/catalog/emulator/*.yaml); do
+  repo=${ref%:*}; tag=${ref##*:}
+  [[ "$repo" == */* ]] || repo="library/$repo"
+  latest=$(curl -fsS "https://hub.docker.com/v2/repositories/$repo/tags?page_size=100" 2>/dev/null \
+    | jq -r '.results[].name' 2>/dev/null | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+  row "${repo#library/}" "$tag" "$latest"
+done
+
+echo
+echo "== Providers (constraint floor vs newest release)"
+for f in overlays/catalog-versions.tf $(ls components/terraform/{aws,azure,gcp}/*/versions.tf 2>/dev/null); do
+  # `source = "hashicorp/x"` followed by `version = "~> M.N"` in each block.
+  awk '/source[[:space:]]*=/{gsub(/[" ]/,"",$0); split($0,a,"="); src=a[2]}
+       /version[[:space:]]*=/ && src!=""{gsub(/[" ]/,"",$0); split($0,a,"="); print src, a[2]; src=""}' "$f"
+done | sort -u | while read -r src constraint; do
+  ns=${src%/*}; ty=${src#*/}
+  latest=$(curl -fsS "https://registry.terraform.io/v1/providers/$ns/$ty" 2>/dev/null | sed -nE 's/.*"version":"([0-9]+\.[0-9]+)\.[0-9]+".*/\1/p' | head -1)
+  floor=${constraint#\~>}
+  row "$src" "$constraint" "${latest:+~>$latest}"
+  [[ "${floor}" == "${latest}" ]] || echo "BEHIND" >>"${TMPDIR:-/tmp}/drift.$$"
+done
+if [[ -f "${TMPDIR:-/tmp}/drift.$$" ]]; then
+  behind=$((behind + $(wc -l <"${TMPDIR:-/tmp}/drift.$$")))
+  rm -f "${TMPDIR:-/tmp}/drift.$$"
+fi
+
+echo
 if [[ $behind -ne 0 ]]; then
-  echo "Upstream drift: $behind component(s) behind latest. Review and bump the pin in the component.yaml (and re-run \`make govcheck\` after)."
+  echo "Drift: $behind pin(s) behind. Components: bump component.yaml and run \`make govcheck\`. Tools and Atmos: bump the pin (and every place check-versions.sh names) in its own PR. Emulator images: bump the tag and digest in stacks/catalog/emulator/ in its own PR. Providers: raise the floor in the overlay and every catalog-owned versions.tf together (docs/versions.md)."
   exit 1
 fi
-echo "All upstream component pins are current."
+echo "All pins are current."

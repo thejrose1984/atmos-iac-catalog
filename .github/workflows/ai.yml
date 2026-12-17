@@ -1,4 +1,4 @@
-name: ai-review
+name: ai
 
 # AI code review on every non-draft PR (ADR 0001, D10). It is a compensating
 # control for a sole maintainer, not a second approver: it comments, it never
@@ -40,7 +40,7 @@ name: ai-review
 #   threads that the bot started, with their replies, and gives them to
 #   Claude, which doesn't repeat them and returns the IDs of those the diff
 #   or a reply has dealt with. A step keeps only IDs from that list, and a
-#   separate `resolve` job resolves them, so Claude can't resolve anyone
+#   separate `resolve-comments` job resolves them, so Claude can't resolve anyone
 #   else's thread and needs no tool to do it. GitHub refuses the resolve
 #   mutation without `contents: write`, so only that job has it: it checks
 #   out nothing, runs no Claude or PR code, and checks each ID again (an
@@ -71,11 +71,11 @@ on:
 permissions: {}
 
 concurrency:
-  group: ai-review-${{ github.event.pull_request.number }}
+  group: ai-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
-  review:
+  review-pr:
     if: >-
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -242,7 +242,7 @@ jobs:
           fi
 
       # Keeps only IDs from the list collected before the review, and only
-      # after a real review; the resolve job below acts on these.
+      # after a real review; the resolve-comments job below acts on these.
       - name: Pick threads to resolve
         id: pick
         if: >-
@@ -272,9 +272,9 @@ jobs:
   # This job checks out nothing, runs no Claude and no PR code, and gets only
   # thread IDs. It checks each one again before resolving it: a review thread
   # on this PR, unresolved, started by the bot.
-  resolve:
-    needs: review
-    if: needs.review.outputs.resolve_ids != ''
+  resolve-comments:
+    needs: review-pr
+    if: needs.review-pr.outputs.resolve_ids != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -284,7 +284,7 @@ jobs:
       - name: Resolve addressed threads
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IDS: ${{ needs.review.outputs.resolve_ids }}
+          IDS: ${{ needs.review-pr.outputs.resolve_ids }}
           PR: ${{ github.event.pull_request.number }}
         run: |
           # shellcheck disable=SC2016 # GraphQL variables, not shell

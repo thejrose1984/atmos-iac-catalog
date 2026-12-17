@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  smoke:
+  plan-component:
     # Opt-in gate: manual dispatch, or a PR carrying the `floci-smoke` label.
     if: >-
       github.event_name == 'workflow_dispatch' ||
@@ -44,32 +44,25 @@ jobs:
       AWS_REGION: us-east-1
       AWS_ENDPOINT_URL: http://localhost:4566
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Same Atmos-managed engine as validate.yml: the toolchain auto-installs
-      # the Terraform 1.14.x pin from .tool-versions when `atmos terraform plan`
+      # the pinned Terraform from .tool-versions when `atmos terraform plan`
       # runs below — no explicit `toolchain install` step needed.
-      - uses: cloudposse/github-action-setup-atmos@v3
+      - uses: cloudposse/github-action-setup-atmos@0f4e8270f912595d1fc45c4fe1cd47c8de155f31 # v3.8.0
         with:
-          atmos-version: "1.221.1"
+          atmos-version: "1.235.1"
+          # No wrapper: it captures output and leaves stdin unread, so a piped
+          # `opa eval --stdin-input` waits forever.
+          install-wrapper: "false"
 
+      # Floci is the stack's `aws` emulator component
+      # (stacks/catalog/emulator/aws.yaml, image pinned by digest); `up` waits
+      # until it is healthy.
       - name: Start Floci
-        run: docker run -d --rm --name floci -p 4566:4566 floci/floci:latest
-
-      - name: Wait for Floci to be ready
-        run: |
-          for i in $(seq 1 30); do
-            # Floci's init status endpoint only answers once the app has
-            # initialized, and it prints a LocalStack-style "Ready." line when
-            # services are up. Either signal means it's safe to plan; a bare
-            # socket check on :4566 can pass before services finish loading.
-            if curl -fsS http://localhost:4566/_floci/init >/dev/null 2>&1 \
-               || docker logs floci 2>&1 | grep -q 'Ready\.'; then
-              echo "Floci is ready"; exit 0
-            fi
-            sleep 2
-          done
-          echo "Floci did not become ready within ~60s"; docker logs floci; exit 1
+        run: atmos emulator up aws -s "$STACK"
 
       # Inlined from the `floci-plan` Make target so the smoke test is
       # self-contained and does not drift with local dev tooling. Mirrors
@@ -82,6 +75,7 @@ jobs:
           echo "==> vendoring $COMPONENT"
           atmos vendor pull -c "$COMPONENT"
           cp overlays/catalog-versions.tf "$DIR/catalog-versions_override.tf"
+          cp overlays/opentofu.tofu "$DIR/opentofu_override.tofu"
 
           echo "==> replacing the Cloud Posse assume-role provider with the Floci provider"
           rm -f "$DIR/provider.tf" "$DIR/providers.tf"
@@ -92,4 +86,4 @@ jobs:
 
       - name: Stop Floci
         if: always()
-        run: docker stop floci >/dev/null 2>&1 || true
+        run: atmos emulator down aws -s "$STACK"

@@ -9,11 +9,11 @@ location. What this repo ships is *stack-catalog config* — per component, a
 `source` declaration (where the code comes from, pinned by version) plus curated
 default variables.
 
-AWS components are **version-governed**: standardized on **Terraform 1.14.x** and
-**AWS provider v5** (`~> 5.0`) via a constraints overlay + CI lint — see
-[`docs/versions.md`](docs/versions.md). (Terraform is the standardized engine for
-this requirement; the OpenTofu CI leg was dropped since 1.14 is Terraform-specific
-— easy to re-add as a compatibility check.)
+Components are **version-governed** and tested on **both Terraform and
+OpenTofu**: Terraform 1.17, OpenTofu 1.13 and AWS provider `~> 6.75`, pinned
+at the latest stable releases and checked in CI — see
+[`docs/versions.md`](docs/versions.md) and
+[ADR 0001](docs/adr/0001-multi-cloud-secure-kubernetes.md).
 
 > **Status: actively developed (current release `v0.4.0`).** The catalog model
 > and the foundational layer are in place — Tier 0 remote state plus opt-in Tier 1
@@ -39,22 +39,27 @@ this requirement; the OpenTofu CI leg was dropped since 1.14 is Terraform-specif
 │       ├── vpc/                     # Tier 3 workload @ v2.3.0
 │       └── vpc-flow-logs-bucket/    # Tier 3 workload @ v1.537.0
 ├── overlays/                        # HCL files copied into vendored components
-│   ├── catalog-versions.tf          # version overlay: Terraform ~> 1.14, AWS ~> 5.0
+│   ├── catalog-versions.tf          # legacy version overlay: Terraform ~> 1.17, AWS ~> 6.75
+│   ├── opentofu.tofu                # legacy OpenTofu pin: ~> 1.13
 │   ├── sandbox-provider.tf          # single-account provider, no role assumption (make sandbox-plan)
 │   └── floci-provider.tf            # local-dev: point a component at Floci (make floci-plan)
-├── mixins/                          # reserved for YAML Atmos mixins (stack imports)
 ├── stacks/
 │   ├── catalog/                     # Curated config (default vars) per component
+│   │   └── emulator/                # Floci emulators (atmos emulator), images pinned by digest
+│   ├── mixins/                      # YAML Atmos mixins (stack imports)
+│   ├── schemas/opa/ci/              # the workflow rule (Rego) and its tests
 │   └── deploy/                      # Deployable stacks (validated in CI)
 │       ├── sandbox.yaml             # single-account on-ramp (start here)
 │       ├── foundation.yaml          # Tier 0 + Tier 1 multi-account foundation
 │       └── example.yaml             # org-coupled vpc workload reference
-├── scripts/                         # version lint + executed override-merge + upstream-drift checks
-├── Makefile                         # make vendor / lint / govcheck / drift / validate / sandbox-plan
-├── .tool-versions                   # toolchain pin: terraform 1.14.9, opentofu 1.12.3
+├── compliance/exceptions.yaml       # accepted gaps, each with an owner and an expiry
+├── tests/engines/write-only/        # mocked D17 test run on both engines
+├── scripts/                         # version lint, workflow rule, scans, override-merge and drift checks
+├── Makefile                         # make vendor / lint / policy / scan / govcheck / drift / validate / sandbox-plan
+├── .tool-versions                   # every CLI pinned: terraform 1.17.3, opentofu 1.13.11, tflint, opa, trivy, …
 ├── examples/consumer/vendor.yaml    # How a downstream repo vendors from this catalog
 ├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md, disaster-recovery.md, cis-level1.md, networking.md, monitoring-and-evidence.md, supply-chain.md, policy-and-tenancy.md, ci-emulators.md
-└── .github/workflows/              # validate, governance, upstream-drift, floci-smoke, release-please
+└── .github/workflows/              # validate, scan, governance, upstream-drift, floci-smoke, release-please, ai
 ```
 
 > Each `stacks/catalog/<name>/` entry mirrors a `components/terraform/<name>/`
@@ -111,16 +116,16 @@ Release PR, and once it is merged the next run tags the version, updates
 
 ```bash
 make vendor       # JIT-vendor every component + apply the version overlay
-make lint         # version-policy lint, offline (Terraform 1.14.x + AWS provider v5)
+make lint         # version-policy lint and its tests, offline
 make validate     # atmos validate stacks
-make govcheck     # EXECUTE the override merge: assert AWS resolves under ~> 5.0
+make govcheck     # EXECUTE the override merge on both engines
 make drift        # report whether any upstream component pin is behind latest
 make sandbox-plan # single-account plan against your own AWS account (see docs/sandbox.md)
 ```
 
 CI runs the offline `validate` (fmt + `atmos validate stacks` + version lint) on
 every PR, the `governance` workflow that executes the version override merge, and
-a weekly `upstream-drift` check — all on Terraform 1.14.9.
+a weekly `upstream-drift` check.
 
 ## License
 

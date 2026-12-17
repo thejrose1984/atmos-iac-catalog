@@ -39,7 +39,7 @@ Floci dev loop uses. `make sandbox-plan` does the swap for you.
 
 - An AWS account and credentials with admin rights, exported the standard way
   (`AWS_PROFILE`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, or SSO).
-- `atmos` (the pinned `terraform 1.14.x` engine from
+- `atmos` (the pinned `terraform` engine from
   [`../.tool-versions`](../.tool-versions) is auto-installed on first run).
 - Set your region: `export AWS_REGION=us-east-1` (or match the stack's `region`).
 

@@ -509,8 +509,11 @@ resolve under `stacks/`.
   oldest Atmos release with every feature this ADR uses: the `providers`
   section rendered as an override file, `settings.validation` with OPA,
   `!terraform.output`, helmfile components, stack `dependencies.tools`,
-  `atmos describe stacks`, and `ATMOS_COMPONENTS_TERRAFORM_COMMAND`. PR 1
-  sets it from Atmos's changelog. CI runs `atmos validate stacks` and one
+  `atmos describe stacks`, `ATMOS_COMPONENTS_TERRAFORM_COMMAND`, and
+  emulator components (`atmos emulator`) bound to 127.0.0.1. PR 1 set it
+  to 1.235.0, the first release whose emulator components accept an
+  `IP:port` host binding
+  ([evidence](0001-evidence.md#emulators-run-by-atmos-2026-12-17)). CI runs `atmos validate stacks` and one
   emulator plan on the floor as well as on the version the catalog develops
   against, so a feature from a newer release fails until the floor is
   raised in its own PR. `upstream-drift` reports new Atmos releases.
@@ -680,10 +683,12 @@ own pipelines, in their fork or their own repo (D1).
   cloud login action, or point a cloud endpoint anywhere but a local
   emulator;
 - trigger on `pull_request_target`, merge PRs or turn on auto-merge (D10),
-  grant write permissions (except, in `ai-review.yml`,
-  `pull-requests: write` on its review job, and `contents: write` and
-  `pull-requests: write` only on its `resolve` job, D10), or mint a
-  GitHub App token outside `release-please.yml` (D10);
+  grant write permissions (except, in `ai.yml`,
+  `pull-requests: write` on its `review-pr` job, and `contents: write` and
+  `pull-requests: write` only on its `resolve-comments` job, D10; and `issues:
+  write` in `upstream-drift.yml` and the scanner workflow, which open
+  tracking issues, D5 and D10), or mint a GitHub App token outside
+  `release-please.yml` (D10);
 - reference an action by tag or branch instead of a full commit SHA (the
   repository's `sha_pinning_required` setting is on too), or lack a
   top-level `permissions:` block.
@@ -756,13 +761,14 @@ minor version.
 
 New deployments use the catalog-owned components. The vendored `vpc` /
 `vpc-flow-logs-bucket` / `tfstate-backend` stay as legacy (D2), but they move
-from AWS provider `~> 5.0` to `~> 6.75`, and so far only `init` has been run
-on 6.75
-([evidence](0001-evidence.md#upstream-components-and-both-engines-2026-12-14)),
-not a plan against existing state. PR 1 applies each legacy component on
-Floci with the 5.x provider, plans it again on 6.75 and records the diff; an
-empty plan is the bar, and any change it shows goes in the release notes with
-the steps to take, so an existing deployment doesn't meet it at apply time.
+from AWS provider `~> 5.0` to `~> 6.75`. Each of the three was applied on
+Floci with the 5.x provider and planned again on 6.75, on both engines, and
+every plan was empty
+([evidence](0001-evidence.md#legacy-components-from-aws-provider-5x-to-675-2026-12-17)).
+The organization components need AWS Organizations, which Floci doesn't
+emulate, so for them only `init` and `validate` have been run on 6.75; any
+change an adopter's plan shows there goes in the release notes with the steps
+to take.
 Moving a live VPC onto `aws/network` is a state migration with `import`
 blocks, not an in-place upgrade. The migration guide documents it, and nothing
 forces it.
@@ -826,7 +832,6 @@ a scanner (below) is what detects that a fix is needed.
 |---|---|---|
 | `github-actions` | workflow actions (already configured) | yes |
 | `terraform` | `required_providers` in every catalog-owned component's `versions.tf` | no: version updates |
-| `docker-compose` | emulator images, pinned in `ci/emulators.compose.yaml` instead of inline `docker run` tags | no: version updates |
 | `helm` | Gatekeeper, Ratify (D16), Velero and External Secrets Operator, each as a local wrapper `Chart.yaml` that depends on the upstream chart and that its helmfile component deploys. Dependabot also bumps the images the charts reference, including Velero's plugin images | no: version updates |
 | any tooling ecosystem we add (for example `gomod` for test helpers, `pip` for scripts) | | yes |
 
@@ -837,12 +842,14 @@ Rules:
 - The `terraform` ecosystem is enabled only for catalog-owned components, not
   `overlays/`. The `CLAUDE.md` note that it is deliberately disabled is
   replaced.
-- The tool pins (`.tool-versions`, every CLI, D5), the Atmos floor and the
-  legacy overrides stay with `upstream-drift` (D5), since Dependabot has no
-  ecosystem for them. Its issues get the same human-approved bump PRs.
+- The tool pins (`.tool-versions`, every CLI, D5), the Atmos floor, the
+  legacy overrides and the emulator images stay with `upstream-drift` (D5),
+  since Dependabot has no ecosystem for them: the emulators are Atmos
+  emulator components, pinned by digest in `stacks/catalog/emulator/` (D7).
+  Its issues get the same human-approved bump PRs.
 
-**Schedule.** Version updates run daily for `terraform`, `docker-compose` and
-`helm`. A provider, image or chart fix then lands within a day of its release,
+**Schedule.** Version updates run daily for `terraform` and `helm`, and
+`upstream-drift` checks the emulator images weekly. A provider, image or chart fix then lands within a day of its release,
 even though no advisory will trigger it. Updates are grouped per ecosystem to
 keep the PR count manageable. Security updates are never delayed by grouping or
 cooldown.
@@ -889,7 +896,7 @@ nothing merges automatically:
   constraint library, the signature trust policy, the Pod Security labels,
   Velero, the evidence job, secret stores and Gateways), `Makefile`,
   `scripts/`, `atmos.yaml` (which registers `schemas.opa`),
-  `.tool-versions`, `ci/emulators.compose.yaml` (the emulator digests) and
+  `.tool-versions`, `stacks/catalog/emulator/` (the emulator digests) and
   `.github/` (the workflows, `dependabot.yml` and `CODEOWNERS` itself).
   The catalog's copy names the maintainer throughout.
 - **Code-owner review doesn't reach the maintainer's own PRs.** The
@@ -901,7 +908,12 @@ nothing merges automatically:
 - The reviewer checks that the D7 checks passed, reads the changelog of the
   bumped dependency, and gives a major version extra scrutiny, since a new
   major is adopted only in its own PR (D5).
-- Security updates are labelled `security` and reviewed first.
+- Security updates go in their own Dependabot groups (Dependabot can't
+  label them apart from version updates), so they open as separate PRs
+  named for the group, and are reviewed first.
+- Commits that change what adopters run (providers, charts) use
+  `fix(deps):`; actions and emulator images, which only CI runs, use
+  `chore:` and don't trigger a release.
 - Dependabot is the PR author, so a sole maintainer can approve its PRs,
   and the same holds for release-please's Release PRs. GitHub only blocks
   approving your own PRs.
@@ -940,7 +952,7 @@ bypass. To make up for the missing second person:
   author wrote, so a PR could steer an approval. It is recorded as a
   compensating control, not as a second reviewer.
 - **It runs as a workflow with the least it needs.** The catalog uses the
-  Claude Code GitHub Action in `.github/workflows/ai-review.yml`, since
+  Claude Code GitHub Action in `.github/workflows/ai.yml`, since
   Copilot code review needs a paid Copilot plan. Only that workflow reads
   its token (a repository secret), and the D7 workflow rule checks that it
   is triggered by `pull_request` (never `pull_request_target`), uses
@@ -954,12 +966,12 @@ bypass. To make up for the missing second person:
 - **It resolves its own threads once they're addressed.** Each review gets
   the PR's open threads it started, with replies from people with write
   access, doesn't repeat those findings, and names the threads the diff or
-  a reply has dealt with. A separate `resolve` job resolves only those
+  a reply has dealt with. A separate `resolve-comments` job resolves only those
   threads, after checking each is an open bot thread on that PR. GitHub
   refuses to resolve a thread without `contents: write` (undocumented;
   checked 2026-12-16 in the workflow's own runs), so the D7 rule allows
   it, with `pull-requests: write`, in this one job, which checks out
-  nothing and runs no Claude or PR code. The review job keeps `contents: read`.
+  nothing and runs no Claude or PR code. The `review-pr` job keeps `contents: read`.
   Until the rulesets are on, that job's token could push to `main`, like
   the release-please token above; the job runs only its fixed script, and
   a change to it is a change to `.github/`, which code owners cover.

@@ -11,4 +11,4 @@ spec:
     included_paths:
       - "**/*.tf"
   # overlays/catalog-versions.tf is applied after vendoring (`make vendor`) to pin
-  # Terraform ~> 1.14 and AWS provider ~> 5.0. See docs/versions.md.
+  # the engines and AWS provider ~> 6.75. See docs/versions.md.

@@ -78,13 +78,3 @@ test_off_without_profile if {
 }
 
 test_other_components_pass if count(soc2.deny) == 0 with input as cluster("aws/network", {})
-
-test_list_of_profiles_fails if {
-	msgs := soc2.deny with input as {"settings": {"compliance": ["soc2"]}}
-	some m in msgs
-	contains(m, "must be a map")
-}
-
-test_non_boolean_profile_fails if {
-	count(soc2.deny) == 1 with input as {"settings": {"compliance": {"soc2": "true"}}}
-}

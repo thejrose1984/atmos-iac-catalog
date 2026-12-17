@@ -39,13 +39,14 @@ at the latest stable releases and checked in CI — see
 │       ├── account-map/             # Tier 1: account/role lookup @ v1.537.2
 │       ├── vpc/                     # Tier 3 workload @ v2.3.0
 │       ├── vpc-flow-logs-bucket/    # Tier 3 workload @ v1.537.0
-│       └── test/                    # D17 test fixtures (committed): write-only, plain-secret
+│       └── test/                    # D17 test fixtures (committed): write-only, plain-secret; cluster-interface (D3, the shared cluster inputs)
 ├── stacks/
 │   ├── catalog/                     # Curated config (default vars) per component
 │   │   ├── versions/legacy.yaml     # legacy version policy Atmos writes in: Terraform ~> 1.17, OpenTofu ~> 1.13, AWS ~> 6.75
 │   │   ├── providers/               # single-account provider (no role assumption) Atmos writes in
+│   │   ├── k8s/baseline.yaml        # shared cluster defaults (D3)
 │   │   └── emulator/                # Floci emulators (atmos emulator), images pinned by digest
-│   ├── mixins/                      # YAML Atmos mixins (stack imports): policy, compliance/soc2
+│   ├── mixins/                      # YAML Atmos mixins (stack imports): policy, compliance/{soc2,cis-level1}
 │   ├── schemas/opa/{stack,plan,ci}/ # the OPA policy (Rego) and its tests
 │   └── deploy/                      # Deployable stacks (validated in CI)
 │       ├── sandbox.yaml             # single-account on-ramp (start here)
@@ -53,7 +54,7 @@ at the latest stable releases and checked in CI — see
 │       ├── example.yaml             # org-coupled vpc workload reference
 │       ├── aws/floci.yaml           # CI: legacy components planned against Floci (ci-use1-floci)
 │       └── test.yaml                # CI: the offline test fixtures (ci-use1-test)
-├── compliance/                      # controls.yaml (SOC 2 control catalog), exceptions.yaml (accepted gaps, each expiring)
+├── compliance/                      # controls.yaml (SOC 2 control catalog), exceptions.yaml (accepted gaps, each expiring), cis/schema.json (CIS mapping format)
 ├── scripts/                         # version lint, workflow rule, scans, override-merge and drift checks (run by atmos catalog)
 ├── vendor.lock.yaml                 # receipt of every vendored file (atmos vendor verify)
 ├── .tool-versions                   # every CLI pinned: terraform 1.17.3, opentofu 1.13.12, tflint, opa, trivy, …

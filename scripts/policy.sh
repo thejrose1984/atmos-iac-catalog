@@ -5,6 +5,7 @@
 #   policy.sh stacks       the stack policy on every deployable component
 #   policy.sh exceptions   compliance/exceptions.yaml and exceptions.d/*.yaml
 #   policy.sh controls     compliance/controls.yaml and the rules citing it
+#   policy.sh cis          adopters' CIS mappings, and the stacks that need one
 #   policy.sh matrix       print docs/compliance.md; --write or --check it
 #   policy.sh plan COMPONENT PLAN.json
 #                          the plan policy on one plan (`<engine> show -json`)
@@ -38,11 +39,17 @@ exception_files() {
   printf '%s\n' compliance/exceptions.yaml compliance/exceptions.d/*.yaml compliance/exceptions.d/*.yml
 }
 
-# Every annotated rule: {rule, layer, controls, clouds}.
+# Every deployable component, unmasked: Atmos would replace a credential with
+# <MASKED> before the policy could see it. Messages never print values.
+stacks() { ATMOS_MASK=false atmos describe stacks --format json --mask=false; }
+
+# Every annotated rule: {rule, layer, controls, clouds, profiles}. profiles is
+# null for a rule that doesn't say (plan and ci rules run on every stack).
 rules() {
   opa inspect --annotations --format json "$rego" | jq '[.annotations[]? | select(.annotations.custom.controls) |
     {rule: "\(.location.file):\(.location.row)", layer: .path[1].value,
-     controls: .annotations.custom.controls, clouds: (.annotations.custom.clouds // ["aws", "azure", "gcp"])}]'
+     controls: .annotations.custom.controls, clouds: (.annotations.custom.clouds // ["aws", "azure", "gcp"]),
+     profiles: .annotations.custom.profiles}]'
 }
 
 # `deny` rules with no METADATA right above them, in packages without their own.
@@ -69,7 +76,9 @@ The catalog provides controls that support SOC 2; it doesn't make a deployment
 compliant, and an adopter's auditor judges the mapping.
 
 - **stack**: checked on the stack configuration. The cluster rules apply to
-  stacks that import `mixins/compliance/soc2`. Where a control relies on
+  stacks that import `mixins/compliance/soc2`; those for audit logs, local
+  accounts, secrets encryption and image scanning also apply to stacks that
+  import `mixins/compliance/cis-level1`. Where a control relies on
   something the adopter runs (the audit log destination, alert destination,
   threat detection, image scanner), the rule checks only that the stack names
   it, not that it exists or is set up correctly.
@@ -94,9 +103,7 @@ MD
 
 case "${1:-}" in
   stacks)
-    # Unmasked: Atmos would replace a credential with <MASKED> before the
-    # policy could see it. Messages never print values.
-    config=$(ATMOS_MASK=false atmos describe stacks --format json --mask=false)
+    config=$(stacks)
     deny "stack policy" data.ci.stacks.deny "$rego/ci/stacks.rego" "$rego/stack" <<<"$config"
     ;;
   exceptions)
@@ -108,7 +115,20 @@ case "${1:-}" in
   controls)
     jq -n --argjson c "$(to_json compliance/controls.yaml)" --argjson r "$(rules)" --argjson u "$(uncited)" \
       '{controls: $c, rules: $r, uncited: $u}' |
-      deny "controls" data.ci.controls.deny "$rego/ci/controls.rego"
+      deny "controls" data.ci.controls.deny "$rego/ci/controls.rego" "$rego/stack"
+    ;;
+  cis)
+    config=$(stacks)
+    files='[]'
+    if [[ -d compliance/cis.d ]]; then
+      files=$(find compliance/cis.d -type f \( -name '*.yaml' -o -name '*.yml' \) | sort |
+        while read -r f; do jq -n --arg p "$f" --rawfile c "$f" '{path: $p, content: $c}' || exit 1; done | jq -s .)
+    fi
+    # The stacks and mappings go through stdin: they can outgrow an argument.
+    printf '%s\n%s\n' "$config" "$files" |
+      jq -s --argjson c "$(to_json compliance/controls.yaml)" --argjson r "$(rules)" --slurpfile s compliance/cis/schema.json \
+        '{stacks: .[0], files: .[1], controls: $c, rules: $r, schema: $s[0]}' |
+      deny "CIS mappings" data.ci.cis.deny "$rego/ci/cis.rego" "$rego/stack"
     ;;
   matrix)
     if [[ "${2:-}" == --check ]]; then
@@ -131,7 +151,7 @@ case "${1:-}" in
       deny "plan policy: $2" data.plan.secrets.deny "$rego/plan"
     ;;
   *)
-    sed -n '2,13p' "$0" >&2
+    sed -n '2,14p' "$0" >&2
     exit 2
     ;;
 esac

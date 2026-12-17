@@ -49,6 +49,16 @@ test_each_malformed_field_fails if {
 	}
 }
 
+test_stack_rules_name_their_profiles if {
+	stack := object.union(rule, {"layer": "stack"})
+	count(controls.deny) == 0 with input as doc([control], [object.union(stack, {"profiles": []})])
+	count(controls.deny) == 0 with input as doc([control], [object.union(stack, {"profiles": ["soc2", "cis-level1"]})])
+	every bad in [null, "soc2", ["soc-2"], {"soc2": true}] {
+		one_failure(doc([control], [object.union(stack, {"profiles": bad})]), "custom.profiles must list")
+	}
+	count(controls.deny) == 0 with input as doc([control], [object.union(rule, {"layer": "plan", "profiles": null})])
+}
+
 test_control_that_is_not_a_map_fails if {
 	every item in [null, "x", 3, []] {
 		msgs := controls.deny with input as doc([item], [])

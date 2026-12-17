@@ -62,7 +62,7 @@ commands:
               ])
 
       - name: lint
-        description: Version-policy lint and its tests, and every `policy` check (offline)
+        description: Version-policy and cluster-interface lints with their tests, and every `policy` check (offline)
         dependencies:
           tools:
             opa: "1.23.3"
@@ -76,10 +76,12 @@ commands:
               run_checks("Lint", [
                   {"name": "version policy (check-versions.sh)", "argv": ["./scripts/check-versions.sh"]},
                   {"name": "version policy tests", "argv": ["./scripts/test-check-versions.sh"]},
+                  {"name": "cluster interface (check-interface.sh)", "argv": ["./scripts/check-interface.sh"]},
+                  {"name": "cluster interface tests", "argv": ["./scripts/test-check-interface.sh"]},
               ] + POLICY_CHECKS)
 
       - name: policy
-        description: "OPA policy: rule tests, workflows, every stack, exceptions, controls, compliance matrix (offline)"
+        description: "OPA policy: rule tests, workflows, every stack, exceptions, controls, CIS mappings, compliance matrix (offline)"
         dependencies:
           tools:
             opa: "1.23.3"
@@ -104,7 +106,7 @@ commands:
             command: ./scripts/policy.sh matrix --write
 
       - name: test
-        description: "D17 fixtures: atmos terraform test (mocked providers), lint, and the plan policy on real plans, on the current engine (no cloud account)"
+        description: "Test fixtures on the current engine (no cloud account): atmos terraform test and lint (D17 secrets, D3 cluster interface), and the plan policy on real plans"
         dependencies:
           tools:
             tflint: "v0.66.0"
@@ -118,6 +120,12 @@ commands:
           - name: lint
             type: atmos
             command: terraform lint test-write-only -s ci-use1-test
+          - name: interface-test
+            type: atmos
+            command: terraform test test-cluster-interface -s ci-use1-test
+          - name: interface-lint
+            type: atmos
+            command: terraform lint test-cluster-interface -s ci-use1-test
           - name: plan-policy
             type: script
             interpreter: starlark

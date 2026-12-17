@@ -41,3 +41,8 @@ components:
       metadata:
         component: test/plain-secret
       providers: *offline-aws
+
+    # D3: the shared cluster inputs' defaults match catalog/k8s/baseline.
+    test-cluster-interface:
+      metadata:
+        component: test/cluster-interface

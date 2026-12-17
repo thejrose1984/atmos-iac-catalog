@@ -1,0 +1,38 @@
+# The shared cluster baseline (ADR 0001, D3): secure defaults for the inputs
+# EKS, AKS and GKE have in common. Each cloud's entry (eks.yaml, aks.yaml,
+# gke.yaml, with their components) inherits it and adds only what is its own.
+#
+# The same defaults are in each component's variables.shared.tf;
+# `atmos catalog test` fails if the two disagree. kubernetes_version joins with
+# the first cluster component and its support dates (D5).
+#
+# With the SOC 2 profile (mixins/compliance/soc2) a stack must also name its
+# alert_destination, threat_detection, audit_log_export, image_signing and
+# image_scanning.
+components:
+  terraform:
+    k8s-cluster/defaults:
+      metadata:
+        type: abstract
+      vars:
+        secrets_encryption: true
+        audit_logs: true
+        local_accounts: false
+        audit_log_retention_days: 365 # D17
+        kms_rotation_days: 365 # D17
+        disk_encryption_cmk: true # D17: node disks and volumes
+        deletion_protection: true # D17: cluster and keys
+        alert_destination: "" # D15: SNS topic, action group or notification channel
+        threat_detection: "" # D15: guardduty, defender, scc or another named service
+        audit_log_export: "" # D15: destination outside the cluster's account
+        image_signing: {} # D16: verifiers and their public keys or certificates
+        image_scanning: "" # D15: inspector, defender, artifact-analysis or another
+        namespaces: {} # D6, D13: name -> owner_group, quota, limits
+        break_glass_group: "" # D13: cluster-admin, alerted on use
+        zone_count: 3 # D12
+        backup:
+          enabled: true # D12
+          schedule: "0 3 * * *" # D12: daily; with replication lag, sets the RPO
+          ttl: 720h # D12: 30 days; the bucket's lock period equals it
+        pull_through_cache:
+          enabled: false # D9

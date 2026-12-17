@@ -406,9 +406,13 @@ components:
 ```
 
 `aks.yaml` and `gke.yaml` look the same, apart from their own cloud-specific
-inputs. A CI lint checks that every cluster component declares the shared
-inputs with the same names, types and defaults. `<cloud>/backup-storage`
-takes `kms_rotation_days` too, under the same rule.
+inputs. Each cluster component declares the shared inputs in
+`variables.shared.tf`, an exact copy of
+`components/terraform/test/cluster-interface/variables.shared.tf`, and a CI
+lint compares them, so names, types and defaults can't differ.
+`<cloud>/backup-storage` takes `kms_rotation_days` too, under the same rule.
+That fixture's test checks that the defaults match `baseline.yaml`, on both
+engines.
 
 Target layout:
 
@@ -1275,10 +1279,13 @@ status:
   guidance in the adopter guide;
 - `not-applicable`: with the reason.
 
-The catalog ships a check, run when the `cis-level1` mixin is on, that
+The catalog ships a check, run in CI on every mapping present, that
 fails if a Level 1 item has no status, if a `catalog` item names a control
-that isn't in `compliance/controls.yaml`, or if the mapping doesn't match
-the schema. The catalog tests the check against a fixture mapping with
+that isn't in `compliance/controls.yaml` or that no rule enforces at the
+layer it names on a stack with only `cis-level1` on, if the mapping doesn't match the schema, or if a cluster on
+the profile has no mapping for its cloud. The catalog can't know a
+benchmark's items, so the mapping states how many Level 1 items there are
+(`level1_items`) and the check compares the count. The catalog tests the check against a fixture mapping with
 made-up items, so it needs no CIS content of its own.
 
 **Controls, by benchmark section,** are in

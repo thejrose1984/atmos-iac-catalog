@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CIS Level 1 mapping",
+  "description": "An adopter's answer for every Level 1 item of one cloud's CIS benchmark (ADR 0001, D13). One file per cloud and version: compliance/cis.d/<adopter>/<cloud>-<version>.yaml. Write each summary in your own words; CIS's text isn't redistributable.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["cloud", "benchmark", "version", "level1_items", "items"],
+  "properties": {
+    "cloud": {"enum": ["aws", "azure", "gcp"]},
+    "benchmark": {"type": "string", "minLength": 1, "description": "The benchmark's name."},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "level1_items": {"type": "integer", "minimum": 1, "description": "How many Level 1 items the benchmark has, counted in its document, so a missing item shows."},
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "summary", "status"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[0-9]+(\\.[0-9]+)+$"},
+          "summary": {"type": "string", "minLength": 1},
+          "status": {"enum": ["provider", "catalog", "adopter", "not-applicable"]},
+          "exceeds_level1": {"type": "boolean", "description": "The setting in use is stricter than the item asks."},
+          "statement": {"type": "string", "pattern": "^https://", "description": "provider: the cloud's statement that it manages this."},
+          "control": {"type": "string", "description": "catalog: an ID in compliance/controls.yaml."},
+          "layer": {"enum": ["stack", "plan", "runtime"], "description": "catalog: where that control's rule checks it."},
+          "guidance": {"type": "string", "minLength": 1, "description": "adopter: what the adopter does."},
+          "reason": {"type": "string", "minLength": 1, "description": "not-applicable: why."}
+        },
+        "allOf": [
+          {"if": {"properties": {"status": {"const": "provider"}}}, "then": {"required": ["statement"]}},
+          {"if": {"properties": {"status": {"const": "catalog"}}}, "then": {"required": ["control", "layer"]}},
+          {"if": {"properties": {"status": {"const": "adopter"}}}, "then": {"required": ["guidance"]}},
+          {"if": {"properties": {"status": {"const": "not-applicable"}}}, "then": {"required": ["reason"]}}
+        ]
+      }
+    }
+  }
+}

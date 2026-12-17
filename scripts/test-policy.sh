@@ -13,8 +13,9 @@ trap 'rm -rf "$root"' EXIT
 
 tree() {
   local t=$1
-  mkdir -p "$t/stacks/deploy" "$t/scripts" "$t/components/terraform/aws/eks"
+  mkdir -p "$t/stacks/deploy" "$t/stacks/catalog" "$t/scripts" "$t/components/terraform/aws/eks"
   cp -R "$repo/stacks/mixins" "$repo/stacks/schemas" "$t/stacks/"
+  cp -R "$repo/stacks/catalog/k8s" "$t/stacks/catalog/"
   cp "$repo/scripts/policy.sh" "$t/scripts/"
   # No version or toolchain section: every case runs on the calling Atmos.
   cat >"$t/atmos.yaml" <<'YAML'
@@ -24,12 +25,10 @@ stacks: {base_path: stacks, included_paths: ["deploy/**/*"], name_pattern: "{sta
 schemas: {opa: {base_path: stacks/schemas/opa}}
 YAML
   echo '# fixture' >"$t/components/terraform/aws/eks/main.tf"
-  # A later profile, to check that importing two keeps both.
-  printf 'settings:\n  compliance:\n    other: true\n' >"$t/stacks/mixins/compliance/other.yaml"
   cat >"$t/stacks/deploy/s.yaml" <<'YAML'
 import:
   - mixins/compliance/soc2
-  - mixins/compliance/other
+  - mixins/compliance/cis-level1
 vars:
   stage: s
 components:
@@ -84,10 +83,16 @@ names=()
 run good pass pass '' ':'
 run two-zones fail fail 'zone_count must be' 'sed -i.bak "s/zone_count: 3/zone_count: 2/" $s'
 run missing-input fail fail 'threat_detection must name' 'sed -i.bak "/threat_detection/d" $s'
-run profile-order fail fail 'zone_count must be' 'sed -i.bak -e "s/zone_count: 3/zone_count: 2/" -e "/compliance\/soc2/d" -e "s|  - mixins/compliance/other|&\n  - mixins/compliance/soc2|" $s'
+run profile-order fail fail 'zone_count must be' 'sed -i.bak -e "s/zone_count: 3/zone_count: 2/" -e "/compliance\/soc2/d" -e "s|  - mixins/compliance/cis-level1|&\n  - mixins/compliance/soc2|" $s'
 run profile-list fail fail 'must be a map' 'printf "settings: {compliance: [soc2]}\n" >>$s; sed -i.bak "/mixins\/compliance/d" $s; sed -i.bak "s|^import:|&\n  - mixins/policy|" $s'
 run secret-name fail fail 'vars.db_password holds a secret value' 'sed -i.bak "s/zone_count: 3/&\n        db_password: hunter2/" $s'
 run secret-value fail fail 'vars.note contains an AWS access key ID' 'sed -i.bak "s/zone_count: 3/&\n        note: $aws_key/" $s'
+run cis-profile fail fail 'cis-level1: audit_logs must be true' 'sed -i.bak "s/audit_logs: true/audit_logs: false/" $s'
+run profile-typo fail fail "soc-2 isn't a profile" 'printf "settings: {compliance: {soc-2: true}}\n" >>$s'
+# The shared baseline meets both profiles once the stack names its services.
+baseline='/secrets_encryption|audit_logs|local_accounts|retention_days|rotation_days|disk_encryption|deletion_protection|zone_count|backup:/d; s|component: aws/eks|&\n        inherits: [k8s-cluster/defaults]|; s|^import:|&\n  - catalog/k8s/baseline|'
+run baseline pass pass '' 'sed -i.bak -E "$baseline" $s'
+run baseline-alone fail fail 'alert_destination must name' 'sed -i.bak -E "$baseline; /alert_destination/d" $s'
 # Atmos obeys `disabled` and a missing import; CI must not.
 run disabled fail pass 'missing, changed or disabled' 'printf "settings: {validation: {catalog-policy: {schema_type: opa, schema_path: stack/main.rego, disabled: true}}}\n" >>$s'
 run disabled-hides-nothing fail pass 'zone_count must be' 'printf "settings: {validation: {catalog-policy: {schema_type: opa, schema_path: stack/main.rego, disabled: true}}}\n" >>$s; sed -i.bak "s/zone_count: 3/zone_count: 2/" $s'
@@ -112,5 +117,36 @@ if ./scripts/policy.sh matrix --write >out.log 2>&1 || [[ $(cat docs/compliance.
   echo "FAIL broken rules overwrote docs/compliance.md or passed"; failures=$((failures + 1))
 else echo "ok   matrix-keeps-document"; fi
 
+# CIS mappings with the real schema. The items are made up.
+t="$root/cis"; tree "$t"; cd "$t"; mkdir -p compliance/cis compliance/cis.d/acme
+cp "$repo/compliance/controls.yaml" compliance/; cp "$repo/compliance/cis/schema.json" compliance/cis/
+map=compliance/cis.d/acme/aws-0.0.1.yaml
+cis() { # cis pass|fail NAME TEXT
+  local got; ./scripts/policy.sh cis >out.log 2>&1 && got=pass || got=fail
+  if [[ $got == "$1" ]] && grep -qF -- "$3" out.log; then echo "ok   $2"
+  else echo "FAIL $2: expected $1 with \"$3\", got $got"; sed 's/^/    /' out.log; failures=$((failures + 1)); fi
+}
+cis fail cis-needs-mapping 'no valid mapping for aws'
+cat >$map <<'YAML'
+cloud: aws
+benchmark: Made up
+version: 0.0.1
+level1_items: 4
+items:
+  - {id: "1.1", summary: made up, status: provider, statement: "https://example.com"}
+  - {id: "1.2", summary: made up, status: catalog, control: audit-logging, layer: stack}
+  - {id: "1.3", summary: made up, status: adopter, guidance: do it}
+  - {id: "1.4", summary: made up, status: not-applicable, reason: no nodes}
+YAML
+cis pass cis-mapping 'OK   CIS mappings'
+good=$(cat $map)
+for field in statement control layer guidance reason status summary; do
+  sed -E "s/, $field: [^,}]+//" <<<"$good" >$map
+  cis fail "cis-without-$field" "$field is required"
+done
+sed 's/status: adopter/status: maybe/' <<<"$good" >$map; cis fail cis-unknown-status 'status'
+sed 's/layer: stack/layer: plan/' <<<"$good" >$map; cis fail cis-not-enforced-yet 'no plan rule that runs under cis-level1 enforces audit-logging on aws yet'
+sed 's/control: audit-logging/control: key-rotation/' <<<"$good" >$map; cis fail cis-soc2-only 'no stack rule that runs under cis-level1 enforces key-rotation'
+
 [[ $failures -eq 0 ]] || { echo "$failures policy test(s) failed"; exit 1; }
-echo "All $((${#pids[@]} + 2)) policy tests passed"
+echo "All $((${#pids[@]} + 14)) policy tests passed"

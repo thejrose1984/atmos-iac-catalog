@@ -44,6 +44,7 @@ dotted(path) := concat(".", [sprintf("%v", [p]) | some p in path])
 # title: No value under a secret-like name in stack configuration
 # custom:
 #   controls: [CC6.1, no-secrets-in-state]
+#   profiles: []
 deny contains msg if {
 	some [path, value] in strings_in
 	trim_space(value) != ""
@@ -56,6 +57,7 @@ deny contains msg if {
 # title: No recognizable credential anywhere in stack configuration
 # custom:
 #   controls: [CC6.1, no-secrets-in-state]
+#   profiles: []
 deny contains msg if {
 	some [path, value] in strings_in
 	some kind, pattern in secret_values

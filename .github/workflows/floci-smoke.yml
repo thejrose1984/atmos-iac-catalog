@@ -44,12 +44,14 @@ jobs:
       AWS_REGION: us-east-1
       AWS_ENDPOINT_URL: http://localhost:4566
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # Same Atmos-managed engine as validate.yml: the toolchain auto-installs
       # the pinned Terraform from .tool-versions when `atmos terraform plan`
       # runs below — no explicit `toolchain install` step needed.
-      - uses: cloudposse/github-action-setup-atmos@v3
+      - uses: cloudposse/github-action-setup-atmos@0f4e8270f912595d1fc45c4fe1cd47c8de155f31 # v3.8.0
         with:
           atmos-version: "1.221.1"
 

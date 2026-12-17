@@ -28,7 +28,9 @@ contradicts D7 needs a new ADR.
   comments, and `contents: write` and `pull-requests: write` on the
   `resolve` job, which resolves addressed review threads and checks out
   nothing (ADR D10). `contents: write` could merge through the API, so the
-  ban on merging above applies to these jobs too;
+  ban on merging above applies to these jobs too. `issues: write` is allowed
+  in `upstream-drift.yml` and `scan.yml`, which open tracking issues when a
+  pin falls behind or a scan finds a fixable CVE (ADR D5, D10);
 - mints a GitHub App token (`actions/create-github-app-token`) anywhere but
   `release-please.yml` (matched by path), whose App opens the Release PR
   and tags releases (ADR D10);

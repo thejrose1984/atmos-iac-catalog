@@ -1,0 +1,30 @@
+# Code owners (ADR 0001, D10). Almost any file can weaken a control, so every
+# file has an owner. The paths below set a control directly; they're listed
+# separately so a fork can give them to its security owner. Later rules win,
+# so keep `*` first.
+#
+# Code-owner review applies to Dependabot's and release-please's PRs. The
+# maintainer's own PRs bypass the review ruleset, so on those the AI review's
+# question of whether a change widens a control is what remains (D10).
+
+*                              @thejrose1984
+
+# Exceptions, trusted images, the control catalog, CIS mappings.
+/compliance/                   @thejrose1984
+# The stack, plan and workflow Rego.
+/stacks/schemas/opa/           @thejrose1984
+# The profiles the rules key on.
+/stacks/mixins/compliance/     @thejrose1984
+/stacks/mixins/availability/   @thejrose1984
+# Constraint library, signature trust policy, Pod Security labels, Velero,
+# the evidence job, secret stores and Gateways.
+/components/helmfile/k8s/      @thejrose1984
+# The policy checks and lints, and the pins they run on.
+/Makefile                      @thejrose1984
+/scripts/                      @thejrose1984
+/atmos.yaml                    @thejrose1984
+/.tool-versions                @thejrose1984
+# Emulator digests.
+/ci/emulators.compose.yaml     @thejrose1984
+# Workflows, dependabot.yml, the live-deploy list and this file.
+/.github/                      @thejrose1984

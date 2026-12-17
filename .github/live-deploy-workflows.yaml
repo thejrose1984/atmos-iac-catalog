@@ -1,0 +1,7 @@
+# Adopter-owned (ADR 0001, D1 and D7): the workflows a fork uses to deploy to
+# real clouds. Only the workflows listed here may log in to a cloud, and only
+# through OIDC (id-token: write with a cloud login action); every other rule
+# in stacks/schemas/opa/ci/workflows.rego still applies to them. The catalog
+# ships this list empty and never changes it, so a fork can fill it in
+# without merge conflicts.
+workflows: []

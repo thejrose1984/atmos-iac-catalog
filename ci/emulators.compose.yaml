@@ -1,0 +1,55 @@
+# The cloud emulators CI and local runs use (ADR 0001, D7). No live cloud
+# account is ever used: every plan and apply in this repo targets these.
+#
+# Images are pinned by digest, with the release tag as a comment, like every
+# image the catalog runs (D16). Dependabot's docker-compose ecosystem raises
+# them (.github/dependabot.yml); each bump is its own PR and runs the full
+# checks. One profile per cloud, so a job starts only the emulators the
+# deploy stacks need:
+#
+#   docker compose -f ci/emulators.compose.yaml --profile aws up -d --wait
+#
+# The Docker socket lets each emulator start the containers its services run
+# (EKS/AKS/GKE clusters as k3s, Lambda/Functions runtimes).
+name: catalog-emulators
+
+services:
+  floci:
+    profiles: [aws]
+    image: floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
+    ports:
+      - "127.0.0.1:4566:4566"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    # The image has no curl, wget or grep, so this asks Floci's init endpoint
+    # in pure bash; it reports "ready":true once every service is up. ($$ is
+    # compose's escape for a literal $.)
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/4566 &&
+          printf 'GET /_floci/init HTTP/1.0\r\n\r\n' >&3 &&
+          while IFS= read -r l || [[ -n $$l ]]; do [[ $$l == *'"ready":true'* ]] && exit 0; done <&3;
+          exit 1
+      interval: 2s
+      timeout: 2s
+      retries: 60
+
+  floci-az:
+    profiles: [azure]
+    image: floci/floci-az:0.20.0@sha256:8e1a114d6c322691e48880dfb8f52b42b62808d86366b962621f948b0aa637f3
+    ports:
+      - "127.0.0.1:4577:4577"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  floci-gcp:
+    profiles: [gcp]
+    image: floci/floci-gcp:0.16.0@sha256:0c739d6decbd18119713e3945c313a1b5bb409ff8aa872a5c11162912e63a921
+    ports:
+      - "127.0.0.1:4588:4588"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock

@@ -682,8 +682,10 @@ own pipelines, in their fork or their own repo (D1).
 - trigger on `pull_request_target`, merge PRs or turn on auto-merge (D10),
   grant write permissions (except, in `ai-review.yml`,
   `pull-requests: write` on its review job, and `contents: write` and
-  `pull-requests: write` only on its `resolve` job, D10), or mint a
-  GitHub App token outside `release-please.yml` (D10);
+  `pull-requests: write` only on its `resolve` job, D10; and `issues:
+  write` in `upstream-drift.yml` and the scanner workflow, which open
+  tracking issues, D5 and D10), or mint a GitHub App token outside
+  `release-please.yml` (D10);
 - reference an action by tag or branch instead of a full commit SHA (the
   repository's `sha_pinning_required` setting is on too), or lack a
   top-level `permissions:` block.
@@ -901,7 +903,12 @@ nothing merges automatically:
 - The reviewer checks that the D7 checks passed, reads the changelog of the
   bumped dependency, and gives a major version extra scrutiny, since a new
   major is adopted only in its own PR (D5).
-- Security updates are labelled `security` and reviewed first.
+- Security updates go in their own Dependabot groups (Dependabot can't
+  label them apart from version updates), so they open as separate PRs
+  named for the group, and are reviewed first.
+- Commits that change what adopters run (providers, charts) use
+  `fix(deps):`; actions and emulator images, which only CI runs, use
+  `chore:` and don't trigger a release.
 - Dependabot is the PR author, so a sole maintainer can approve its PRs,
   and the same holds for release-please's Release PRs. GitHub only blocks
   approving your own PRs.

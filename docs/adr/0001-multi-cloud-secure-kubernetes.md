@@ -437,7 +437,8 @@ resolve under `stacks/`.
     base name on purpose, so it doesn't shadow `versions.tf`.
 
   We verified that both engines install the providers from `versions.tf`, that
-  OpenTofu 1.13.9 is rejected by `opentofu.tofu`'s `~> 1.12.0`, and that
+  OpenTofu 1.13.9 is rejected by `opentofu.tofu`'s `~> 1.12.0` (today's pin;
+  PR 1 moves it to 1.13, D5), and that
   Terraform is rejected by a wrong pin in `versions.tf`. A same-named
   `versions.tofu` was rejected as a design: it would duplicate the provider
   block, and Dependabot (D10) would then bump only one copy.

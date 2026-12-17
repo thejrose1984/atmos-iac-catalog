@@ -83,9 +83,10 @@ since Auto Mode has none, and the VolumeSnapshotClass uses the Auto Mode
 driver, `ebs.csi.eks.amazonaws.com`; snapshot support on AKS Automatic and
 Autopilot is a first-deployment check.
 The node agent still runs, because it hosts the data mover's controllers,
-but with `--node-agent-disable-host-path`: Velero's v1.18 documentation
-says only file-system backup needs the pod-volume `hostPath`. Where a
-cluster has no CSI snapshot support, as on the emulators, Velero's
+but with `--node-agent-disable-host-path`: Velero's v1.19 documentation
+(checked 2026-12-16) says only file-system backup needs the pod-volume
+`hostPath`. Where a cluster has no CSI snapshot support, as on the
+emulators, Velero's
 file-system backup (Kopia, through the node agent's `hostPath`) is used
 instead.
 

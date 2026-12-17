@@ -1,9 +1,17 @@
 name: release-please
 
-# Release automation for the catalog. On every push to main, release-please
-# maintains a "Release PR" that accumulates conventional-commit changes and the
-# changelog. Merging that PR tags vX.Y.Z, updates CHANGELOG.md, and creates the
-# GitHub Release — no manual tagging.
+# Release automation for the catalog. Once a week, release-please updates a
+# "Release PR" with the conventional-commit changes merged to main since the
+# last release, and the changelog. After that PR is merged, the next run tags
+# vX.Y.Z and creates the GitHub Release — no manual tagging.
+#
+# Schedule: Wednesday evenings, US Eastern. GitHub cron is UTC with no
+# daylight saving, so 00:23 UTC Thursday is 19:23 EST / 20:23 EDT. The odd
+# minute avoids the top of the hour, when GitHub delays scheduled runs most;
+# a run can still start late or, under heavy load, be dropped. For a release
+# out of cycle (or right after merging the Release PR), run the workflow by
+# hand from main (Actions > release-please > Run workflow). GitHub disables
+# schedules in a public repository after 60 days without activity.
 #
 # Token (ADR 0001, D10): release-please acts with a GitHub App installation
 # token, not GITHUB_TOKEN, because:
@@ -25,8 +33,9 @@ name: release-please
 # repository only, generate a private key, then add the variable and the
 # secret. A fork does the same with its own App.
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "23 0 * * 4" # Wednesdays ~19:23 EST / 20:23 EDT (Thursday 00:23 UTC)
+  workflow_dispatch:
 
 permissions: {}
 
@@ -36,6 +45,8 @@ concurrency:
 
 jobs:
   release-please:
+    # A manual run from another branch would have release-please act on it.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

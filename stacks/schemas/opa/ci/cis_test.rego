@@ -20,8 +20,13 @@ cluster(change) := object.union({"metadata": {"component": "aws/eks"}, "settings
 
 doc(file, m, config) := {
 	"schema": schema,
-	"controls": {"controls": [{"id": "audit-logging"}, {"id": "pod-security"}]},
-	"rules": [{"layer": "stack", "controls": ["CC7.2", "audit-logging"], "clouds": ["aws", "gcp"]}],
+	"controls": {"controls": [{"id": "audit-logging"}, {"id": "pod-security"}, {"id": "key-rotation"}, {"id": "no-secrets-in-state"}]},
+	"rules": [
+		{"layer": "stack", "controls": ["CC7.2", "audit-logging"], "clouds": ["aws", "gcp"], "profiles": ["cis-level1"]},
+		{"layer": "stack", "controls": ["CC6.1", "key-rotation"], "clouds": ["aws"], "profiles": ["soc2"]},
+		{"layer": "stack", "controls": ["CC6.1", "no-secrets-in-state"], "clouds": ["aws"], "profiles": []},
+		{"layer": "plan", "controls": ["CC6.1", "no-secrets-in-state"], "clouds": ["aws"]},
+	],
 	"files": [{"path": file, "content": yaml.marshal(m)}],
 	"stacks": {"s": {"components": {"terraform": {"c": config}}}},
 }
@@ -43,13 +48,21 @@ test_no_mappings_and_no_profile_passes if {
 test_bad_mappings_fail if {
 	off := {"vars": {}}
 	one_failure(doc(path, with_item({"control": "nope"}), off), "control nope isn't in")
-	one_failure(doc(path, with_item({"layer": "plan"}), off), "no plan rule enforces audit-logging on aws yet")
-	one_failure(doc(path, with_item({"control": "pod-security"}), off), "no stack rule enforces pod-security")
+	one_failure(doc(path, with_item({"layer": "plan"}), off), "no plan rule that runs under cis-level1 enforces audit-logging on aws yet")
+	one_failure(doc(path, with_item({"control": "pod-security"}), off), "no stack rule that runs under cis-level1 enforces pod-security")
 	one_failure(doc(path, with_item({"id": "1.1"}), off), "item 1.1 is listed twice")
 	one_failure(doc(path, object.union(mapping, {"level1_items": 3}), off), "has 2 items, but level1_items")
 	one_failure(doc("compliance/cis.d/aws-0.0.1.yaml", mapping, off), "must be compliance/cis.d/<adopter>/")
 	one_failure(doc("compliance/cis.d/acme/gcp-0.0.1.yaml", mapping, off), "its name must be aws-0.0.1.yaml")
 	one_failure(doc(path, object.remove(mapping, ["items"]), off), "items is required")
+}
+
+# A soc2 rule doesn't run on a stack with only cis-level1 on; a rule for every
+# stack, or a plan rule, does.
+test_rule_must_run_under_the_profile if {
+	one_failure(doc(path, with_item({"control": "key-rotation"}), {"vars": {}}), "no stack rule that runs under cis-level1 enforces key-rotation")
+	count(cis.deny) == 0 with input as doc(path, with_item({"control": "no-secrets-in-state"}), {"vars": {}})
+	count(cis.deny) == 0 with input as doc(path, with_item({"control": "no-secrets-in-state", "layer": "plan"}), {"vars": {}})
 }
 
 # The rule exists, but not for this cloud.

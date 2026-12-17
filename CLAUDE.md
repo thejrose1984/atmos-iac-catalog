@@ -135,6 +135,9 @@ YAML stack-import fragments only.
 - Rego lives in `stacks/schemas/opa/{stack,plan,ci}/`. Every `deny` rule has a
   `# METADATA` block citing a control in `compliance/controls.yaml` and a
   SOC 2 criterion it supports; `docs/compliance.md` is generated from both.
+  A stack rule also lists the profiles it runs under (`custom.profiles`:
+  `[soc2]`, `[cis-level1]`, or `[]` for every stack); the CIS mapping check
+  credits only rules that run under `cis-level1`.
 - Every deploy stack imports `mixins/policy` (or `mixins/compliance/soc2`).
   `atmos validate stacks` does **not** run these rules; `atmos catalog policy`
   does. `settings.compliance` is a map (`{soc2: true}`), never a list.

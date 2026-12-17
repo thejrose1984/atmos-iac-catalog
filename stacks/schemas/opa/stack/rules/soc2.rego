@@ -19,6 +19,7 @@ applies if {
 # title: Cluster access only through cloud identities
 # custom:
 #   controls: [CC6.1, cluster-identity]
+#   profiles: [soc2]
 deny contains "soc2: local_accounts must be false (D3)" if {
 	applies
 	not cluster.is_false("local_accounts")
@@ -28,6 +29,7 @@ deny contains "soc2: local_accounts must be false (D3)" if {
 # title: Kubernetes Secrets encrypted with a customer-managed key
 # custom:
 #   controls: [CC6.1, secrets-encryption]
+#   profiles: [soc2]
 deny contains "soc2: secrets_encryption must be true (D3)" if {
 	applies
 	not cluster.is_true("secrets_encryption")
@@ -37,6 +39,7 @@ deny contains "soc2: secrets_encryption must be true (D3)" if {
 # title: Node disks and volumes encrypted with a customer-managed key
 # custom:
 #   controls: [CC6.1, disk-encryption]
+#   profiles: [soc2]
 deny contains "soc2: disk_encryption_cmk must be true (D17)" if {
 	applies
 	not cluster.is_true("disk_encryption_cmk")
@@ -46,6 +49,7 @@ deny contains "soc2: disk_encryption_cmk must be true (D17)" if {
 # title: Keys rotate at least yearly
 # custom:
 #   controls: [CC6.1, key-rotation]
+#   profiles: [soc2]
 deny contains "soc2: kms_rotation_days must be a number from 1 to 365 (D17)" if {
 	applies
 	not cluster.between("kms_rotation_days", 1, 365)
@@ -55,6 +59,7 @@ deny contains "soc2: kms_rotation_days must be a number from 1 to 365 (D17)" if 
 # title: Cluster and key deletion protection
 # custom:
 #   controls: [A1.2, deletion-protection]
+#   profiles: [soc2]
 deny contains "soc2: deletion_protection must be true (D17)" if {
 	applies
 	not cluster.is_true("deletion_protection")
@@ -64,6 +69,7 @@ deny contains "soc2: deletion_protection must be true (D17)" if {
 # title: Control-plane audit logs on
 # custom:
 #   controls: [CC7.2, audit-logging]
+#   profiles: [soc2]
 deny contains "soc2: audit_logs must be true (D3)" if {
 	applies
 	not cluster.is_true("audit_logs")
@@ -73,6 +79,7 @@ deny contains "soc2: audit_logs must be true (D3)" if {
 # title: Audit logs kept for at least a year
 # custom:
 #   controls: [CC7.2, audit-log-retention]
+#   profiles: [soc2]
 deny contains "soc2: audit_log_retention_days must be a number, 365 or more (D17)" if {
 	applies
 	not cluster.at_least("audit_log_retention_days", 365)
@@ -82,6 +89,7 @@ deny contains "soc2: audit_log_retention_days must be a number, 365 or more (D17
 # title: Audit logs exported outside the cluster's account
 # custom:
 #   controls: [CC7.2, audit-log-export]
+#   profiles: [soc2]
 deny contains "soc2: audit_log_export must name a destination outside the cluster's account (D15)" if {
 	applies
 	not cluster.named("audit_log_export")
@@ -91,6 +99,7 @@ deny contains "soc2: audit_log_export must name a destination outside the cluste
 # title: Alerts have a destination
 # custom:
 #   controls: [CC7.2, alerting]
+#   profiles: [soc2]
 deny contains "soc2: alert_destination must name where alerts go (D15)" if {
 	applies
 	not cluster.named("alert_destination")
@@ -100,6 +109,7 @@ deny contains "soc2: alert_destination must name where alerts go (D15)" if {
 # title: Threat detection named
 # custom:
 #   controls: [CC7.2, threat-detection]
+#   profiles: [soc2]
 deny contains "soc2: threat_detection must name the service in use (D15)" if {
 	applies
 	not cluster.named("threat_detection")
@@ -109,6 +119,7 @@ deny contains "soc2: threat_detection must name the service in use (D15)" if {
 # title: Image scanner named
 # custom:
 #   controls: [CC7.1, image-scanning]
+#   profiles: [soc2]
 deny contains "soc2: image_scanning must name the scanner in use (D15)" if {
 	applies
 	not cluster.named("image_scanning")
@@ -118,6 +129,7 @@ deny contains "soc2: image_scanning must name the scanner in use (D15)" if {
 # title: Images signed by a key the stack trusts
 # custom:
 #   controls: [CC6.8, image-signing]
+#   profiles: [soc2]
 deny contains "soc2: image_signing must list the verifiers and their public keys or certificates (D16)" if {
 	applies
 	not cluster.signing_configured
@@ -127,6 +139,7 @@ deny contains "soc2: image_signing must list the verifiers and their public keys
 # title: Nodes spread over three zones
 # custom:
 #   controls: [A1.2, zone-redundancy]
+#   profiles: [soc2]
 deny contains "soc2: zone_count must be a number, 3 or more (D12)" if {
 	applies
 	not cluster.at_least("zone_count", 3)
@@ -136,6 +149,7 @@ deny contains "soc2: zone_count must be a number, 3 or more (D12)" if {
 # title: Backups on
 # custom:
 #   controls: [A1.2, backups]
+#   profiles: [soc2]
 deny contains "soc2: backup.enabled must be true (D12)" if {
 	applies
 	not object.get(cluster.vars, ["backup", "enabled"], false) == true

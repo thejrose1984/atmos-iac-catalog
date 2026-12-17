@@ -145,7 +145,8 @@ for field in statement control layer guidance reason status summary; do
   cis fail "cis-without-$field" "$field is required"
 done
 sed 's/status: adopter/status: maybe/' <<<"$good" >$map; cis fail cis-unknown-status 'status'
-sed 's/layer: stack/layer: plan/' <<<"$good" >$map; cis fail cis-not-enforced-yet 'no plan rule enforces audit-logging on aws yet'
+sed 's/layer: stack/layer: plan/' <<<"$good" >$map; cis fail cis-not-enforced-yet 'no plan rule that runs under cis-level1 enforces audit-logging on aws yet'
+sed 's/control: audit-logging/control: key-rotation/' <<<"$good" >$map; cis fail cis-soc2-only 'no stack rule that runs under cis-level1 enforces key-rotation'
 
 [[ $failures -eq 0 ]] || { echo "$failures policy test(s) failed"; exit 1; }
-echo "All $((${#pids[@]} + 13)) policy tests passed"
+echo "All $((${#pids[@]} + 14)) policy tests passed"

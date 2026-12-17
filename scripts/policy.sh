@@ -43,11 +43,13 @@ exception_files() {
 # <MASKED> before the policy could see it. Messages never print values.
 stacks() { ATMOS_MASK=false atmos describe stacks --format json --mask=false; }
 
-# Every annotated rule: {rule, layer, controls, clouds}.
+# Every annotated rule: {rule, layer, controls, clouds, profiles}. profiles is
+# null for a rule that doesn't say (plan and ci rules run on every stack).
 rules() {
   opa inspect --annotations --format json "$rego" | jq '[.annotations[]? | select(.annotations.custom.controls) |
     {rule: "\(.location.file):\(.location.row)", layer: .path[1].value,
-     controls: .annotations.custom.controls, clouds: (.annotations.custom.clouds // ["aws", "azure", "gcp"])}]'
+     controls: .annotations.custom.controls, clouds: (.annotations.custom.clouds // ["aws", "azure", "gcp"]),
+     profiles: .annotations.custom.profiles}]'
 }
 
 # `deny` rules with no METADATA right above them, in packages without their own.
@@ -113,7 +115,7 @@ case "${1:-}" in
   controls)
     jq -n --argjson c "$(to_json compliance/controls.yaml)" --argjson r "$(rules)" --argjson u "$(uncited)" \
       '{controls: $c, rules: $r, uncited: $u}' |
-      deny "controls" data.ci.controls.deny "$rego/ci/controls.rego"
+      deny "controls" data.ci.controls.deny "$rego/ci/controls.rego" "$rego/stack"
     ;;
   cis)
     config=$(stacks)

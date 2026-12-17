@@ -1,9 +1,11 @@
 # compliance/controls.yaml and the rules that cite it agree (ADR 0001, D6).
 #
 # Input (scripts/policy.sh controls builds it):
-#   {"controls": {...}, "rules": [{"rule", "controls"}], "uncited": ["file:line"]}
+#   {"controls": {...}, "rules": [{"rule", "layer", "controls", "profiles"}],
+#    "uncited": ["file:line"]}
 package ci.controls
 
+import data.stack.profiles
 import rego.v1
 
 criteria := object.keys(input.controls.criteria)
@@ -77,6 +79,22 @@ deny contains msg if {
 	some r in input.rules
 	not cites_both(r.controls)
 	msg := sprintf("%s: custom.controls must name a control in compliance/controls.yaml and a SOC 2 criterion that control supports", [r.rule])
+}
+
+# METADATA
+# title: Every stack rule says which profiles it runs under
+# custom:
+#   controls: [CC5.2, control-enforcement]
+deny contains msg if {
+	some r in input.rules
+	r.layer == "stack"
+	not known_profiles(object.get(r, "profiles", null))
+	msg := sprintf("%s: custom.profiles must list the profiles the rule runs under, from %s, or be [] if it runs on every stack", [r.rule, concat(", ", sort(profiles.known))])
+}
+
+known_profiles(list) if {
+	is_array(list)
+	every p in list { p in profiles.known }
 }
 
 cites_both(ids) if {

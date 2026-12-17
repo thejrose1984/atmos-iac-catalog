@@ -52,7 +52,9 @@ live only in each adopter's mapping
    An `adopter` item needs `guidance`, and a `not-applicable` one a `reason`.
 3. Run `atmos catalog policy`. It fails if a cluster on the profile has no mapping
    for its cloud, or if an item credits the catalog with a control that no rule
-   enforces at that layer yet. [`compliance.md`](compliance.md) shows which are.
+   enforces at that layer yet. A rule counts only if it runs with `cis-level1` on
+   alone: credit a control that only the `soc2` rules enforce as `adopter`, with
+   guidance to import `soc2` too. [`compliance.md`](compliance.md) shows which are.
 
 A fork's own cluster component isn't under `aws/`, `azure/` or `gcp/`. It counts as a
 cluster only if it inherits the shared baseline, and it sets `settings.cloud` to say

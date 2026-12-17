@@ -17,6 +17,7 @@ applies if {
 # title: "CIS Level 1: control-plane audit logs on"
 # custom:
 #   controls: [CC7.2, audit-logging]
+#   profiles: [cis-level1]
 deny contains "cis-level1: audit_logs must be true (D13)" if {
 	applies
 	not cluster.is_true("audit_logs")
@@ -26,6 +27,7 @@ deny contains "cis-level1: audit_logs must be true (D13)" if {
 # title: "CIS Level 1: cluster access only through cloud identities"
 # custom:
 #   controls: [CC6.1, cluster-identity]
+#   profiles: [cis-level1]
 deny contains "cis-level1: local_accounts must be false (D13)" if {
 	applies
 	not cluster.is_false("local_accounts")
@@ -35,6 +37,7 @@ deny contains "cis-level1: local_accounts must be false (D13)" if {
 # title: "CIS Level 1: Kubernetes Secrets encrypted with a customer-managed key"
 # custom:
 #   controls: [CC6.1, secrets-encryption]
+#   profiles: [cis-level1]
 deny contains "cis-level1: secrets_encryption must be true (D13)" if {
 	applies
 	not cluster.is_true("secrets_encryption")
@@ -44,6 +47,7 @@ deny contains "cis-level1: secrets_encryption must be true (D13)" if {
 # title: "CIS Level 1: image scanner named"
 # custom:
 #   controls: [CC7.1, image-scanning]
+#   profiles: [cis-level1]
 deny contains "cis-level1: image_scanning must name the scanner in use (D13)" if {
 	applies
 	not cluster.named("image_scanning")

@@ -1282,7 +1282,7 @@ status:
 The catalog ships a check, run in CI on every mapping present, that
 fails if a Level 1 item has no status, if a `catalog` item names a control
 that isn't in `compliance/controls.yaml` or that no rule enforces at the
-layer it names, if the mapping doesn't match the schema, or if a cluster on
+layer it names on a stack with only `cis-level1` on, if the mapping doesn't match the schema, or if a cluster on
 the profile has no mapping for its cloud. The catalog can't know a
 benchmark's items, so the mapping states how many Level 1 items there are
 (`level1_items`) and the check compares the count. The catalog tests the check against a fixture mapping with

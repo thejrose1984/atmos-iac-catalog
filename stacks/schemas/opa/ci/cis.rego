@@ -114,15 +114,24 @@ deny contains msg if {
 	item.status == "catalog"
 	by_id[item.control]
 	not enforced(item, doc.cloud)
-	msg := sprintf("%s: item %s: no %s rule enforces %s on %s yet", [path, item.id, item.layer, item.control, doc.cloud])
+	msg := sprintf("%s: item %s: no %s rule that runs under cis-level1 enforces %s on %s yet", [path, item.id, item.layer, item.control, doc.cloud])
 }
 
+# The rule must run on a stack with only this profile on: a soc2 rule doesn't
+# count.
 enforced(item, cloud) if {
 	some r in input.rules
 	r.layer == item.layer
 	item.control in r.controls
 	cloud in r.clouds
+	runs_under_cis(object.get(r, "profiles", null))
 }
+
+runs_under_cis(null)
+
+runs_under_cis([])
+
+runs_under_cis(list) if "cis-level1" in list
 
 # Clusters on the profile, each with the cloud it runs on.
 clusters contains {"label": sprintf("%s %s", [stack, name]), "config": config} if {

@@ -11,6 +11,7 @@ known := {"soc2", "cis-level1"}
 # title: Compliance profiles are declared so that they can't be dropped
 # custom:
 #   controls: [CC5.2, control-enforcement]
+#   profiles: []
 deny contains msg if {
 	not is_object(profiles)
 	msg := "settings.compliance must be a map such as {soc2: true}; Atmos replaces lists when it merges, which drops profiles (D6)"
@@ -20,6 +21,7 @@ deny contains msg if {
 # title: Compliance profiles are on or off
 # custom:
 #   controls: [CC5.2, control-enforcement]
+#   profiles: []
 deny contains msg if {
 	is_object(profiles)
 	some name, value in profiles
@@ -31,6 +33,7 @@ deny contains msg if {
 # title: Compliance profiles exist
 # custom:
 #   controls: [CC5.2, control-enforcement]
+#   profiles: []
 deny contains msg if {
 	is_object(profiles)
 	some name in (object.keys(profiles) - known)

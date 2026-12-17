@@ -40,7 +40,8 @@ name: ai-review
 #   unresolved thread on this PR that the bot started) before resolving.
 #   A resolved thread stays on the PR, and the maintainer can unresolve it.
 #   Collection reads every thread, and up to 50 comments of each plus the
-#   latest one.
+#   latest one, keeping only the bot's comments and replies from the owner,
+#   members and collaborators.
 # - Actions pinned by full commit SHA; Dependabot keeps them current.
 #
 # What this job does not cover:
@@ -103,7 +104,9 @@ jobs:
         run: |
           # shellcheck disable=SC2016 # GraphQL variables, not shell
           # --paginate follows every page of threads; each thread keeps its
-          # first 50 comments, and its last one if there are more.
+          # first 50 comments, and its last one if there are more. Only the
+          # bot's comments and replies from people with write access are kept,
+          # so an outside commenter can't argue a finding closed.
           gh api graphql --paginate \
             -f query='query($o: String!, $r: String!, $n: Int!,
                             $endCursor: String) {
@@ -112,8 +115,9 @@ jobs:
                   pageInfo { hasNextPage endCursor }
                   nodes { id isResolved path line
                     comments(first: 50) { totalCount
-                      nodes { author { login } body } }
-                    last: comments(last: 1) { nodes { author { login } body } }
+                      nodes { author { login } authorAssociation body } }
+                    last: comments(last: 1) {
+                      nodes { author { login } authorAssociation body } }
             } } } } }' \
             -F o="${GITHUB_REPOSITORY%/*}" -F r="${GITHUB_REPOSITORY#*/}" \
             -F n="$PR" \
@@ -123,6 +127,9 @@ jobs:
                   | {id, path, line, comments: ([.comments.nodes[]]
                       + (if .comments.totalCount > 50
                          then .last.nodes else [] end)
+                      | map(select(.author.login == "github-actions"
+                          or (.authorAssociation
+                              | IN("OWNER", "MEMBER", "COLLABORATOR"))))
                       | map({author: .author.login, body: .body[0:2000]}))}' \
             | jq -s . > "$RUNNER_TEMP/threads.json"
           echo "count=$(jq length "$RUNNER_TEMP/threads.json")" >>"$GITHUB_OUTPUT"

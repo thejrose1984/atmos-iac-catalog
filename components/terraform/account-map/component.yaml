@@ -10,5 +10,8 @@ spec:
     version: "v1.537.2"
     included_paths:
       - "**/*.tf"
+      # outputs.tf renders account-info.tftmpl with templatefile(), so the
+      # template has to be vendored too or `validate` fails.
+      - "**/*.tftmpl"
   # overlays/catalog-versions.tf is applied after vendoring (`make vendor`) to pin
   # Terraform ~> 1.14 and AWS provider ~> 5.0. See docs/versions.md.

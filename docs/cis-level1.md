@@ -54,8 +54,25 @@ live only in each adopter's mapping
    for its cloud, or if an item credits the catalog with a control that no rule
    enforces at that layer yet. [`compliance.md`](compliance.md) shows which are.
 
-A fork's own cluster component isn't under `aws/`, `azure/` or `gcp/`, so it sets
-`settings.cloud` to say which mapping applies.
+A fork's own cluster component isn't under `aws/`, `azure/` or `gcp/`. It counts as a
+cluster only if it inherits the shared baseline, and it sets `settings.cloud` to say
+which mapping applies. Without the inheritance, neither the profile's rules nor the
+mapping check sees it:
+
+```yaml
+import:
+  - catalog/k8s/baseline
+  - mixins/compliance/cis-level1
+
+components:
+  terraform:
+    eks-nodes:
+      metadata:
+        component: acme/eks-nodes
+        inherits: [k8s-cluster/defaults]
+      settings:
+        cloud: aws
+```
 
 ## Controls by benchmark section
 

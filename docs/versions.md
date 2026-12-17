@@ -11,6 +11,8 @@ release, and both Terraform and OpenTofu are tested.
 | AWS provider | `~> 6.75` | `versions.tf` (catalog-owned) and `overlays/catalog-versions.tf` (legacy) |
 | azurerm | `~> 5.16` | `versions.tf` of catalog-owned Azure components |
 | google, google-beta | `~> 8.12` | `versions.tf` of catalog-owned GCP components |
+| Every other CLI (tflint, OPA, Trivy, kubectl, Helm, helmfile, Velero, promtool, gator, cosign, notation) | one exact version each | `.tool-versions`, with an alias to its Aqua package in `atmos.yaml` |
+| Atmos | `use` is the version developed against; `require` is the floor (`>= 1.210.0`) | `atmos.yaml`; every workflow's `atmos-version`; `validate.yml`'s engines matrix |
 
 Floors sit at the latest stable minor and ceilings at the next major. A new
 minor or major is adopted in its own PR once the checks pass on both engines;
@@ -51,7 +53,10 @@ adopters resolve their own.
    and every catalog-owned component's `versions.tf` and `opentofu.tofu`
    (one `required_providers` block, the pinned minors, no other `.tofu` file,
    no committed lock file, and one `~> MAJOR.MINOR` constraint per provider
-   across the catalog, equal to the overlay's for AWS).
+   across the catalog, equal to the overlay's for AWS). It also checks every
+   other tool has one exact version and an `atmos.yaml` alias, and that the
+   workflows install Atmos's `use` while the `validate` engines matrix runs
+   both `use` and the floor.
    [`scripts/test-check-versions.sh`](../scripts/test-check-versions.sh) tests
    the lint against good and bad trees.
 3. **Executed merge**:
@@ -63,7 +68,15 @@ adopters resolve their own.
 4. **Drift**:
    [`scripts/check-upstream-versions.sh`](../scripts/check-upstream-versions.sh)
    (`make drift`, and the scheduled `upstream-drift` workflow) opens an issue
-   when a legacy component's pinned tag falls behind upstream.
+   when a legacy component's pinned tag, any `.tool-versions` pin or the Atmos
+   version falls behind its newest release, or a provider's newest minor is
+   above the catalog's floor. Dependabot covers GitHub Actions, catalog-owned
+   provider floors and the emulator images.
+5. **Engines**: the `validate` workflow's `engines` job runs each engine on
+   Atmos's `use` and on its floor: `fmt`, `validate`, a mocked `test` of an
+   ephemeral value written through a write-only attribute
+   ([`tests/engines/write-only`](../tests/engines/write-only), D17), tflint,
+   and a plan of a legacy component on the pinned Floci emulator.
 
 ## Upgrading
 
@@ -73,4 +86,12 @@ adopters resolve their own.
 - **An engine patch:** bump `.tool-versions` and the deploy stacks'
   `dependencies.tools`.
 - **An engine minor:** as a patch, plus the `required_version` in every
-  `versions.tf` or `opentofu.tofu` and in the matching overlay.
+  `versions.tf` or `opentofu.tofu` and in the matching overlay (and the test
+  fixture's).
+- **Another tool:** bump its line in `.tool-versions`. tflint, Trivy and
+  Velero keep their tag's `v` (`v0.66.0`): Atmos before 1.235 can't install
+  them from the bare version, and the floor is older than that.
+- **Atmos:** bump `version.use` in `atmos.yaml`, every workflow's
+  `atmos-version` and the first entry of `validate.yml`'s engines matrix. Raise
+  the floor (`require` and the matrix's second entry) only in its own PR, when
+  the catalog starts using a newer feature.

@@ -12,19 +12,20 @@ COMPONENTS   := $(notdir $(patsubst %/component.yaml,%,$(wildcard components/ter
 SANDBOX_OVERLAY := overlays/sandbox-provider.tf
 
 # Floci local-emulator dev loop (see docs/floci-local.md). COMPONENT/STACK are
-# overridable: `make floci-plan COMPONENT=vpc STACK=core-use1-sandbox`.
+# overridable: `make floci-plan COMPONENT=vpc STACK=core-use1-sandbox`. The
+# emulator images are pinned by digest in ci/emulators.compose.yaml.
 FLOCI_OVERLAY := overlays/floci-provider.tf
-FLOCI_IMAGE   := floci/floci:latest
+EMULATORS     := ci/emulators.compose.yaml
 COMPONENT     ?= vpc-flow-logs-bucket
 STACK         ?= core-use1-sandbox
 
-.PHONY: help tools vendor lint govcheck drift validate sandbox-plan floci-up floci-down floci-plan
+.PHONY: help tools vendor lint policy scan govcheck drift validate sandbox-plan floci-up floci-down floci-plan
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
 	  awk 'BEGIN{FS=":.*?## "}{printf "  %-12s %s\n", $$1, $$2}'
 
-tools: ## Optional: pre-install the pinned engines (Atmos otherwise auto-installs on first use)
+tools: ## Optional: pre-install every CLI pinned in .tool-versions (Atmos otherwise auto-installs on first use)
 	@atmos toolchain install
 
 vendor: ## JIT-vendor every legacy component and apply the version overlays
@@ -35,9 +36,18 @@ vendor: ## JIT-vendor every legacy component and apply the version overlays
 	  cp $(TOFU_OVERLAY) components/terraform/$$c/opentofu_override.tofu; \
 	done
 
-lint: ## Run the deterministic version-policy lint and its tests (offline)
+lint: ## Run the version-policy lint, the OPA policy tests and the workflow rule (offline)
 	@./scripts/check-versions.sh
 	@./scripts/test-check-versions.sh
+	@$(MAKE) --no-print-directory policy
+
+policy: ## Run the OPA policy tests and check every workflow against the workflow rule (offline)
+	@atmos toolchain exec opa -- test stacks/schemas/opa
+	@./scripts/check-workflows.sh
+
+scan: ## Trivy: fixable HIGH/CRITICAL CVEs in pinned images, misconfiguration in catalog-owned HCL (needs network)
+	@./scripts/scan.sh images
+	@./scripts/scan.sh config
 
 govcheck: ## EXECUTE the legacy override merge on both engines and assert AWS resolves inside the overlay (needs network, no AWS account)
 	@./scripts/check-override-merge.sh
@@ -60,12 +70,12 @@ sandbox-plan: ## Single-account plan: vendor COMPONENT, swap to a plain provider
 	@echo "==> planning $(COMPONENT) in $(STACK) against your AWS account (region $${AWS_REGION:-from stack var})"
 	@atmos terraform plan $(COMPONENT) -s $(STACK)
 
-floci-up: ## Start the Floci local AWS emulator on http://localhost:4566
-	@docker run -d --rm --name floci -p 4566:4566 $(FLOCI_IMAGE) >/dev/null
+floci-up: ## Start the pinned Floci AWS emulator (ci/emulators.compose.yaml) on http://127.0.0.1:4566 and wait until it is ready
+	@docker compose -f $(EMULATORS) --profile aws up -d --wait
 	@echo "floci listening on http://localhost:4566 (make floci-down to stop)"
 
-floci-down: ## Stop the Floci emulator
-	@docker stop floci >/dev/null 2>&1 || true
+floci-down: ## Stop the Floci emulator and remove its volumes
+	@docker compose -f $(EMULATORS) --profile aws down -v
 
 floci-plan: ## Vendor COMPONENT, swap in the Floci provider, and plan against Floci
 	@echo "==> vendoring $(COMPONENT)"

@@ -6,18 +6,24 @@
 
 base_path: "."
 
-# Pin the Atmos CLI itself so local dev and CI agree. The managed toolchain
-# below requires Atmos >= 1.203.0; `use` tracks the version we develop against.
+# Pin the Atmos CLI itself so local dev and CI agree. `use` tracks the version
+# we develop against (the latest release; upstream-drift reports newer ones).
+# `require` is the floor (ADR 0001, D5): the oldest release with every feature
+# the catalog uses. 1.210.0 is the first with native CI integration (the `ci:`
+# block below); 1.203.0 validates the stacks and plans on Floci but writes no
+# CI summary (checked 2026-12-17). validate.yml runs the stacks and a Floci plan
+# on both, so a feature from a newer release fails until the floor is raised
+# in its own PR.
 # https://atmos.tools/cli/configuration/version
 version:
-  use: "1.221.1"
+  use: "1.235.1"
   check:
     # No update-check network call / banner — this repo runs offline in CI.
     enabled: false
   constraint:
-    require: ">= 1.203.0"   # first release shipping `atmos toolchain`
+    require: ">= 1.210.0"
     enforcement: fatal
-    message: "This catalog requires Atmos >= 1.203.0 for the managed toolchain (see .tool-versions)."
+    message: "This catalog requires Atmos >= 1.210.0 (the toolchain and native CI integration)."
 
 # Atmos-managed toolchain: `.tool-versions` (asdf-format) is the single source
 # of truth for the Terraform/OpenTofu binaries, replacing tfenv's
@@ -28,6 +34,23 @@ version:
 toolchain:
   file_path: ".tool-versions"
   install_path: ".tools"
+  # Short names in .tool-versions map to Aqua registry packages. Every pin is
+  # watched by upstream-drift (ADR 0001, D5). tflint, trivy and velero are
+  # pinned with their tag's `v`: before 1.235 the toolchain passed the bare
+  # version to cosign's signature check (tflint, trivy) and to the archive path
+  # (velero), and failed; the `v` form installs on the floor and on `use`.
+  aliases:
+    tflint: terraform-linters/tflint
+    opa: open-policy-agent/opa
+    trivy: aquasecurity/trivy
+    kubectl: kubernetes/kubectl
+    helm: helm/helm
+    helmfile: helmfile/helmfile
+    velero: velero-io/velero
+    promtool: prometheus/prometheus
+    gator: open-policy-agent/gatekeeper
+    cosign: sigstore/cosign
+    notation: notaryproject/notation
 
 # Redact secrets from all Atmos output (terminal, files, pipes). Defense in
 # depth for consumers that wire the `stores` block below.

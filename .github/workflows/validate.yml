@@ -1,7 +1,10 @@
 name: validate
 
-# Catalog CI: formatting of committed HCL, Atmos stack validation, and the
-# version-policy lint and its tests (docs/versions.md).
+# Catalog CI: formatting of committed HCL, Atmos stack validation, the
+# version-policy lint and its tests (docs/versions.md), the OPA policy tests,
+# and the workflow rule over every workflow (ADR 0001, D7). The engines job
+# runs each engine on the Atmos version the catalog develops against and on
+# its floor (D4, D5).
 on:
   pull_request:
   push:
@@ -24,7 +27,7 @@ jobs:
       - name: Setup Atmos
         uses: cloudposse/github-action-setup-atmos@0f4e8270f912595d1fc45c4fe1cd47c8de155f31 # v3.8.0
         with:
-          atmos-version: "1.221.1"
+          atmos-version: "1.235.1"
 
       # `toolchain exec` auto-installs the pinned terraform if absent, then runs it.
       - name: terraform fmt -check (committed HCL)
@@ -41,6 +44,14 @@ jobs:
           ./scripts/check-versions.sh
           ./scripts/test-check-versions.sh
 
+      - name: OPA policy tests
+        id: opa
+        run: atmos toolchain exec opa -- test stacks/schemas/opa
+
+      - name: Workflow rule
+        id: workflows
+        run: ./scripts/check-workflows.sh
+
       # `atmos validate` runs no plan, so it emits no native CI summary. Write
       # our own job summary so the always-on check isn't blank in the GitHub UI.
       - name: Job summary
@@ -55,6 +66,67 @@ jobs:
             echo "| terraform fmt (overlays) | $(icon '${{ steps.fmt.outcome }}') |"
             echo "| atmos validate stacks | $(icon '${{ steps.validate.outcome }}') |"
             echo "| version-policy lint | $(icon '${{ steps.lint.outcome }}') |"
+            echo "| OPA policy tests | $(icon '${{ steps.opa.outcome }}') |"
+            echo "| workflow rule | $(icon '${{ steps.workflows.outcome }}') |"
             echo
-            echo "Engine pins (\`.tool-versions\`): \`$(grep '^terraform ' .tool-versions)\`, \`$(grep '^opentofu ' .tool-versions)\` · Atmos \`1.221.1\`."
+            echo "Engine pins (\`.tool-versions\`): \`$(grep '^terraform ' .tool-versions)\`, \`$(grep '^opentofu ' .tool-versions)\` · Atmos \`$(sed -nE 's/^  use: "([^"]+)".*/\1/p' atmos.yaml)\`."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ADR 0001, D4/D5/D7/D17: both engines, on the Atmos version in atmos.yaml's
+  # `use` and on its floor (`require`). Each leg checks formatting, runs the
+  # mocked write-only test fixture (an ephemeral value written through a
+  # write-only attribute; validate, test, tflint) and plans a legacy component
+  # against the pinned Floci emulator. No cloud account or credentials.
+  engines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [terraform, opentofu]
+        # Keep equal to atmos.yaml's version.use and version.constraint.require
+        # (scripts/check-versions.sh asserts it).
+        atmos: ["1.235.1", "1.210.0"]
+    name: engines (${{ matrix.engine }}, atmos ${{ matrix.atmos }})
+    env:
+      ENGINE: ${{ matrix.engine }}
+      # Stay on this leg's Atmos instead of switching to atmos.yaml's `use`.
+      ATMOS_VERSION_USE: ${{ matrix.atmos }}
+      FIXTURE: tests/engines/write-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cloudposse/github-action-setup-atmos@0f4e8270f912595d1fc45c4fe1cd47c8de155f31 # v3.8.0
+        with:
+          atmos-version: ${{ matrix.atmos }}
+
+      - name: atmos validate stacks
+        run: atmos validate stacks
+
+      - name: fmt -check (committed HCL)
+        run: atmos toolchain exec "$ENGINE" -- fmt -recursive -check -diff overlays tests
+
+      - name: init and validate the write-only fixture
+        run: |
+          atmos toolchain exec "$ENGINE" -- -chdir="$FIXTURE" init -backend=false -input=false
+          atmos toolchain exec "$ENGINE" -- -chdir="$FIXTURE" validate
+
+      - name: test (mocked providers)
+        run: atmos toolchain exec "$ENGINE" -- -chdir="$FIXTURE" test
+
+      - name: tflint
+        run: atmos toolchain exec tflint -- --chdir="$FIXTURE" --config="$GITHUB_WORKSPACE/.tflint.hcl"
+
+      - name: Start the pinned Floci emulator
+        run: make floci-up
+
+      - name: Plan a legacy component against Floci
+        run: |
+          if [ "$ENGINE" = opentofu ]; then export ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu; fi
+          make floci-plan
+
+      - name: Stop Floci
+        if: always()
+        run: make floci-down

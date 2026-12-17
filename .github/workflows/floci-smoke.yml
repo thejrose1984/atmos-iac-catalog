@@ -53,25 +53,12 @@ jobs:
       # runs below — no explicit `toolchain install` step needed.
       - uses: cloudposse/github-action-setup-atmos@0f4e8270f912595d1fc45c4fe1cd47c8de155f31 # v3.8.0
         with:
-          atmos-version: "1.221.1"
+          atmos-version: "1.235.1"
 
+      # The emulator image is pinned by digest in ci/emulators.compose.yaml;
+      # `--wait` returns once its healthcheck reports Floci ready.
       - name: Start Floci
-        run: docker run -d --rm --name floci -p 4566:4566 floci/floci:latest
-
-      - name: Wait for Floci to be ready
-        run: |
-          for i in $(seq 1 30); do
-            # Floci's init status endpoint only answers once the app has
-            # initialized, and it prints a LocalStack-style "Ready." line when
-            # services are up. Either signal means it's safe to plan; a bare
-            # socket check on :4566 can pass before services finish loading.
-            if curl -fsS http://localhost:4566/_floci/init >/dev/null 2>&1 \
-               || docker logs floci 2>&1 | grep -q 'Ready\.'; then
-              echo "Floci is ready"; exit 0
-            fi
-            sleep 2
-          done
-          echo "Floci did not become ready within ~60s"; docker logs floci; exit 1
+        run: docker compose -f ci/emulators.compose.yaml --profile aws up -d --wait
 
       # Inlined from the `floci-plan` Make target so the smoke test is
       # self-contained and does not drift with local dev tooling. Mirrors
@@ -95,4 +82,4 @@ jobs:
 
       - name: Stop Floci
         if: always()
-        run: docker stop floci >/dev/null 2>&1 || true
+        run: docker compose -f ci/emulators.compose.yaml --profile aws down -v

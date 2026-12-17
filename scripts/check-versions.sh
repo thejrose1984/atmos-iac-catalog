@@ -34,6 +34,20 @@ semver='^[0-9]+\.[0-9]+\.[0-9]+$'
 tf_minor=${tf%.*}
 tofu_minor=${tofu%.*}
 
+# Every other tool: an exact version (the tag's `v` allowed) and, in
+# atmos.yaml, an alias to its Aqua package (D5).
+while read -r name ver extra; do
+  [[ -z "$name" || "$name" == \#* ]] && continue
+  [[ "$name" == terraform || "$name" == opentofu ]] && continue
+  if [[ -n "$extra" || ! "$ver" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    bad ".tool-versions: '$name $ver${extra:+ $extra}' must be one exact version (x.y.z or vx.y.z)"
+  elif ! grep -qE "^[[:space:]]+$name:[[:space:]]*[^[:space:]]+/[^[:space:]]+" atmos.yaml 2>/dev/null; then
+    bad ".tool-versions pins $name but atmos.yaml's toolchain.aliases has no '$name: <aqua package>'"
+  else
+    ok ".tool-versions pins $name $ver"
+  fi
+done <.tool-versions
+
 # required_version value from an HCL file (first match).
 req_version() {
   sed -nE 's/^[[:space:]]*required_version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$1" | head -1
@@ -140,6 +154,28 @@ done <"$seen"
 owned_aws=$(awk -F'|' '$1 == "aws" { print $2; exit }' "$seen")
 if [[ -n "$owned_aws" && "$owned_aws" != "$aws" ]]; then
   bad "catalog-owned aws is '$owned_aws' but $overlay has '$aws'; keep them equal (D5)"
+fi
+
+# 6. Atmos: the workflows install atmos.yaml's `use`, and validate.yml's engines
+#    matrix runs exactly `use` and the floor in `require` (D5).
+use=$(sed -nE 's/^[[:space:]]+use:[[:space:]]*"?([0-9]+\.[0-9]+\.[0-9]+)"?.*/\1/p' atmos.yaml | head -1)
+floor=$(sed -nE 's/^[[:space:]]+require:[[:space:]]*"?>=[[:space:]]*([0-9]+\.[0-9]+\.[0-9]+)"?.*/\1/p' atmos.yaml | head -1)
+if [[ -z "$use" || -z "$floor" ]]; then
+  bad "atmos.yaml must set version.use \"x.y.z\" and version.constraint.require \">= x.y.z\""
+else
+  ok "atmos.yaml: use $use, floor $floor"
+  for wf in .github/workflows/*.yml; do
+    [[ -f "$wf" ]] || continue
+    while read -r v; do
+      [[ "$v" == "$use" ]] || bad "$wf installs Atmos $v but atmos.yaml's version.use is $use"
+    done < <(sed -nE 's/^[[:space:]]+atmos-version:[[:space:]]*"?([0-9][^"[:space:]]*)"?.*/\1/p' "$wf")
+  done
+  matrix=$(sed -nE 's/^[[:space:]]+atmos:[[:space:]]*\[(.*)\].*/\1/p' .github/workflows/validate.yml 2>/dev/null | tr -d '" ' | head -1)
+  if [[ "$matrix" == "$use,$floor" ]]; then
+    ok "validate.yml engines matrix runs Atmos $use and the floor $floor"
+  else
+    bad "validate.yml's engines matrix atmos must be [\"$use\", \"$floor\"] (has [${matrix}])"
+  fi
 fi
 
 if [[ $fail -ne 0 ]]; then

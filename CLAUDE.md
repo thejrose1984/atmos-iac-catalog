@@ -24,9 +24,11 @@ committed module code.
 ## Common commands
 
 ```bash
-make tools      # optional: pre-install the pinned engines (Atmos otherwise auto-installs)
+make tools      # optional: pre-install every CLI in .tool-versions (Atmos otherwise auto-installs)
 make vendor     # JIT-vendor every component + copy the version overlay in
-make lint       # version-policy lint (offline; no AWS/network needed)
+make lint       # version-policy lint + OPA tests + workflow rule (offline; no AWS/network needed)
+make policy     # just the OPA tests and the workflow rule
+make scan       # Trivy: pinned images and catalog-owned HCL (needs network)
 make validate   # atmos validate stacks
 make help       # list targets
 
@@ -44,10 +46,15 @@ declares a **`dependencies.tools`** block — the deploy stacks
 (`stacks/deploy/*.yaml`) pin `terraform`/`opentofu` there (must match
 `.tool-versions`; `check-versions.sh` asserts it). Without that, `atmos terraform
 plan` falls back to a bare `$PATH` lookup and fails. `atmos toolchain exec`
-auto-installs without the declaration; `make tools` only pre-warms. CI (`.github/workflows/validate.yml`) runs
-`terraform fmt -check` over `overlays/` via `atmos toolchain exec` (which
-auto-installs terraform), `atmos validate stacks`, then
-`scripts/check-versions.sh`. Run `make lint && make validate` before pushing.
+auto-installs without the declaration; `make tools` only pre-warms. Every other
+CLI is pinned in `.tool-versions` too, with an alias to its Aqua package under
+`toolchain.aliases` in `atmos.yaml` (tflint, trivy and velero keep the tag's
+`v`; the Atmos floor needs it). CI (`.github/workflows/validate.yml`) runs
+`terraform fmt -check`, `atmos validate stacks`, `scripts/check-versions.sh`,
+the OPA tests and `scripts/check-workflows.sh`; its `engines` job runs both
+engines on Atmos's `use` and its floor (`version.constraint.require`, 1.210.0).
+`scan.yml` runs Trivy; accepted findings go only in `compliance/exceptions.yaml`.
+Run `make lint && make validate` before pushing.
 
 Local Floci emulator loop (run a real `terraform plan` with no AWS account — see
 `docs/floci-local.md`):
@@ -138,6 +145,7 @@ Organizations).
   CHANGELOG from them (`CONTRIBUTING.md`). `feat:` → minor, `fix:` → patch,
   `docs:`/`chore:`/`ci:`/`refactor:` → no release, `feat!:`/`BREAKING CHANGE:` →
   bump. Merging the auto-generated Release PR tags `vX.Y.Z`. Consumers pin to tags.
-- Dependabot keeps GitHub Actions current (`.github/dependabot.yml`); the
-  `terraform` ecosystem is intentionally **not** enabled (it would fight the
-  version policy).
+- Dependabot (`.github/dependabot.yml`) keeps GitHub Actions, the emulator
+  images and catalog-owned providers (`components/terraform/{aws,azure,gcp}/*`)
+  current; it never sees the legacy vendored components, which
+  `upstream-drift` watches with every `.tool-versions` pin and Atmos.

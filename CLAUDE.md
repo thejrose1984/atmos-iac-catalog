@@ -174,7 +174,11 @@ Organizations).
   `docs:`/`chore:`/`ci:`/`refactor:` → no release, `feat!:`/`BREAKING CHANGE:` →
   bump. Merging the auto-generated Release PR tags `vX.Y.Z`. Consumers pin to tags.
 - Dependabot (`.github/dependabot.yml`) keeps GitHub Actions and catalog-owned
-  providers (`components/terraform/{aws,azure,gcp}/*`) current; it never sees
-  the legacy vendored components or the emulator images, which
-  `upstream-drift` (`atmos catalog drift`) watches with every `.tool-versions`
-  pin and the Atmos image.
+  providers (`components/terraform/{aws,azure,gcp}/*`) current.
+  `upstream-drift` (`atmos catalog drift`) watches what it can't see: the
+  emulator images, every `.tool-versions` pin, the Atmos image and the legacy
+  provider constraint.
+- **Don't bump legacy components' upstream tags** (`component.yaml`
+  `version`). They're frozen until replaced or retired (ADR 0001, D2), except
+  for a security fix or if one stops working on the pinned engines or
+  provider. The drift report lists newer tags as `frozen`, not as drift.

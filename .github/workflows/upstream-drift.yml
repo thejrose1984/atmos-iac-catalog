@@ -1,10 +1,9 @@
 name: upstream-drift
 
-# Scheduled drift detection for everything the catalog pins (`atmos catalog
-# drift`): upstream components, tools, Atmos, emulator images, providers. The
-# catalog's job is curating versions, so it must notice when its exact tag pins
-# fall behind upstream — and Dependabot's `terraform` ecosystem is intentionally
-# off (it would fight the AWS-provider cap), so nothing else watches these.
+# Scheduled drift detection for the pins Dependabot can't see (`atmos catalog
+# drift`; ADR 0001, D5): tools, Atmos, emulator images and the legacy provider
+# constraint. The legacy components' upstream tags are frozen (D2): the report
+# lists newer ones, but they never count as drift.
 #
 # Runs weekly (and on demand). When anything is behind, it opens or updates a
 # single tracking issue so drift surfaces as a notification rather than failing
@@ -47,7 +46,7 @@ jobs:
           echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
           {
             echo "report<<DRIFT_EOF"
-            sed -n '/^== Upstream components/,/^Drift:/p' drift.txt
+            sed -n '/^== Legacy components/,/^Drift:/p' drift.txt
             echo "DRIFT_EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -65,8 +64,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPORT: ${{ needs.check-pins.outputs.report }}
         run: |
-          title="Upstream component drift detected"
-          body=$(printf 'One or more pins are behind latest.\n\n```\n%s\n```\n\nBump the pin (see the last line), then re-run `atmos catalog govcheck`.' "$REPORT")
+          title="Upstream drift detected"
+          body=$(printf 'One or more pins are behind latest.\n\n```\n%s\n```\n\nBump the pin (see the last line), then run `atmos catalog lint` and `atmos catalog govcheck`.' "$REPORT")
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number --jq '.[0].number')
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"

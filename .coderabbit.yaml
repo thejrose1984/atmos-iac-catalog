@@ -1,9 +1,10 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 #
-# CodeRabbit: an optional second AI reviewer (ADR 0001, D10). It comments and
-# nothing else: it doesn't approve, isn't a required check, and every feature
-# that writes code is off. `review-pr` in .github/workflows/ai.yml stays the
-# required AI review.
+# CodeRabbit: an optional second AI reviewer (ADR 0001, D10). It comments,
+# doesn't approve, isn't a required check, and every code-writing feature that
+# has a setting is off. One has none: someone with write access can still reply
+# `@coderabbitai local commit` to commit a change it proposed in a comment.
+# `review-pr` in .github/workflows/ai.yml stays the required AI review.
 #
 # These are behavior settings, not a permission boundary: the GitHub App holds
 # write access to code and workflows whatever this file says. Install it on
@@ -24,11 +25,11 @@ reviews:
     drafts: false
     ignore_title_keywords:
       - "chore(main): release" # release-please's generated Release PR
-  high_level_summary: false # leave PR descriptions alone
+  high_level_summary: false # leave PR descriptions alone, unless one contains `@coderabbitai summary`
   sequence_diagrams: false
   poem: false
   suggested_reviewers: false
-  # Everything that would commit to a branch or open a PR.
+  # Features that would commit to a branch or open a PR.
   finishing_touches:
     unit_tests:
       enabled: false

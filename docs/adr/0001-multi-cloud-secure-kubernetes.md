@@ -1018,8 +1018,10 @@ bypass. To make up for the missing second person:
   the same rules.
 - **CodeRabbit is an optional second AI reviewer.** Its GitHub App, free for
   public repositories, also reviews Dependabot and fork PRs, which
-  `review-pr` skips. It only comments: `.coderabbit.yaml` turns off
-  approvals and every feature that writes code. It isn't a required check,
+  `review-pr` skips. It is set to comment only: `.coderabbit.yaml` turns
+  off approvals and every code-writing feature that has a setting. The one
+  without is `@coderabbitai local commit`, with which someone who already has
+  write access commits a change it proposed. It isn't a required check,
   since it is rate-limited and nothing bypasses the checks ruleset, and it
   doesn't replace `review-pr` or the maintainer's approval. The trade-off is
   access: the App holds write access to code and workflows, which that file

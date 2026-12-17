@@ -18,9 +18,13 @@ name: ai-review
 #   post inline comments through the action's tool, which redacts secrets.
 #   `git show` reads only files committed in the checkout (a symlink shows
 #   its target, not what it points to); Read, Grep and Glob are disallowed,
-#   since a PR could add a symlink that leads them outside the checkout. No other command and no `gh pr comment`, so
-#   it can't post a runner file or the environment. Its summary comes back as
-#   structured output, and the next step, which has no Claude token, posts it.
+#   since a PR could add a symlink that leads them outside the checkout.
+#   The `git show` rule is a prefix, so an option such as `--output` could
+#   write a file where the sandbox allows; such a file isn't executable, and
+#   the later steps run only the runner's own tools. No other command and
+#   no `gh pr comment`, so it can't post a runner file or the environment.
+#   Its summary comes back as structured output, and the next step, which
+#   has no Claude token, posts it.
 #   Subprocess secret scrubbing is on as a backstop; it needs the sandbox
 #   packages installed below, and the gh commands fail without them.
 # - If Claude couldn't read the PR, the job fails, so a missed review never
@@ -28,11 +32,15 @@ name: ai-review
 # - Earlier findings: a step before the review collects this PR's unresolved
 #   threads that the bot started, with their replies, and gives them to
 #   Claude, which doesn't repeat them and returns the IDs of those the diff
-#   or a reply has dealt with. The step after the review resolves only IDs
-#   from that list, so Claude can't resolve anyone else's thread, and it
-#   needs no tool to do it. A resolved thread stays on the PR, and the
-#   maintainer can unresolve it. It reads every thread, and up to 50
-#   comments of each plus the latest one.
+#   or a reply has dealt with. A step keeps only IDs from that list, and a
+#   separate `resolve` job resolves them, so Claude can't resolve anyone
+#   else's thread and needs no tool to do it. GitHub refuses the resolve
+#   mutation without `contents: write`, so only that job has it: it checks
+#   out nothing, runs no Claude or PR code, and checks each ID again (an
+#   unresolved thread on this PR that the bot started) before resolving.
+#   A resolved thread stays on the PR, and the maintainer can unresolve it.
+#   Collection reads every thread, and up to 50 comments of each plus the
+#   latest one.
 # - Actions pinned by full commit SHA; Dependabot keeps them current.
 #
 # What this job does not cover:
@@ -69,6 +77,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+    outputs:
+      resolve_ids: ${{ steps.pick.outputs.ids }}
     env:
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
     steps:
@@ -193,30 +203,23 @@ jobs:
               --body-file "$RUNNER_TEMP/summary.md"
           fi
 
-      # Resolves only threads from the list above, and only after a review.
-      - name: Resolve addressed threads
+      # Keeps only IDs from the list collected before the review, and only
+      # after a real review; the resolve job below acts on these.
+      - name: Pick threads to resolve
+        id: pick
         if: >-
           steps.threads.outputs.count != '0' &&
           fromJSON(steps.review.outputs.structured_output || '{}').reviewed
           == true
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OUTPUT: ${{ steps.review.outputs.structured_output }}
         run: |
-          # shellcheck disable=SC2016 # GraphQL variables, not shell
-          jq -r '.resolved_threads[]? | strings' <<<"$OUTPUT" |
-            while IFS= read -r id; do
-              if ! jq -e --arg id "$id" 'any(.[]; .id == $id)' \
-                  "$RUNNER_TEMP/threads.json" >/dev/null; then
-                echo "::warning::Skipping thread $id: not an open bot thread."
-                continue
-              fi
-              gh api graphql \
-                -f query='mutation($id: ID!) {
-                  resolveReviewThread(input: {threadId: $id}) {
-                    thread { isResolved } } }' \
-                -f id="$id" --jq '.data.resolveReviewThread.thread.isResolved'
-            done
+          ids=$(jq -r --slurpfile open "$RUNNER_TEMP/threads.json" '
+            [.resolved_threads[]? | strings
+             | select(test("^PRRT_[A-Za-z0-9_-]+$"))
+             | select(. as $id | any($open[0][]; .id == $id))]
+            | unique | join(" ")' <<<"$OUTPUT")
+          echo "ids=$ids" >>"$GITHUB_OUTPUT"
 
       - name: Fail if the PR wasn't reviewed
         if: >-
@@ -225,3 +228,51 @@ jobs:
         run: |
           echo "::error::Claude did not review the diff; see the summary comment."
           exit 1
+
+  # GitHub refuses resolveReviewThread without contents: write (undocumented;
+  # "Resource not accessible by integration"), so it runs in its own job.
+  # This job checks out nothing, runs no Claude and no PR code, and gets only
+  # thread IDs. It checks each one again before resolving it: a review thread
+  # on this PR, unresolved, started by the bot.
+  resolve:
+    needs: review
+    if: needs.review.outputs.resolve_ids != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Resolve addressed threads
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IDS: ${{ needs.review.outputs.resolve_ids }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # shellcheck disable=SC2016 # GraphQL variables, not shell
+          for id in $IDS; do
+            if [[ ! "$id" =~ ^PRRT_[A-Za-z0-9_-]+$ ]]; then
+              echo "::warning::Skipping $id: not a review thread ID."
+              continue
+            fi
+            ok=$(gh api graphql \
+              -f query='query($id: ID!) { node(id: $id) {
+                ... on PullRequestReviewThread { isResolved
+                  pullRequest { number repository { nameWithOwner } }
+                  comments(first: 1) { nodes { author { login } } } } } }' \
+              -f id="$id" |
+              jq -r --arg pr "$PR" --arg repo "$GITHUB_REPOSITORY" '.data.node
+                | (.isResolved == false)
+                  and (.pullRequest.number | tostring) == $pr
+                  and .pullRequest.repository.nameWithOwner == $repo
+                  and .comments.nodes[0].author.login == "github-actions"')
+            if [ "$ok" != true ]; then
+              echo "::warning::Skipping $id: not an open bot thread on this PR."
+              continue
+            fi
+            gh api graphql \
+              -f query='mutation($id: ID!) {
+                resolveReviewThread(input: {threadId: $id}) {
+                  thread { isResolved } } }' \
+              -f id="$id" --jq '.data.resolveReviewThread.thread.isResolved'
+          done

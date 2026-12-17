@@ -32,11 +32,13 @@ dependencies:
     terraform: "1.17.3"
     opentofu: "1.13.11"
 
-terraform:
-  auth:
-    identities:
-      floci:
-        default: true
+# Stack-level `auth:`, not `terraform: auth:`: Atmos 1.235.0 (the floor)
+# rejects `auth` under `terraform:` ("additionalProperties 'auth' not
+# allowed"); both 1.235.0 and 1.235.1 accept and apply it here.
+auth:
+  identities:
+    floci:
+      default: true
 
 components:
   terraform:

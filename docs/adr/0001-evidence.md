@@ -444,3 +444,7 @@ account or credentials.
   write a results table through the `ci` module's `ci.summary`. Nested
   `ci.group` calls inside a command step produced no log groups (GitHub
   groups don't nest), so checks print a header instead.
+- **Identity placement on the floor.** Atmos 1.235.0 rejected the Floci
+  stack's default identity under `terraform: auth:` ("additionalProperties
+  'auth' not allowed"), which 1.235.1 accepts. A stack-level `auth:` section
+  validated on both, and the Floci plan read Floci's account on both.

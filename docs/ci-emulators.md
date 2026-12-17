@@ -22,7 +22,8 @@ contradicts D7 needs a new ADR.
 - triggers on `pull_request_target`;
 - merges PRs or turns on auto-merge (`gh pr merge`, auto-merge actions,
   `enablePullRequestAutoMerge`). No workflow merges anything (ADR D10);
-- grants `contents: write` or `pull-requests: write`, except
+- grants any write permission (`write` on any scope, or `write-all`),
+  except `contents: write` and `pull-requests: write` for
   `release-please.yml`, which needs them to open the Release PR and tag
   releases (matched by path), and `pull-requests: write` for
   `ai-review.yml`, which posts the AI review's comments (ADR D10). Neither
@@ -143,11 +144,19 @@ backend override that the emulator jobs render, never in stacks or components:
     and Floci and floci-gcp also attach their k3s containers to `bridge` and to
     networks they create themselves (Floci's VPC networks). The rule covers
     every network, and doesn't touch the runner's own traffic, so `terraform
-    init` and the host's `docker pull` still work. Each emulator's pods reach it
-    by IP; Floci's also by container name. The image list per k3s release is
-    part of the pinned set, so a k3s bump that needs a new system image fails
-    the job until the list is updated. Checked on all three emulators on
-    2026-12-15
+    init` and the host's `docker pull` still work. That holds because CI runs
+    the engine on the runner itself, not in a container (the azapi check ran
+    it in one only on Docker Desktop); an engine in a container would need
+    its `init` done before the rule goes in. The rule is a second layer
+    behind the main control, CI holding no cloud credentials. It has run
+    only on Docker Desktop so far: PR 3 confirms it on a GitHub-hosted
+    runner, where it needs `sudo` and the runner's iptables, and every
+    emulator job then checks from a pod that a public address is
+    unreachable, so the job fails if the rule stops working. Each emulator's
+    pods reach it by IP; Floci's also by container name. The image list per
+    k3s release is part of the pinned set, so a k3s bump that needs a new
+    system image fails the job until the list is updated. Checked on all
+    three emulators on 2026-12-15
     ([evidence](adr/0001-evidence.md#no-internet-access-for-emulator-clusters-2026-12-15)).
   - Each cloud's leg starts non-blocking, like today's `floci-smoke`, and
     becomes required once it is stable on both engines. Emulators are the only

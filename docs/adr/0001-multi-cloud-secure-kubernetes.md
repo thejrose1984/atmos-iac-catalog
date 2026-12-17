@@ -261,7 +261,9 @@ Auto Mode's configuration lives in Kubernetes objects, not in
 `aws_eks_cluster`: the NodeClass that chooses the network's private subnets
 and security groups and turns on network policy enforcement and its event
 logs, the NodePools that use it, and the setting that turns on Auto Mode's
-network policy controller. A `k8s/eks-auto-mode` helmfile component creates
+network policy controller (the `amazon-vpc-cni` ConfigMap in `kube-system`
+with `enable-network-policy-controller: "true"`; AWS's Auto Mode network
+policy guide, checked 2026-12-16). A `k8s/eks-auto-mode` helmfile component creates
 them from stack config, and `aws/eks` exposes the outputs they need. The
 exact objects are confirmed against AWS's documentation in PR 3. Auto Mode
 also has no CSI snapshot controller (AWS's Auto Mode storage guide, checked
@@ -319,8 +321,9 @@ Rules:
   inputs. There's no `null-label`, and no naming logic in HCL.
 - **Existing vendored components** (`organization`, `organizational-unit`,
   `account`, `account-map`, and the current `vpc` / `vpc-flow-logs-bucket` /
-  `tfstate-backend`) become **legacy**. They keep working under the current
-  overlay mechanism, with AWS raised to the latest stable major (D5). New
+  `tfstate-backend`) become **legacy**. They stay under the current overlay
+  mechanism, with AWS raised to the latest stable major (D5); whether
+  existing deployments plan cleanly on it is checked in PR 1 (D8). New
   components never depend on them. ADR 0002 decides whether the Organization
   tier is rewritten or retired.
 - **Gatekeeper is not Terraform.** It's installed by an Atmos helmfile
@@ -710,7 +713,13 @@ locking, under both engines
     exemption is the node agent's `hostPath` for file-system backup (D12);
   - **the clusters have no internet access:** images are preloaded and a
     `DOCKER-USER` rule rejects container traffic to public addresses
-    ([evidence](0001-evidence.md#no-internet-access-for-emulator-clusters-2026-12-15));
+    ([evidence](0001-evidence.md#no-internet-access-for-emulator-clusters-2026-12-15)).
+    This is a second layer: the main control is that CI holds no cloud
+    credentials (the workflow rule above). The rule has run only on Docker
+    Desktop so far; PR 3 confirms it on a GitHub-hosted runner before the
+    Floci leg relies on it, and every emulator job then checks that a pod
+    can't reach a public address, so a rule that stops working fails the
+    job;
   - emulator gaps are exceptions with an expiry, and each cloud's leg
     starts non-blocking and becomes required once stable on both engines.
 - **CD is the release gate.** The Release PR merges only after the full
@@ -728,11 +737,18 @@ Terraform", and the versioning model), so it ships as `feat!` changes. The
 catalog is pre-1.0 with `bump-minor-pre-major`, so release-please bumps the
 minor version.
 
-New deployments use the catalog-owned components. Existing deployments of the
-vendored `vpc` / `vpc-flow-logs-bucket` / `tfstate-backend` keep working, since
-those components stay as legacy (D2). Moving a live VPC onto `aws/network` is a
-state migration with `import` blocks, not an in-place upgrade. The migration
-guide documents it, and nothing forces it.
+New deployments use the catalog-owned components. The vendored `vpc` /
+`vpc-flow-logs-bucket` / `tfstate-backend` stay as legacy (D2), but they move
+from AWS provider `~> 5.0` to `~> 6.75`, and so far only `init` has been run
+on 6.75
+([evidence](0001-evidence.md#upstream-components-and-both-engines-2026-12-14)),
+not a plan against existing state. PR 1 applies each legacy component on
+Floci with the 5.x provider, plans it again on 6.75 and records the diff; an
+empty plan is the bar, and any change it shows goes in the release notes with
+the steps to take, so an existing deployment doesn't meet it at apply time.
+Moving a live VPC onto `aws/network` is a state migration with `import`
+blocks, not an in-place upgrade. The migration guide documents it, and nothing
+forces it.
 
 **Releases can't be changed after they are published.** Adopters take the
 catalog by tag (D1), and a Git tag can be moved. The repository turns on
@@ -1212,21 +1228,26 @@ detail is in [`docs/networking.md`](../networking.md#no-public-interfaces).
   the catalog's clusters, reaching it over private connectivity. The WAF
   and any public certificate belong to that edge.
 - **Nodes have no public IPs.** NAT gateways keep theirs, because they
-  accept no inbound connections (D9, D11).
+  accept no inbound connections (D2, D11).
 - **Storage and secret stores block public access.** Resources with a
   network setting (Azure Storage, Key Vault) turn public network access off
   and use private endpoints (D11), so the adopter's pipeline must run
   inside the network to reach Azure state and Key Vault.
-- **S3 buckets accept requests only through the VPC's S3 endpoint.** A
-  bucket policy on every bucket the catalog creates (state, backups,
-  evidence, flow logs) denies requests whose `aws:SourceVpce` isn't the
-  network component's S3 gateway endpoint, except from AWS services that
-  write to it (flow logs, CloudTrail) and the break-glass role. The
-  gateway endpoint is free, and the adopter's pipeline already runs inside
-  the network to reach the private cluster API. The state bucket exists
-  before the network, so it gets the policy on a second apply once
-  `aws/network` is up, as the bootstrap already re-applies it to migrate
-  state (`docs/bootstrap.md`).
+- **S3 buckets accept requests only through the adopter's own VPC
+  endpoints.** A bucket policy on every bucket the catalog creates (state,
+  backups, evidence, flow logs, and their replicas) denies requests whose
+  `aws:VpceAccount` isn't the adopter's account, so any S3 endpoint the
+  adopter owns works: the network component's gateway endpoint in each
+  region, and a DR network rebuilt in another region (D12) with no policy
+  change. Three principals are exempt: AWS services that write to the
+  bucket (`aws:PrincipalIsAWSService`, for flow logs and CloudTrail), the
+  replication role (by `aws:PrincipalArn`, since S3 replicates from outside
+  any VPC; AWS's replication guide, checked 2026-12-16) and the break-glass
+  role. The gateway endpoint is free, and the adopter's pipeline already
+  runs inside the network to reach the private cluster API. The state
+  bucket exists before any network, so the pipeline has no endpoint to use
+  yet; the bucket gets the policy on a second apply once `aws/network` is
+  up, as the bootstrap already re-applies it (`docs/bootstrap.md`).
 - **GCS stays reachable with credentials only.** Restricting it to the
   network needs VPC Service Controls, which need a Google Cloud
   organization; a single-project adopter may not have one. GCS buckets
@@ -1240,7 +1261,7 @@ detail is in [`docs/networking.md`](../networking.md#no-public-interfaces).
 - **Enforced at two layers.** Plan rules fail any public endpoint,
   internet-facing load balancer, external Gateway class, public IP other
   than NAT's, public storage or Key Vault access, an S3 bucket without the
-  VPC endpoint condition, and Gateway listeners
+  `aws:VpceAccount` condition and its exemptions, and Gateway listeners
   without TLS 1.2 or later. Gatekeeper denies `Ingress` objects,
   `LoadBalancer` and `NodePort` Services, Gateways outside the catalog's
   namespace, and routes that attach to anything else.
@@ -1755,7 +1776,7 @@ bucket and the evidence buckets.
 
 ## Implementation plan (one PR each)
 
-1. **Foundations** (`refactor!`):
+1. **Foundations** (`feat!`, D8):
    - the new layout;
    - the `versions.tf` + `opentofu.tofu` convention and its lint;
    - Dependabot configuration, the two rulesets (required checks with no

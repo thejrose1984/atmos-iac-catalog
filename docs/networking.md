@@ -101,11 +101,14 @@ Private Link Service or GCP Private Service Connect.
 S3 Block Public Access on every bucket, no `allUsers` or
 `allAuthenticatedUsers` on GCS, and blob public access off on Azure.
 
-- **AWS:** every bucket the catalog creates has a bucket policy that denies
-  requests not coming through the network component's S3 gateway endpoint
-  (`aws:SourceVpce`), except from AWS services that write to it (flow
-  logs, CloudTrail) and the break-glass role. The state bucket gets the
-  policy on a second apply, once `aws/network` exists (ADR D14).
+- **AWS:** every bucket the catalog creates, replicas included, has a
+  bucket policy that denies requests not coming through a VPC endpoint the
+  adopter's account owns (`aws:VpceAccount`), so the gateway endpoint in
+  each region and a DR network rebuilt elsewhere both work. AWS services
+  that write to the bucket (flow logs, CloudTrail), the replication role and
+  the break-glass role are exempt; S3 replication calls come from outside
+  any VPC. The state bucket gets the policy on a second apply, once
+  `aws/network` exists (ADR D14).
 - **Azure:** storage accounts and Key Vaults turn public network access off
   and use private endpoints.
 - **GCP:** GCS is reachable with credentials only, because restricting it
@@ -118,9 +121,9 @@ S3 Block Public Access on every bucket, no `allUsers` or
 - **Plan rules:** a public cluster endpoint, GKE's DNS-based endpoint, an
   internet-facing ALB or NLB, a public load balancer frontend, GKE's
   external Gateway classes, a public IP on anything but a NAT gateway,
-  storage or Key Vault public access, an S3 bucket without the VPC endpoint
-  condition, and a Gateway listener without TLS
-  1.2 or later.
+  storage or Key Vault public access, an S3 bucket without the
+  `aws:VpceAccount` condition and its exemptions, and a Gateway listener
+  without TLS 1.2 or later.
 - **Gatekeeper:** `Ingress` objects, `LoadBalancer` Services (Gateways
   create their own), `NodePort` Services, Gateways outside the catalog's
   namespace, and routes that attach to anything else.

@@ -673,9 +673,9 @@ own pipelines, in their fork or their own repo (D1).
   emulator;
 - trigger on `pull_request_target`, merge PRs or turn on auto-merge (D10),
   grant write permissions (except, in `ai-review.yml`,
-  `pull-requests: write` on its review job and `contents: write` only on
-  its `resolve` job, D10), or mint a GitHub App token outside
-  `release-please.yml` (D10);
+  `pull-requests: write` on its review job, and `contents: write` and
+  `pull-requests: write` only on its `resolve` job, D10), or mint a
+  GitHub App token outside `release-please.yml` (D10);
 - reference an action by tag or branch instead of a full commit SHA (the
   repository's `sha_pinning_required` setting is on too), or lack a
   top-level `permissions:` block.
@@ -950,8 +950,8 @@ bypass. To make up for the missing second person:
   threads, after checking each is an open bot thread on that PR. GitHub
   refuses to resolve a thread without `contents: write` (undocumented;
   checked 2026-12-16 in the workflow's own runs), so the D7 rule allows
-  that permission in this one job, which checks out nothing and runs no
-  Claude or PR code. The review job keeps `contents: read`.
+  it, with `pull-requests: write`, in this one job, which checks out
+  nothing and runs no Claude or PR code. The review job keeps `contents: read`.
   The token isn't a cloud credential, so the no-live-accounts rule is
   unaffected. Another reviewer, such as a GitHub App, can replace it under
   the same rules.
@@ -1437,8 +1437,8 @@ as in D6):
   runs, so tag-only references are never denied, and it rewrites
   Deployment and CronJob specs, which a GitOps or Terraform diff then
   fights. Its mutators also fail closed in every namespace but
-  `gatekeeper-system` and `kube-system`, so with it on, a Ratify outage
-  blocks pods even where no Ratify constraint applies
+  `gatekeeper-system`, `kube-system` and `dapr-system`, so with it on, a
+  Ratify outage blocks pods even where no Ratify constraint applies
   ([evidence](0001-evidence.md#ratify-with-gatekeeper-on-floci-2026-12-15)).
 - **Images must be signed by a key the stack trusts.** `image_signing` (D3)
   lists the verifiers and their public keys or certificates, never a

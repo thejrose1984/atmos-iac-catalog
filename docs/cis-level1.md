@@ -57,8 +57,9 @@ The section numbers are those the three benchmarks share.
   like everything else. Gatekeeper denies a namespace whose `enforce` label
   is missing or below `restricted`, unless it is listed in
   `compliance/exceptions.yaml` (of the catalog's workload namespaces,
-  only `velero`, at `baseline`; system and agent namespaces are listed
-  there too, D6). Its
+  only `velero`, at `baseline`; system namespaces are listed there too,
+  and the adopter's agent namespaces in
+  `compliance/exceptions.d/<adopter>.yaml`, D1, D6). Its
   audit reports any namespace that lacks the network policies.
 - **RBAC rules.** Gatekeeper denies bindings to `system:anonymous`,
   `system:unauthenticated` and `system:authenticated`, and to

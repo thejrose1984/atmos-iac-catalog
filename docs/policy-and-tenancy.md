@@ -36,7 +36,8 @@ that contradicts D6 needs a new ADR.
   `validatingWebhookFailurePolicy: Fail` and run Gatekeeper with at least
   three replicas spread across zones and a PodDisruptionBudget.
   `kube-system`, `gatekeeper-system` and the platform agents' namespaces,
-  each listed in `compliance/exceptions.yaml`, are excluded, so the
+  each listed in the exceptions files (the adopter's agents in
+  `compliance/exceptions.d/<adopter>.yaml`, ADR D1), are excluded, so the
   cluster and Gatekeeper itself can always recover, and webhook errors
   raise an alert (ADR D15). Other stacks keep the default.
   On AKS Automatic the Azure Policy add-on manages its own Gatekeeper,
@@ -140,8 +141,10 @@ that contradicts D6 needs a new ADR.
   own entry (ADR D7). No other catalog workload namespace is exempt. Platform system
   namespaces, `gatekeeper-system` and the adopter's agent namespaces (ADR
   D15) are exempt too, each as its own entry with an owner and the
-  controls it skips; Gatekeeper, Pod Security and the signature check take
-  their exclusions only from that file.
+  controls it skips, the adopter's agent namespaces in
+  `compliance/exceptions.d/<adopter>.yaml` (ADR D1); Gatekeeper, Pod
+  Security and the signature check take their exclusions only from those
+  files.
 - **Accepted gaps go in `compliance/exceptions.yaml`** (the catalog's) or
   `compliance/exceptions.d/<adopter>.yaml` (an adopter's, ADR D1), with an owner,
   the controls affected and an expiry date of at most one year. A CI rule

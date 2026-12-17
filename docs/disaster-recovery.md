@@ -345,7 +345,8 @@ runner instead (ADR D7). The order:
 2. **Turn off deletion protection** with a reviewed change that sets
    `deletion_protection: false` on the stack, which also removes the AKS
    `CanNotDelete` lock. SOC 2 stacks require `true`, so the change carries
-   an entry in `compliance/exceptions.yaml` with an owner and an expiry.
+   an entry in the adopter's `compliance/exceptions.d/<adopter>.yaml` (ADR
+   D1) with an owner and an expiry.
 3. **Empty the cluster, then destroy it and its network.** First delete
    the workload namespaces and the Gateways, so the CSI driver deletes the
    volumes and the controllers delete the internal load balancers. On EKS

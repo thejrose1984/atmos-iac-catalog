@@ -64,7 +64,8 @@ with `cosign` or `notation` before a digest is added; where it doesn't, the
 digest is reviewed in the bump PR. An adopter who mirrors them may instead
 re-sign them with its own key. The platforms' system namespaces
 (`kube-system` and the platform agents' namespaces) are excluded, each
-listed in `compliance/exceptions.yaml` (ADR D6).
+listed in `compliance/exceptions.yaml` or, for the adopter's agents, in
+`compliance/exceptions.d/<adopter>.yaml` (ADR D1, D6).
 
 ## Ratify's availability
 

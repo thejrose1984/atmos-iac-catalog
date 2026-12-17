@@ -643,10 +643,12 @@ Choices inside D6:
   `privileged` for the node agent's file-system backup (D7), as its own
   entry. Platform system namespaces (such as
   `kube-system`), `gatekeeper-system` and the adopter's agent namespaces
-  (D15) are exempt too, and each is an entry in the exceptions file with an
-  owner and the controls it skips. Gatekeeper, Pod Security and the
-  signature check (D16) take their exclusions only from that file, so no
-  namespace is exempt without a reviewed entry. Each platform's system
+  (D15) are exempt too, each an entry with an owner and the controls it
+  skips: the catalog's namespaces in `compliance/exceptions.yaml`, the
+  adopter's agent namespaces in `compliance/exceptions.d/<adopter>.yaml`
+  (D1). Gatekeeper, Pod Security and the signature check (D16) take their
+  exclusions only from those files, so no namespace is exempt without a
+  reviewed entry. Each platform's system
   namespaces are confirmed at first deployment (D12).
 - **Accepted gaps go in `compliance/exceptions.yaml`** (the catalog's) or
   `compliance/exceptions.d/<adopter>.yaml` (an adopter's, D1), with an owner,
@@ -953,6 +955,9 @@ bypass. To make up for the missing second person:
   checked 2026-12-16 in the workflow's own runs), so the D7 rule allows
   it, with `pull-requests: write`, in this one job, which checks out
   nothing and runs no Claude or PR code. The review job keeps `contents: read`.
+  Until the rulesets are on, that job's token could push to `main`, like
+  the release-please token above; the job runs only its fixed script, and
+  a change to it is a change to `.github/`, which code owners cover.
   The token isn't a cloud credential, so the no-live-accounts rule is
   unaffected. Another reviewer, such as a GitHub App, can replace it under
   the same rules.
@@ -1350,8 +1355,8 @@ catalog doesn't do. The `soc2` profile requires `threat_detection` and
 `image_scanning` (D3) to name the services, and a stack rule fails a SOC 2
 stack that leaves either empty. The cluster components work alongside the
 threat-detection agents, whose namespaces get the exemptions they need as
-entries in `compliance/exceptions.yaml` (D6). Trivy still scans the
-catalog's own images (D10).
+entries in the adopter's `compliance/exceptions.d/<adopter>.yaml` (D1,
+D6). Trivy still scans the catalog's own images (D10).
 
 **Application logs are the adopter's.** Where container logs go, their
 retention and their encryption are the adopter's; the adopter guide lists

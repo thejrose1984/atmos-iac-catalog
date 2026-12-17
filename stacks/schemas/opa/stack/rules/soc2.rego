@@ -48,9 +48,18 @@ named(name) if {
 	trim_space(vars[name]) != ""
 }
 
-configured(name) if {
-	is_object(vars[name])
-	count(vars[name]) > 0
+# Every verifier lists at least one key or certificate, such as
+# {cosign: {keys: [...]}, notation: {certificates: [...]}} (D16).
+signing_configured if {
+	count(vars.image_signing) > 0
+	every _, verifier in vars.image_signing { trusts_something(verifier) }
+}
+
+trusts_something(verifier) if {
+	some field in ["keys", "certificates"]
+	is_array(verifier[field])
+	some item in verifier[field]
+	trim_space(item) != ""
 }
 
 # METADATA
@@ -178,7 +187,7 @@ deny contains "soc2: image_scanning must name the scanner in use (D15)" if {
 #   controls: [CC6.8, image-signing]
 deny contains "soc2: image_signing must list the verifiers and their public keys or certificates (D16)" if {
 	applies
-	not configured("image_signing")
+	not signing_configured
 }
 
 # METADATA

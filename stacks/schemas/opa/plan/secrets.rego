@@ -43,7 +43,21 @@ stored(change, path) if {
 	object.get(change, array.concat(["after_unknown"], array.slice(path, 0, i)), false) == true
 }
 
-dotted(path) := concat(".", [sprintf("%v", [p]) | some p in path])
+# A path as Terraform writes it, so that two paths never look the same:
+# `input.a[0]`, and `input["a.b"]` for a key that isn't an identifier.
+dotted(path) := trim_prefix(concat("", [step(p) | some p in path]), ".")
+
+step(p) := sprintf("[%d]", [p]) if is_number(p)
+
+step(p) := sprintf(".%s", [p]) if {
+	is_string(p)
+	regex.match(`^[A-Za-z_][A-Za-z0-9_-]*$`, p)
+}
+
+step(p) := sprintf("[%s]", [json.marshal(p)]) if {
+	is_string(p)
+	not regex.match(`^[A-Za-z_][A-Za-z0-9_-]*$`, p)
+}
 
 found contains [rc.address, dotted(path)] if {
 	some rc in kept
@@ -58,20 +72,52 @@ found contains [rc.address, attribute] if {
 	stored(rc.change, [attribute])
 }
 
-# Data sources read during the plan are already in its copy of the state.
-modules contains module if {
-	walk(object.get(input.plan, ["prior_state", "values", "root_module"], {}), [_, module])
-	is_object(module)
-	is_array(object.get(module, "resources", null))
+# The plan's copy of the state. It holds data sources already read, and managed
+# resources the plan doesn't mention, which stay as they are: all of them in a
+# refresh-only plan, the untargeted ones with -target (both engines).
+prior_resources contains r if {
+	walk(object.get(input.plan, ["prior_state", "values", "root_module"], {}), [path, module])
+	is_module(path)
+	some r in module.resources
+}
+
+# root_module, or child_modules[n] at any depth; never a value that looks like
+# a module.
+is_module(path) if {
+	every i, p in path { module_step(i, p) }
+}
+
+module_step(i, "child_modules") if i % 2 == 0
+
+module_step(i, p) if {
+	i % 2 == 1
+	is_number(p)
+}
+
+changed := {rc.address | some rc in resource_changes}
+
+staying contains r if {
+	some r in prior_resources
+	r.mode == "data"
+}
+
+staying contains r if {
+	some r in prior_resources
+	r.mode == "managed"
+	not r.address in changed
 }
 
 found contains [r.address, dotted(path)] if {
-	some module in modules
-	some r in module.resources
-	r.mode == "data"
+	some r in staying
 	walk(object.get(r, "sensitive_values", {}), [path, marked])
 	marked == true
 	not object.get(r.values, path, null) in empty_values
+}
+
+found contains [r.address, attribute] if {
+	some r in staying
+	some attribute in secret_attributes[r.type]
+	not object.get(r.values, attribute, null) in empty_values
 }
 
 # State stores outputs too, even those marked sensitive.

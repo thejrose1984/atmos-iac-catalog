@@ -76,3 +76,26 @@ test_bad_list_items_fail if {
 		one_failure([object.union(secret, {"compensating_controls": items})], "compensating_controls is missing")
 	}
 }
+
+raw(content) := object.union(doc([]), {"files": [{"path": "f.yaml", "content": content}]})
+
+test_entries_that_are_not_maps_fail if {
+	every item in ["null", "x", "3", "true", "[a]"] {
+		msgs := exceptions.deny with input as raw(sprintf("exceptions: [%s]\n", [item]))
+		msgs == {"f.yaml: entry 1 must be a map of fields"}
+	}
+}
+
+test_duplicate_keys_fail if {
+	entry := "{id: a, kind: gap, owner: \"@a\", controls: [backups], created: 2026-12-17, expires: 2027-01-31, reason: why"
+	count(exceptions.deny) == 0 with input as raw(sprintf("# expires: in a comment\nexceptions:\n  - %s}\n", [entry]))
+	every content in [
+		sprintf("exceptions:\n  - %s, expires: 2027-02-01}\n", [entry]),
+		sprintf("exceptions:\n  - %s}\nexceptions: []\n", [entry]),
+		sprintf("exceptions: []\n\"exceptions\":\n  - %s}\n", [entry]),
+	] {
+		msgs := exceptions.deny with input as raw(content)
+		some m in msgs
+		contains(m, "remove the duplicate key")
+	}
+}

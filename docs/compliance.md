@@ -9,20 +9,21 @@ compliant, and an adopter's auditor judges the mapping.
 
 - **stack**: checked on the stack configuration. The cluster rules apply to
   stacks that import `mixins/compliance/soc2`.
-- **plan**: checked on the engine's plan.
+- **plan**: a rule on the engine's plan exists. CI runs it on the test fixtures
+  until the components arrive; see the last column.
 - **ci**: checked on this repository in CI.
 - **—**: no rule yet; the last column says what is planned.
 
 | Control | What it does | SOC 2 | CIS section | AWS | Azure | GCP | Still to come |
 |---|---|---|---|---|---|---|---|
-| `control-enforcement` | Policy runs on every stack and plan, and can't be switched off unnoticed | CC5.2 |  | stack, plan, ci | stack, plan, ci | stack, plan, ci |  |
+| `control-enforcement` | Policy runs on every stack and on component plans, and can't be switched off unnoticed | CC5.2 |  | stack, plan, ci | stack, plan, ci | stack, plan, ci | plan policy on every component's plan in CI (PRs 3-5); today only on the test fixtures |
 | `exception-management` | Accepted gaps have an owner, a reason and an expiry | CC5.2 |  | ci | ci | ci |  |
 | `cluster-identity` | Cluster access only through cloud identities; local accounts off | CC6.1 | 4.1, 5.5, 5.8 | stack | stack | stack | plan rules (PRs 3-5) |
 | `secrets-encryption` | Kubernetes Secrets encrypted with a customer-managed key | CC6.1 | 4.4 | stack | stack | stack | plan rules (PRs 3-5) |
 | `disk-encryption` | Node disks and volumes encrypted with a customer-managed key | CC6.1, C1.1 |  | stack | stack | stack | plan rules (PRs 3-5) |
 | `key-rotation` | Customer-managed keys rotate at least yearly | CC6.1 |  | stack | stack | stack | plan rules (PRs 3-5) |
 | `key-recovery` | Keys get the longest recovery window the cloud allows | CC6.1, A1.2 |  | — | — | — | plan rules (PRs 3-5) |
-| `no-secrets-in-state` | No secret values in stack configuration, plans or state | CC6.1 | 4.4 | stack, plan | stack, plan | stack, plan |  |
+| `no-secrets-in-state` | No secret values in stack configuration, plans or state | CC6.1 | 4.4 | stack, plan | stack, plan | stack, plan | plan policy on every component's plan in CI (PRs 3-5); today only on the test fixtures |
 | `state-protection` | Remote state encrypted, versioned and restricted | CC6.1, A1.2 |  | — | — | — | stack and plan rules (PRs 3-5) |
 | `workload-identity` | Each workload has its own cloud identity | CC6.1, CC6.3 | 5.2 | — | — | — | plan rules (PRs 3-5) |
 | `namespace-access` | Each namespace has an owner group and its own secrets identity | CC6.2, CC6.3 | 4.1 | — | — | — | plan and runtime rules (PRs 3-6) |
@@ -51,9 +52,10 @@ compliant, and an adopter's auditor judges the mapping.
 
 ## Criteria
 
-`catalog`: the catalog meets the technical part. `shared`: it supplies the
-mechanism, and the adopter the people, process or decision. Criteria not
-listed are entirely the adopter's.
+Scope says who is responsible, not what is enforced today; the table above shows
+that. `catalog`: the catalog, for the technical part. `shared`: the catalog for
+the mechanism, and the adopter for the people, process or decision. Criteria
+not listed are entirely the adopter's.
 
 | Criterion | Subject | Scope | Controls |
 |---|---|---|---|

@@ -48,3 +48,11 @@ test_each_malformed_field_fails if {
 		contains(m, "needs a kebab-case id")
 	}
 }
+
+test_control_that_is_not_a_map_fails if {
+	every item in [null, "x", 3, []] {
+		msgs := controls.deny with input as doc([item], [])
+		some m in msgs
+		contains(m, "needs a kebab-case id")
+	}
+}

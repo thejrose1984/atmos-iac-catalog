@@ -60,7 +60,7 @@ test_secret_attribute_without_a_mark_fails if {
 }
 
 test_nested_value_fails if {
-	secrets.deny == {msg("terraform_data.t", "input.a.0")} with input as doc({"resource_changes": [{
+	secrets.deny == {msg("terraform_data.t", "input.a[0]")} with input as doc({"resource_changes": [{
 		"address": "terraform_data.t", "mode": "managed", "type": "terraform_data",
 		"change": {
 			"actions": ["create"], "after": {"input": {"a": ["x"], "b": "ok"}},
@@ -80,7 +80,6 @@ test_value_inside_unknown_block_fails if {
 test_data_source_fails if {
 	secrets.deny == {msg("module.m.data.x.y", "value")} with input as doc({"prior_state": {"values": {"root_module": {"child_modules": [{"resources": [
 		{"address": "module.m.data.x.y", "mode": "data", "values": {"value": "x", "other": null}, "sensitive_values": {"value": true, "other": true}},
-		{"address": "module.m.x.y", "mode": "managed", "values": {"value": "x"}, "sensitive_values": {"value": true}},
 	]}]}}}})
 }
 
@@ -122,4 +121,44 @@ test_empty_plan_passes if count(secrets.deny) == 0 with input as doc({})
 test_message_never_shows_the_value if {
 	msgs := secrets.deny with input as doc(version(object.union(unset, {"secret_string": "hunter2"}), {}))
 	every m in msgs { not contains(m, "hunter2") }
+}
+
+prior(resources, changes) := doc({
+	"prior_state": {"values": {"root_module": {"resources": resources}}},
+	"resource_changes": changes,
+})
+
+password := {
+	"address": "random_password.p", "mode": "managed", "type": "random_password",
+	"values": {"result": "x", "bcrypt_hash": null, "length": 12}, "sensitive_values": {"result": true, "bcrypt_hash": true},
+}
+
+# Refresh-only and -target plans leave these out of resource_changes.
+test_managed_resource_the_plan_leaves_alone_fails if {
+	secrets.deny == {msg("random_password.p", "result")} with input as prior([password], [])
+	secrets.deny == {msg("random_password.p", "result")} with input as prior([object.union(object.remove(password, ["sensitive_values"]), {"sensitive_values": {}})], [])
+}
+
+test_resource_the_plan_removes_passes if {
+	count(secrets.deny) == 0 with input as prior([password], [{
+		"address": "random_password.p", "mode": "managed", "type": "random_password",
+		"change": {"actions": ["delete"], "after": null, "after_unknown": {}, "after_sensitive": false},
+	}])
+}
+
+test_value_that_looks_like_a_module_passes if {
+	count(secrets.deny) == 0 with input as prior(
+		[{
+			"address": "terraform_data.t", "mode": "managed", "type": "terraform_data", "sensitive_values": {},
+			"values": {"input": {"resources": [{"address": "x.y", "mode": "data", "values": {"value": "x"}, "sensitive_values": {"value": true}}]}},
+		}],
+		[],
+	)
+}
+
+test_paths_stay_distinct if {
+	secrets.dotted(["input", "a", "b"]) == "input.a.b"
+	secrets.dotted(["input", "a.b"]) == `input["a.b"]`
+	secrets.dotted(["input", "a", 0]) == "input.a[0]"
+	secrets.dotted(["input", "a", "0"]) == `input.a["0"]`
 }

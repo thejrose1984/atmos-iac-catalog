@@ -25,14 +25,18 @@ gets, or `mixins/compliance/soc2`, which includes it, for the SOC 2 profile.
 Atmos then refuses a plan or apply that breaks a rule.
 
 **Checking a plan.** Give the rules the plan as JSON, from either engine, and
-the component's path:
+the component's path under `components/terraform/` (such as `aws/eks`), which is
+what exceptions name; the stack's name for the component can differ. The file
+holds the plan's values in clear text, so keep it in a private directory and
+delete it afterwards:
 
 ```bash
-atmos terraform generate planfile <component> -s <stack> --format json --file /tmp/plan.json
-./scripts/policy.sh plan aws/eks /tmp/plan.json
+dir=$(mktemp -d)
+atmos terraform generate planfile <component> -s <stack> --format json --file "$dir/plan.json"
+./scripts/policy.sh plan <component-path> "$dir/plan.json"
+rm -rf "${dir:?}"
 ```
 
-The file holds the plan's values in clear text, so delete it afterwards.
 `atmos catalog test` runs this on two fixtures on both engines: one that writes
 a password through a write-only attribute, which passes, and one that passes it
 in plain text, which must be refused.

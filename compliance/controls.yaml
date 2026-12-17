@@ -8,8 +8,9 @@
 # `planned` says what is still to come for a control, by PR in ADR 0001's plan.
 # A control with no rule must have it.
 
-# scope: `catalog` meets the criterion's technical part; `shared` supplies the
-# mechanism, and the adopter the people, process or decision. Criteria that are
+# scope: who is responsible, not what is enforced today. `catalog`: the catalog,
+# for the criterion's technical part; `shared`: the catalog for the mechanism,
+# and the adopter for the people, process or decision. Criteria that are
 # entirely the adopter's aren't listed.
 criteria:
   CC5.2: {title: "Technology controls", scope: shared}
@@ -31,9 +32,10 @@ criteria:
 
 controls:
   - id: control-enforcement
-    title: Policy runs on every stack and plan, and can't be switched off unnoticed
+    title: Policy runs on every stack and on component plans, and can't be switched off unnoticed
     criteria: [CC5.2]
     decisions: [D6]
+    planned: plan policy on every component's plan in CI (PRs 3-5); today only on the test fixtures
   - id: exception-management
     title: Accepted gaps have an owner, a reason and an expiry
     criteria: [CC5.2]
@@ -70,6 +72,7 @@ controls:
     criteria: [CC6.1]
     decisions: [D17]
     cis: ["4.4"]
+    planned: plan policy on every component's plan in CI (PRs 3-5); today only on the test fixtures
   - id: state-protection
     title: Remote state encrypted, versioned and restricted
     criteria: [CC6.1, A1.2]

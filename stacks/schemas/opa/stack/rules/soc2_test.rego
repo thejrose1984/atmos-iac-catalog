@@ -34,7 +34,11 @@ bad := {
 	"disk_encryption_cmk": [false], "deletion_protection": [false],
 	"alert_destination": ["", "  "], "threat_detection": [""],
 	"audit_log_export": [""], "image_scanning": ["", null],
-	"image_signing": [{}, "cosign"], "zone_count": [2, "3"],
+	"image_signing": [
+		{}, "cosign", {"cosign": {}}, {"cosign": {"keys": []}}, {"cosign": {"keys": [" "]}},
+		{"cosign": {"keys": ["release.pub"]}, "notation": {"certificates": []}},
+	],
+	"zone_count": [2, "3"],
 	"backup": [{"enabled": false}, {}],
 }
 

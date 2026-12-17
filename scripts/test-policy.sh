@@ -98,5 +98,19 @@ for i in "${!pids[@]}"; do
   wait "${pids[$i]}" || failures=$((failures + 1))
   cat "$root/${names[$i]}.log"
 done
+
+# policy.sh must stop on what it can't read, and keep the last good document.
+t="$root/broken"; mkdir -p "$t/scripts" "$t/docs" "$t/stacks" "$t/compliance/exceptions.d"
+cp "$repo/scripts/policy.sh" "$t/scripts/"; cp -R "$repo/stacks/schemas" "$t/stacks/"
+cp "$repo"/compliance/*.yaml "$t/compliance/"; echo keep >"$t/docs/compliance.md"; cd "$t"
+mkdir compliance/exceptions.d/a.yaml # a directory, so reading it fails even as root
+echo 'exceptions: []' >compliance/exceptions.d/b.yaml
+if ./scripts/policy.sh exceptions >out.log 2>&1; then echo "FAIL unreadable exceptions file passed"; failures=$((failures + 1))
+else echo "ok   unreadable-exceptions-file"; fi
+echo 'not rego' >>stacks/schemas/opa/stack/main.rego
+if ./scripts/policy.sh matrix --write >out.log 2>&1 || [[ $(cat docs/compliance.md) != keep ]]; then
+  echo "FAIL broken rules overwrote docs/compliance.md or passed"; failures=$((failures + 1))
+else echo "ok   matrix-keeps-document"; fi
+
 [[ $failures -eq 0 ]] || { echo "$failures policy test(s) failed"; exit 1; }
-echo "All ${#pids[@]} policy tests passed"
+echo "All $((${#pids[@]} + 2)) policy tests passed"

@@ -31,8 +31,12 @@ deny contains msg if {
 deny contains msg if {
 	some c in input.controls.controls
 	not well_formed(c)
-	msg := sprintf("control %v needs a kebab-case id, title, criteria and decisions, and no unknown fields", [object.get(c, "id", "?")])
+	msg := sprintf("control %s needs a kebab-case id, title, criteria and decisions, and no unknown fields", [json.marshal(name(c))])
 }
+
+name(c) := object.get(c, "id", c) if is_object(c)
+
+name(c) := c if not is_object(c)
 
 well_formed(c) if {
 	regex.match(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`, c.id)

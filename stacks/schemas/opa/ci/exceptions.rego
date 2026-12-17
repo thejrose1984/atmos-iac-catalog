@@ -12,6 +12,7 @@ parsed := {f.path: yaml.unmarshal(f.content) | some f in input.files}
 entries contains {"path": path, "n": n, "e": e} if {
 	some path, doc in parsed
 	some n, e in doc.exceptions
+	is_object(e)
 }
 
 # A rule of its own: a failed lookup nested inside `not` would drop the whole
@@ -59,6 +60,41 @@ deny contains msg if {
 	some f in input.files
 	not readable(f.path)
 	msg := sprintf("%s: needs a top-level `exceptions` list", [f.path])
+}
+
+# METADATA
+# title: Exceptions are maps
+# custom:
+#   controls: [CC5.2, exception-management]
+deny contains msg if {
+	some path, doc in parsed
+	some n, e in doc.exceptions
+	not is_object(e)
+	msg := sprintf("%s: entry %d must be a map of fields", [path, n + 1])
+}
+
+# YAML keeps the last of two equal keys without an error, so an entry could
+# look different from what is enforced. OPA can't see the duplicate, so count
+# each key in the text and compare it with what was parsed.
+written(content, name) := count(regex.find_n(
+	sprintf(`(?m)(^|[\s{,])["']?%s["']?\s*:(\s|$)`, [name]),
+	regex.replace(content, `(?m)^\s*#.*$`, ""), -1,
+))
+
+kept(_, "exceptions") := 1
+
+kept(path, name) := count([1 | some x in entries; x.path == path; name in object.keys(x.e)]) if name != "exceptions"
+
+# METADATA
+# title: Exceptions files have no duplicate keys
+# custom:
+#   controls: [CC5.2, exception-management]
+deny contains msg if {
+	some f in input.files
+	readable(f.path)
+	some name in (({"exceptions"} | common) | union({fields | some fields in kinds}))
+	written(f.content, name) != kept(f.path, name)
+	msg := sprintf("%s: `%s:` is written %d times but read %d times; remove the duplicate key, or reword text that contains it", [f.path, name, written(f.content, name), kept(f.path, name)])
 }
 
 # METADATA

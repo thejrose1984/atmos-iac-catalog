@@ -61,3 +61,8 @@ test_message_never_shows_the_value if {
 	some m in msgs
 	startswith(m, "vars.db.password ")
 }
+
+test_number_under_secret_name_fails if {
+	fails({"vars": {"db_password": 123456}})
+	count(secrets.deny) == 0 with input as {"vars": {"zone_count": 3, "rotate_password": false}}
+}

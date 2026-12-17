@@ -24,12 +24,16 @@ secret_values := {
 	"a JSON Web Token": `\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.`,
 }
 
-strings_in contains [path, value] if {
+# Strings, and numbers as text: YAML reads an unquoted 123456 as a number.
+strings_in contains [path, text(value)] if {
 	some section in sections
 	walk(object.get(input, section, {}), [rest, value])
-	is_string(value)
 	path := array.concat([section], rest)
 }
+
+text(value) := value if is_string(value)
+
+text(value) := sprintf("%v", [value]) if is_number(value)
 
 # The nearest name above a value: for a list item, the list's.
 name_of(path) := [p | some p in path; is_string(p)][count([p | some p in path; is_string(p)]) - 1]

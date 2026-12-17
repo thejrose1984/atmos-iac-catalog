@@ -53,7 +53,11 @@ uncited() {
   done | jq -R . | jq -s .
 }
 
+# Each step returns on failure: `set -e` doesn't reach into "$(matrix)".
 matrix() {
+  local controls cited
+  controls=$(to_json compliance/controls.yaml) && [[ -n "$controls" ]] || return 1
+  cited=$(rules) && [[ -n "$cited" ]] || return 1
   cat <<'MD'
 # Compliance coverage
 
@@ -66,20 +70,21 @@ compliant, and an adopter's auditor judges the mapping.
 
 - **stack**: checked on the stack configuration. The cluster rules apply to
   stacks that import `mixins/compliance/soc2`.
-- **plan**: checked on the engine's plan.
+- **plan**: a rule on the engine's plan exists. CI runs it on the test fixtures
+  until the components arrive; see the last column.
 - **ci**: checked on this repository in CI.
 - **—**: no rule yet; the last column says what is planned.
 
 | Control | What it does | SOC 2 | CIS section | AWS | Azure | GCP | Still to come |
 |---|---|---|---|---|---|---|---|
 MD
-  jq -rn --argjson c "$(to_json compliance/controls.yaml)" --argjson r "$(rules)" '
+  jq -rn --argjson c "$controls" --argjson r "$cited" '
     def cell($id; $cloud): [$r[] | select((.controls | index($id)) and (.clouds | index($cloud))) | .layer] | unique
       | sort_by({stack: 0, plan: 1, runtime: 2, ci: 3}[.]) | if length == 0 then "—" else join(", ") end;
     $c.controls[] | .id as $id |
-    "| `\($id)` | \(.title) | \(.criteria | join(", ")) | \(.cis // [] | join(", ")) | \(cell($id; "aws")) | \(cell($id; "azure")) | \(cell($id; "gcp")) | \(.planned // "") |"'
-  printf '\n## Criteria\n\n`catalog`: the catalog meets the technical part. `shared`: it supplies the\nmechanism, and the adopter the people, process or decision. Criteria not\nlisted are entirely the adopter'"'"'s.\n\n| Criterion | Subject | Scope | Controls |\n|---|---|---|---|\n'
-  jq -rn --argjson c "$(to_json compliance/controls.yaml)" '
+    "| `\($id)` | \(.title) | \(.criteria | join(", ")) | \(.cis // [] | join(", ")) | \(cell($id; "aws")) | \(cell($id; "azure")) | \(cell($id; "gcp")) | \(.planned // "") |"' || return 1
+  printf '\n## Criteria\n\nScope says who is responsible, not what is enforced today; the table above shows\nthat. `catalog`: the catalog, for the technical part. `shared`: the catalog for\nthe mechanism, and the adopter for the people, process or decision. Criteria\nnot listed are entirely the adopter'"'"'s.\n\n| Criterion | Subject | Scope | Controls |\n|---|---|---|---|\n'
+  jq -rn --argjson c "$controls" '
     $c.criteria | to_entries[] | .key as $k |
     "| \($k) | \(.value.title) | \(.value.scope) | \([$c.controls[] | select(.criteria | index($k)) | "`\(.id)`"] | join(", ")) |"'
 }
@@ -92,7 +97,7 @@ case "${1:-}" in
     deny "stack policy" data.ci.stacks.deny "$rego/ci/stacks.rego" "$rego/stack" <<<"$config"
     ;;
   exceptions)
-    files=$(exception_files | while read -r f; do jq -n --arg p "$f" --rawfile c "$f" '{path: $p, content: $c}'; done | jq -s .)
+    files=$(exception_files | while read -r f; do jq -n --arg p "$f" --rawfile c "$f" '{path: $p, content: $c}' || exit 1; done | jq -s .)
     jq -n --arg t "$(date -u +%F)" --argjson f "$files" --argjson c "$(to_json compliance/controls.yaml)" \
       '{today: $t, files: $f, controls: $c}' |
       deny "exceptions" data.ci.exceptions.deny "$rego/ci/exceptions.rego"
@@ -104,10 +109,12 @@ case "${1:-}" in
     ;;
   matrix)
     if [[ "${2:-}" == --check ]]; then
-      diff -u docs/compliance.md <(matrix) || { echo "FAIL docs/compliance.md is out of date; run: atmos catalog matrix"; exit 1; }
+      out=$(matrix) || { echo "FAIL could not generate the matrix"; exit 1; }
+      diff -u docs/compliance.md <(printf '%s\n' "$out") || { echo "FAIL docs/compliance.md is out of date; run: atmos catalog matrix"; exit 1; }
       echo "OK   docs/compliance.md"
     elif [[ "${2:-}" == --write ]]; then
-      out=$(matrix); printf '%s\n' "$out" >docs/compliance.md
+      out=$(matrix) || { echo "FAIL could not generate the matrix; docs/compliance.md is unchanged"; exit 1; }
+      printf '%s\n' "$out" >docs/compliance.md
       echo "wrote docs/compliance.md"
     else
       matrix
@@ -115,7 +122,7 @@ case "${1:-}" in
     ;;
   plan)
     [[ $# -eq 3 ]] || { echo "usage: $0 plan COMPONENT PLAN.json" >&2; exit 2; }
-    exceptions=$(exception_files | while read -r f; do to_json "$f"; done | jq -s '[.[].exceptions[]]')
+    exceptions=$(exception_files | while read -r f; do to_json "$f" || exit 1; done | jq -s '[.[].exceptions[]]')
     jq -n --arg c "$2" --arg t "$(date -u +%F)" --slurpfile p "$3" --argjson e "$exceptions" \
       '{component: $c, today: $t, plan: $p[0], exceptions: $e}' |
       deny "plan policy: $2" data.plan.secrets.deny "$rego/plan"

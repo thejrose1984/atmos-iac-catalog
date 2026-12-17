@@ -327,7 +327,12 @@ Rules:
   `account`, `account-map`, and the current `vpc` / `vpc-flow-logs-bucket` /
   `tfstate-backend`) become **legacy**. They keep override-file version pins, which
   Atmos writes from stack configuration (`stacks/catalog/versions/legacy.yaml`), with AWS raised to the latest stable major (D5); whether
-  existing deployments plan cleanly on it is checked in PR 1 (D8). New
+  existing deployments plan cleanly on it is checked in PR 1 (D8). Their
+  upstream tags are frozen: a tag changes only for a security fix, or if the
+  component stops working on the pinned engines or provider. Following
+  upstream's releases would mean adopting its newest design decisions in code
+  this ADR replaces. `upstream-drift` lists newer tags without counting them
+  as drift, so nothing alerts on an upstream security fix in them. New
   components never depend on them. ADR 0002 decides whether the Organization
   tier is rewritten or retired.
 - **Gatekeeper is not Terraform.** It's installed by an Atmos helmfile

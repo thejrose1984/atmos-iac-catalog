@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Drift detection for everything the catalog pins (ADR 0001, D5). Dependabot
-# covers GitHub Actions, catalog-owned provider floors and the emulator images;
-# this covers what it can't see:
+# covers GitHub Actions and catalog-owned provider floors; this covers what it
+# can't see:
 #
-#   1. upstream components: each components/terraform/*/component.yaml's exact
-#      `version:` against the newest tag of the repo in its `uri:`;
+#   1. legacy components, for information only: each
+#      components/terraform/*/component.yaml's `version:` next to the newest
+#      tag of the repo in its `uri:`. Their tags are frozen (D2), so a newer
+#      one is never counted as drift;
 #   2. tools: every exact pin in .tool-versions (the engines and every CLI)
 #      against the newest stable release of its upstream repo;
 #   3. Atmos: the image CI installs (the setup-atmos action's default) against
@@ -18,8 +20,9 @@
 #      behind.
 #
 # Read-only and auth-free (git ls-remote on public repos, the public Terraform
-# registry and Docker Hub APIs). Exits non-zero if anything is behind, so the scheduled run opens an
-# issue instead of hiding drift.
+# registry and Docker Hub APIs). Exits non-zero if anything but a legacy
+# component is behind, so the scheduled run opens an issue instead of hiding
+# drift.
 set -euo pipefail
 
 behind=0
@@ -70,7 +73,7 @@ tool_repo() {
   esac
 }
 
-echo "== Upstream components"
+echo "== Legacy components (tags frozen, ADR 0001 D2; not counted as drift)"
 printf '%-24s %-12s %-12s %s\n' "COMPONENT" "PINNED" "LATEST" "STATUS"
 printf '%-24s %-12s %-12s %s\n' "------------------------" "------------" "------------" "------"
 
@@ -82,7 +85,8 @@ for cy in components/terraform/*/component.yaml; do
   base=$(echo "$uri" | sed -E 's#\.git.*##')
   repo="https://${base}.git"
 
-  row "$name" "$pinned" "$(latest_tag "$repo")"
+  latest=$(latest_tag "$repo") || latest=""
+  printf '%-24s %-12s %-12s %s\n' "$name" "$pinned" "${latest:-?}" "frozen"
 done
 
 echo
@@ -136,7 +140,7 @@ fi
 
 echo
 if [[ $behind -ne 0 ]]; then
-  echo "Drift: $behind pin(s) behind. Components: bump component.yaml and run \`atmos catalog govcheck\`. Tools and Atmos: bump the pin (and every place check-versions.sh names) in its own PR. Emulator images: bump the tag and digest in stacks/catalog/emulator/ in its own PR. Providers: raise the floor in stacks/catalog/versions/legacy.yaml and every catalog-owned versions.tf together (docs/versions.md)."
+  echo "Drift: $behind pin(s) behind. Tools and Atmos: bump the pin (and every place check-versions.sh names) in its own PR. Emulator images: bump the tag and digest in stacks/catalog/emulator/ in its own PR. Providers: raise the floor in stacks/catalog/versions/legacy.yaml and every catalog-owned versions.tf together (docs/versions.md)."
   exit 1
 fi
-echo "All pins are current."
+echo "All watched pins are current."

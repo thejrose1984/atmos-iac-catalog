@@ -84,11 +84,13 @@ adopters resolve their own.
 4. **Drift**:
    [`scripts/check-upstream-versions.sh`](../scripts/check-upstream-versions.sh)
    (`atmos catalog drift`, and the scheduled `upstream-drift` workflow) opens an issue
-   when a legacy component's pinned tag, any `.tool-versions` pin or the Atmos
-   version falls behind its newest release, or a provider's newest minor is
+   when any `.tool-versions` pin or the Atmos version falls behind its newest
+   release, or a provider's newest minor is
    above the catalog's floor, or an emulator image in
    `stacks/catalog/emulator/` has a newer release. Dependabot covers GitHub
-   Actions and catalog-owned provider floors.
+   Actions and catalog-owned provider floors. The report also lists the legacy
+   components' newest upstream tags, but those pins are frozen (ADR 0001, D2)
+   and never count as drift.
 5. **Engines**: the `validate` workflow's `test-engines` job runs each engine on
    Atmos's `use` and on its floor: `atmos catalog test` (`atmos terraform test`
    and `lint` of the mocked fixture
@@ -99,6 +101,10 @@ adopters resolve their own.
 
 ## Upgrading
 
+- **A legacy component's upstream tag:** don't. The tags are frozen until the
+  component is replaced or retired (ADR 0001, D2). The exceptions are a
+  security fix, or a component that stops working on the pinned engines or
+  provider.
 - **A provider minor:** raise the constraint in every catalog-owned
   `versions.tf` and, for AWS, in `stacks/catalog/versions/legacy.yaml`, in one PR.
   The lint fails until they agree.

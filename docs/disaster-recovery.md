@@ -104,11 +104,21 @@ the non-root constraints (ADR D6):
   `container.managed.autopilotPrivilegedAdmission` organization policy
   (allowlist paths can change only from GKE 1.35), and then Backup for GKE
   for volume data. Each is an exception with an owner and an expiry.
-- **AKS Automatic:** the `velero` namespace stays excluded from the
-  deployment safeguards; the first-deployment check narrows the exclusion
-  if they admit the pods.
+- **AKS Automatic:** no exclusion is planned. The deployment safeguards
+  and baseline Pod Security stay on in `velero`, since the pods need
+  nothing `baseline` refuses. If a safeguard still refuses them at first
+  deployment, excluding `velero` is an entry in `compliance/exceptions.yaml`
+  naming the safeguards it skips, with an owner and an expiry, and ADR D6
+  lists it. An exclusion covers the whole namespace for every safeguard,
+  so it is the last resort.
 - **EKS Auto Mode:** no platform exemption is expected; only the catalog's
   own Pod Security label and constraints apply.
+- **Emulators:** CI uses file-system backup, so the node agent mounts the
+  host, and Pod Security `baseline` refuses any `hostPath`. The emulator
+  stacks label `velero` `privileged`, as an entry in
+  `compliance/exceptions.yaml` limited to emulator stacks, and a stack
+  rule keeps `baseline` on every other stack. CI therefore doesn't test
+  Velero under the production label (ADR D7).
 
 None of this is proven yet, because the emulators don't apply the
 platforms' restrictions (ADR D7). Each is a first-deployment check, and so
@@ -192,7 +202,8 @@ rather than refuse writes:
   and shortening or disabling the policy doesn't shorten objects already
   soft-deleted; deleting the bucket soft-deletes it too.
 
-On GCP two gaps remain, and `gcp/backup-storage` closes them:
+On GCP two gaps remain. `gcp/backup-storage` closes the second; the first
+needs the adopter's organization:
 
 - **The soft-delete duration can be set to 0** by anyone with
   `storage.buckets.update`, and later deletes are then permanent. The
@@ -200,8 +211,13 @@ On GCP two gaps remain, and `gcp/backup-storage` closes them:
   `constraints/storage.softDeletePolicySeconds` at the organization or
   folder, allowing only `7776000` (90 days), and keeps
   `orgpolicy.policyAdmin` away from the people who run the backup project.
-  The component's documentation states this prerequisite; a project-level
-  policy alone wouldn't stop the project's own admins.
+  A project-level policy alone wouldn't stop the project's own admins, and
+  an adopter with no Google Cloud organization can't set the policy at all
+  (ADR D14). The component can't set or see it, so a SOC 2 stack sets
+  `soft_delete_org_policy_enforced: true` to state that the policy is in
+  place, for the adopter's auditor to check; without an organization, the
+  stack takes an exception accepting that a project admin can turn soft
+  delete off.
 - **Deleting the project** keeps soft-delete buckets only for the project
   recovery window if that is shorter than the soft-delete duration, and
   Google fully deletes a deleted project after 30 days. The component puts
@@ -246,9 +262,10 @@ alert (ADR D15, D17).
 
 ## Restore runbooks
 
-Each cloud has a restore runbook. Recovering a backup that was deleted,
-whether by mistake or by an attacker, is too fiddly for prose alone, so
-each runbook calls a script that the CI test runs.
+AWS and GCP have a restore runbook each; Azure's isn't written yet (below).
+Recovering a backup that was deleted, whether by mistake or by an attacker,
+is too fiddly for prose alone, so each runbook calls a script that the CI
+test runs.
 
 A Kopia delete writes new index and manifest blobs, so restoring Velero's
 objects alone gives `snapshot not found`. Recovery rolls Kopia's prefix back
@@ -264,6 +281,9 @@ to just before the delete:
   at delete time.
 - **Azure:** not yet written, since floci-az can't run versioning or
   immutability (see [What CI can't prove yet](#what-ci-cant-prove-yet)).
+  Until the runbook and its script exist and the CI test runs them, a
+  SOC 2 stack on Azure needs an exception for A1.3 recovery, with an owner
+  and an expiry (ADR D12).
 
 ## Restore drills
 
@@ -397,8 +417,9 @@ The catalog records what adopters report, with dates, in the adopter guide.
 infrastructure) and A1.3 (recovery testing):
 
 - the stack layer requires `zone_count >= 3`, the `standard` profile,
-  `backup.enabled`, a backup location outside the cluster's region, and a
-  named Kopia repository password secret;
+  `backup.enabled`, a backup location outside the cluster's region, a
+  named Kopia repository password secret, `soft_delete_org_policy_enforced`
+  on GCP and, on Azure until its runbook exists, the A1.3 exception;
 - the plan layer checks resource shapes: Auto Mode on, the AKS Automatic
   SKU, Autopilot on, NAT that survives a zone (one gateway
   per zone on AWS and Azure Standard, a StandardV2 gateway on Azure, Cloud

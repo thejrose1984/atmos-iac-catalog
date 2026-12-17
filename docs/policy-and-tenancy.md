@@ -20,14 +20,15 @@ that contradicts D6 needs a new ADR.
   in-cluster deny tests run against both. The AKS path is untested on floci-az,
   which has no Azure Policy add-on, and Gatekeeper on GKE Autopilot is untested
   too, since floci-gcp doesn't apply Autopilot's restrictions. Both are
-  first-deployment checks (ADR D12). AKS Automatic's own deployment safeguards and
-  baseline Pod Security stay on; the catalog's constraints are stricter, and the
-  `velero` namespace is excluded from both, as in the Pod Security exemption
-  below. Enforcement is `deny` on stacks with a compliance profile and `warn`
-  elsewhere. Rules that need other objects (a namespace's network policies, role
-  bindings) use Gatekeeper's replicated data and run in audit, because admission
-  can't see an object that doesn't exist yet; their audit results are the
-  evidence (ADR D13), kept by the daily evidence snapshot (ADR D15).
+  first-deployment checks (ADR D12). AKS Automatic's own deployment
+  safeguards and baseline Pod Security stay on in every namespace, `velero`
+  included, since with the host path off Velero's pods need nothing
+  `baseline` refuses (ADR D12); the catalog's constraints are stricter.
+  Enforcement is `deny` on stacks with a compliance profile and `warn`
+  elsewhere. Rules that need other objects (a namespace's network policies,
+  role bindings) use Gatekeeper's replicated data and run in audit, because
+  admission can't see an object that doesn't exist yet; their audit results
+  are the evidence (ADR D13), kept by the daily evidence snapshot (ADR D15).
 - **Gatekeeper fails closed on SOC 2 stacks.** The Gatekeeper chart's
   validating webhook defaults to `failurePolicy: Ignore` (Gatekeeper's
   documentation, checked 2026-12-15), so while Gatekeeper is unreachable
@@ -134,7 +135,9 @@ that contradicts D6 needs a new ADR.
   `baseline`, not `privileged`, and is excluded only from the Gatekeeper
   constraints that require a non-root user. That exemption is an entry in
   `compliance/exceptions.yaml` like any other, with the controls it
-  affects. No other catalog workload namespace is exempt. Platform system
+  affects. On emulator stacks only, CI's file-system backup mounts the
+  host, which `baseline` refuses, so `velero` is `privileged` there, as its
+  own entry (ADR D7). No other catalog workload namespace is exempt. Platform system
   namespaces, `gatekeeper-system` and the adopter's agent namespaces (ADR
   D15) are exempt too, each as its own entry with an owner and the
   controls it skips; Gatekeeper, Pod Security and the signature check take

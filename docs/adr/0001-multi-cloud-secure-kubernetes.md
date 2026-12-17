@@ -638,7 +638,9 @@ Choices inside D6:
     namespace and service account.
 - **Every exempt namespace is listed.** Of the catalog's workload
   namespaces only `velero` is exempt, at `baseline`, because Velero's data
-  mover pods run as root (D12). Platform system namespaces (such as
+  mover pods run as root (D12). On emulator stacks only, `velero` is
+  `privileged` for the node agent's file-system backup (D7), as its own
+  entry. Platform system namespaces (such as
   `kube-system`), `gatekeeper-system` and the adopter's agent namespaces
   (D15) are exempt too, and each is an entry in the exceptions file with an
   owner and the controls it skips. Gatekeeper, Pod Security and the
@@ -670,9 +672,10 @@ own pipelines, in their fork or their own repo (D1).
   cloud login action, or point a cloud endpoint anywhere but a local
   emulator;
 - trigger on `pull_request_target`, merge PRs or turn on auto-merge (D10),
-  or grant write permissions outside `release-please.yml` (and, for
-  `ai-review.yml`, `pull-requests: write` on its review job and
-  `contents: write` only on its `resolve` job, D10);
+  grant write permissions (except, in `ai-review.yml`,
+  `pull-requests: write` on its review job and `contents: write` only on
+  its `resolve` job, D10), or mint a GitHub App token outside
+  `release-please.yml` (D10);
 - reference an action by tag or branch instead of a full commit SHA (the
   repository's `sha_pinning_required` setting is on too), or lack a
   top-level `permissions:` block.
@@ -711,7 +714,12 @@ locking, under both engines
     `atmos describe stacks`;
   - **the platforms' admission rules are copied** as Gatekeeper
     constraints, since the emulators run plain k3s; the one emulator-only
-    exemption is the node agent's `hostPath` for file-system backup (D12);
+    exemption is the node agent's `hostPath` for file-system backup (D12).
+    Pod Security `baseline` refuses any `hostPath`, so the emulator stacks
+    label `velero` `privileged`, as an exceptions-file entry limited to
+    emulator stacks, and a stack rule keeps `baseline` on every other
+    stack. CI therefore doesn't test Velero under the production label;
+    that is a first-deployment check (D12);
   - **the clusters have no internet access:** images are preloaded and a
     `DOCKER-USER` rule rejects container traffic to public addresses
     ([evidence](0001-evidence.md#no-internet-access-for-emulator-clusters-2026-12-15)).
@@ -858,17 +866,24 @@ nothing merges automatically:
   GitHub Free (checked 2026-12-16), so none of them is on yet; PR 1 turns
   them on once the repository is public or on GitHub Pro. Until then the
   AI review runs but nothing requires it.
-- **Code owners for the files that can weaken a control.** `CODEOWNERS`
-  lists exact paths: `compliance/` (exceptions, trusted images, the
-  control catalog and CIS mappings), `stacks/schemas/opa/` (the stack,
-  plan and workflow Rego), `stacks/mixins/compliance/` and
-  `stacks/mixins/availability/` (which set the profiles the rules key
-  on), `components/helmfile/k8s/{gatekeeper,ratify,namespaces}/` (the
-  constraint library, the signature trust policy and the Pod Security
-  labels), `atmos.yaml` (which registers `schemas.opa`), `.tool-versions`,
-  `ci/emulators.compose.yaml` (the emulator digests) and `.github/` (the
-  workflows, `dependabot.yml` and `CODEOWNERS` itself). The catalog's copy
-  names the maintainer; a fork names its security owner.
+- **Code owners for every file.** Almost any file can weaken a control:
+  `Makefile` and `scripts/` run the policy checks and lints,
+  `stacks/catalog/` and `components/` hold the D3 defaults
+  (`deletion_protection`, `kms_rotation_days`, `zone_count`), which the
+  SOC 2 rules check only on stacks that import the `soc2` mixin, and the
+  helmfile components set identities, secret stores and Gateways. So
+  `CODEOWNERS` starts with `*`. It then names the paths that set a control
+  directly, so a fork can give them to its security owner: `compliance/`
+  (exceptions, trusted images, the control catalog and CIS mappings),
+  `stacks/schemas/opa/` (the stack, plan and workflow Rego),
+  `stacks/mixins/compliance/` and `stacks/mixins/availability/` (which set
+  the profiles the rules key on), `components/helmfile/k8s/` (the
+  constraint library, the signature trust policy, the Pod Security labels,
+  Velero, the evidence job, secret stores and Gateways), `Makefile`,
+  `scripts/`, `atmos.yaml` (which registers `schemas.opa`),
+  `.tool-versions`, `ci/emulators.compose.yaml` (the emulator digests) and
+  `.github/` (the workflows, `dependabot.yml` and `CODEOWNERS` itself).
+  The catalog's copy names the maintainer throughout.
 - **Code-owner review doesn't reach the maintainer's own PRs.** The
   maintainer is the only code owner and bypasses the review ruleset
   (below), so on their own PRs code-owner review never applies; it does
@@ -882,15 +897,20 @@ nothing merges automatically:
 - Dependabot is the PR author, so a sole maintainer can approve its PRs,
   and the same holds for release-please's Release PRs. GitHub only blocks
   approving your own PRs.
-- **The maintainer reopens a Release PR before merging it.**
-  release-please opens and updates the Release PR with `GITHUB_TOKEN`, and
-  GitHub starts no workflows for events that token causes, so the
-  required checks and the release gate (D7) never report on it. Closing
-  and reopening it as a person starts them. A required check that hasn't
-  reported blocks the merge, so forgetting fails safe, and no stored
-  credential is added. A fork that releases often can give release-please
-  a GitHub App installation token instead, at the cost of an App private
-  key as a secret and an exception to the D7 workflow rule.
+- **release-please acts as a GitHub App, not with `GITHUB_TOKEN`.** With
+  "Allow GitHub Actions to create and approve pull requests" off (below),
+  `GITHUB_TOKEN` can't open the Release PR, and GitHub starts no workflows
+  for events that token causes, so the required checks and the release
+  gate (D7) would never report on it. The catalog's App is installed on
+  its repository only, with Contents and Pull requests read and write and
+  no webhook. `release-please.yml` mints a token limited to those two
+  permissions on each run, and it expires after an hour; the workflow's
+  own `GITHUB_TOKEN` has no permissions. The App's private key is a
+  repository secret that only that workflow reads, and the D7 workflow
+  rule refuses App tokens in any other workflow. It isn't a cloud
+  credential. Until the rulesets are on, the token could push to `main`,
+  as `GITHUB_TOKEN` with `contents: write` could before. A fork creates
+  its own App.
 
 **One maintainer: a logged bypass and a required AI review.** The catalog
 has one maintainer, and GitHub doesn't count an author's approval of their
@@ -904,7 +924,7 @@ bypass. To make up for the missing second person:
   PRs and PRs from forks, which get no repository secrets; a skipped job
   passes a required check, so those PRs rely on the maintainer's approval,
   which they need anyway (Dependabot's are not the maintainer's work, and a
-  fork's come from outside). On code-owner files the
+  fork's come from outside). On the paths `CODEOWNERS` names, the
   review also asks whether the change widens a control and whether the PR
   says why.
 - **The AI reviews; it doesn't approve.** The maintainer configures and
@@ -1038,7 +1058,14 @@ same procedure covers a lost cluster, a failed upgrade and a lost region:
   Object Lock in compliance mode, a locked version-level immutability
   policy on Azure, 90-day soft delete on GCS); written by an identity that
   can't change that protection; and encrypted with a key that stays usable
-  when the primary region is lost.
+  when the primary region is lost. On GCS, the project's own admins can
+  set soft delete to 0 unless the organization policy
+  `constraints/storage.softDeletePolicySeconds` forbids it, and that needs
+  a Google Cloud organization, which a single-project adopter may not
+  have (D14). The catalog can't see that policy, so a SOC 2 stack on GCP
+  sets `soft_delete_org_policy_enforced: true` to state it is in place,
+  for the adopter's auditor to check, or takes an exception accepting
+  the gap.
 - **State survives too:** each region's stacks keep state in their own
   region, versioned and replicated to the other.
 - **Failed backups raise an alert (A1.2, CC7.2)** through each cloud's
@@ -1098,6 +1125,14 @@ cloud's protection, it also deletes the backup and recovers it with the
 runbook's script. This proves the catalog's code, not an adopter's SOC 2
 evidence (A1.3), which has to come from its own cloud. Emulator gaps are
 exceptions with an expiry.
+
+**Azure has no recovery runbook yet.** floci-az can't run blob versioning
+or immutability ([#988](https://github.com/floci-io/floci-az/issues/988),
+[#991](https://github.com/floci-io/floci-az/issues/991)), and recovering
+a deleted backup needs Kopia roll-back steps of its own, as on AWS, so
+PR 8 ships runbooks and scripts for AWS and GCP only. Until Azure's exist
+and the CI test runs them, a SOC 2 stack on Azure needs an exception for
+A1.3 recovery, with an owner and an expiry (open questions).
 
 ### D13. CIS Level 1 is an optional layer
 
@@ -1883,7 +1918,8 @@ bucket and the evidence buckets.
    and its exclusions, and a VolumeSnapshotClass per cloud), the CSI
    hostpath driver trial on k3s, the restore drill script and
    the first-deployment checks list, the HA/DR policy
-   rules, the restore runbooks and their recovery scripts, and the emulator
+   rules, the AWS and GCP restore runbooks and their recovery scripts, the
+   emulator stacks' `privileged` label on `velero`, and the emulator
    test (D12): backup, restore, delete, Kopia maintenance and recovery, with
    the emulator settings in `docs/disaster-recovery.md` (TLS, IAM
    enforcement, DNS overrides).
@@ -1910,6 +1946,9 @@ once every "before PR" question is decided or explicitly deferred.
   components, or retire them and leave account structure to adopters?
 - **Foundation tiers on Azure and GCP:** *Deferred to a later ADR.* A follow-up
   ADR, or an adopter concern?
+- **Azure backup recovery:** *Deferred; tracking only.* Write the Azure
+  restore runbook and its script once floci-az supports blob versioning and
+  immutability (#988, #991), and drop the A1.3 exception then (D12).
 - **azurerm and AKS Automatic:** *Deferred; tracking only.* When azurerm
   supports the Automatic SKU, `azure/aks` moves off azapi (D2). Track it in
   `upstream-drift`?

@@ -23,14 +23,15 @@ contradicts D7 needs a new ADR.
 - merges PRs or turns on auto-merge (`gh pr merge`, auto-merge actions,
   `enablePullRequestAutoMerge`). No workflow merges anything (ADR D10);
 - grants any write permission (`write` on any scope, or `write-all`),
-  except `contents: write` and `pull-requests: write` for
-  `release-please.yml`, which needs them to open the Release PR and tag
-  releases (matched by path), and, in `ai-review.yml`,
+  except, in `ai-review.yml`,
   `pull-requests: write` on the `review` job, which posts the AI review's
   comments, and `contents: write` and `pull-requests: write` on the
   `resolve` job, which resolves addressed review threads and checks out
   nothing (ADR D10). `contents: write` could merge through the API, so the
   ban on merging above applies to these jobs too;
+- mints a GitHub App token (`actions/create-github-app-token`) anywhere but
+  `release-please.yml` (matched by path), whose App opens the Release PR
+  and tags releases (ADR D10);
 - sets a cloud endpoint variable (such as `AWS_ENDPOINT_URL` or
   `ARM_METADATA_HOSTNAME`) to anything other than a local emulator address;
 - references an action by tag or branch instead of a full-length commit
@@ -133,7 +134,10 @@ backend override that the emulator jobs render, never in stacks or components:
     `velero` data mover), so CI fails where the real platform would. The
     one emulator-only exemption is the node agent's `hostPath` for
     file-system backup, which CI uses because the emulators have no CSI
-    snapshots (ADR D12).
+    snapshots (ADR D12). Pod Security `baseline` refuses any `hostPath`,
+    so the emulator stacks label `velero` `privileged`, as an exceptions
+    entry limited to them, and a stack rule keeps `baseline` everywhere
+    else; Velero under the production label is a first-deployment check.
   - **The clusters have no internet access.** The job first pulls every image it
     pins (the emulators, k3s, the k3s system images for each pinned k3s release,
     and the test workloads), saves them to one tarball, and adds a `DOCKER-USER`
@@ -170,9 +174,8 @@ backend override that the emulator jobs render, never in stacks or components:
   repo deploys to before the PR can merge and tag a version. For the catalog
   that is all three clouds, since it ships all three; a fork gates on its own
   set. "Deployed" in this repo's CD always means deployed
-  to an emulator. release-please updates the Release PR with
-  `GITHUB_TOKEN`, which starts no workflows, so the maintainer closes and
-  reopens it before merging to run the gate (ADR D10).
+  to an emulator. release-please updates the Release PR with its GitHub
+  App's token, so the gate runs on every update (ADR D10).
 - **Emulator versions are pinned** by digest, with the tag as a comment,
   like every image the catalog runs (ADR D16), and bumped in their own PRs.
 - **The pull-through cache (ADR D9) is off in every CI stack.** One plan-only

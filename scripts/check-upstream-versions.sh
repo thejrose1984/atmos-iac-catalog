@@ -136,7 +136,7 @@ fi
 
 echo
 if [[ $behind -ne 0 ]]; then
-  echo "Drift: $behind pin(s) behind. Components: bump component.yaml and run \`atmos govcheck\`. Tools and Atmos: bump the pin (and every place check-versions.sh names) in its own PR. Emulator images: bump the tag and digest in stacks/catalog/emulator/ in its own PR. Providers: raise the floor in stacks/catalog/versions/legacy.yaml and every catalog-owned versions.tf together (docs/versions.md)."
+  echo "Drift: $behind pin(s) behind. Components: bump component.yaml and run \`atmos catalog govcheck\`. Tools and Atmos: bump the pin (and every place check-versions.sh names) in its own PR. Emulator images: bump the tag and digest in stacks/catalog/emulator/ in its own PR. Providers: raise the floor in stacks/catalog/versions/legacy.yaml and every catalog-owned versions.tf together (docs/versions.md)."
   exit 1
 fi
 echo "All pins are current."

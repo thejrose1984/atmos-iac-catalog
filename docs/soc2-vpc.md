@@ -40,7 +40,7 @@ applied on top — see [`versions.md`](versions.md). Pull and overlay with:
 
 ```bash
 make vendor   # atmos vendor pull -c <name>, then copy overlays/catalog-versions.tf
-make lint     # assert Terraform 1.14.x + AWS provider v5 policy
+make lint     # version policy (docs/versions.md)
 ```
 
 The vendored `.tf` is git-ignored; only the `component.yaml` manifests are

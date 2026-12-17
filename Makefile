@@ -1,8 +1,11 @@
 # Catalog developer tasks. Components are JIT-vendored (never committed) and the
 # catalog-wide version overlay is applied after each pull.
 
-OVERLAY     := overlays/catalog-versions.tf
-COMPONENTS  := $(notdir $(patsubst %/,%,$(wildcard components/terraform/*/)))
+OVERLAY      := overlays/catalog-versions.tf
+TOFU_OVERLAY := overlays/opentofu.tofu
+# Legacy vendored components (those with a component.yaml); catalog-owned ones
+# live under aws/, azure/ and gcp/ and are committed.
+COMPONENTS   := $(notdir $(patsubst %/component.yaml,%,$(wildcard components/terraform/*/component.yaml)))
 
 # Single-account "sandbox" dev loop (see docs/sandbox.md). Swaps the Cloud Posse
 # assume-role provider for a plain provider using your ambient AWS credentials.
@@ -24,17 +27,19 @@ help: ## Show this help
 tools: ## Optional: pre-install the pinned engines (Atmos otherwise auto-installs on first use)
 	@atmos toolchain install
 
-vendor: ## JIT-vendor every component and apply the version overlay
+vendor: ## JIT-vendor every legacy component and apply the version overlays
 	@for c in $(COMPONENTS); do \
 	  echo "==> vendoring $$c"; \
 	  atmos vendor pull -c $$c; \
 	  cp $(OVERLAY) components/terraform/$$c/catalog-versions_override.tf; \
+	  cp $(TOFU_OVERLAY) components/terraform/$$c/opentofu_override.tofu; \
 	done
 
-lint: ## Run the deterministic version-policy lint (offline)
+lint: ## Run the deterministic version-policy lint and its tests (offline)
 	@./scripts/check-versions.sh
+	@./scripts/test-check-versions.sh
 
-govcheck: ## EXECUTE the version override merge and assert AWS resolves under ~> 5.0 (needs network, no AWS account)
+govcheck: ## EXECUTE the legacy override merge on both engines and assert AWS resolves inside the overlay (needs network, no AWS account)
 	@./scripts/check-override-merge.sh
 
 drift: ## Report whether any pinned upstream component version is behind latest (needs network)
@@ -47,6 +52,7 @@ sandbox-plan: ## Single-account plan: vendor COMPONENT, swap to a plain provider
 	@echo "==> vendoring $(COMPONENT)"
 	@atmos vendor pull -c $(COMPONENT)
 	@cp $(OVERLAY) components/terraform/$(COMPONENT)/catalog-versions_override.tf
+	@cp $(TOFU_OVERLAY) components/terraform/$(COMPONENT)/opentofu_override.tofu
 	@echo "==> replacing the Cloud Posse assume-role provider with the single-account provider"
 	@rm -f components/terraform/$(COMPONENT)/provider.tf \
 	       components/terraform/$(COMPONENT)/providers.tf
@@ -65,6 +71,7 @@ floci-plan: ## Vendor COMPONENT, swap in the Floci provider, and plan against Fl
 	@echo "==> vendoring $(COMPONENT)"
 	@atmos vendor pull -c $(COMPONENT)
 	@cp $(OVERLAY) components/terraform/$(COMPONENT)/catalog-versions_override.tf
+	@cp $(TOFU_OVERLAY) components/terraform/$(COMPONENT)/opentofu_override.tofu
 	@echo "==> replacing the Cloud Posse assume-role provider with the Floci provider"
 	@rm -f components/terraform/$(COMPONENT)/provider.tf \
 	       components/terraform/$(COMPONENT)/providers.tf

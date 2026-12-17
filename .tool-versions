@@ -1,2 +1,2 @@
-terraform 1.14.9
-opentofu 1.12.3
+opentofu 1.13.11
+terraform 1.17.3

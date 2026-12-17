@@ -14,7 +14,7 @@ components:
       metadata:
         component: tfstate-backend
       # Source/version pinned in components/terraform/tfstate-backend/component.yaml
-      # (vendored via `make vendor`; AWS provider ~> 5.0 / Terraform ~> 1.14).
+      # (vendored via `make vendor`; AWS provider ~> 6.75; see docs/versions.md).
       vars:
         # Terraform state can contain secrets — encrypt it and reject plaintext.
         enable_server_side_encryption: true

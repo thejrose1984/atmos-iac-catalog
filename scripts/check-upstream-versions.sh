@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Drift detection for the pinned upstream component versions.
 #
-# This catalog's core job is curating versions, yet the AWS-provider cap floats
-# (`~> 5.0`) while the upstream COMPONENT pins are exact tags with no automation
+# This catalog's core job is curating versions, yet the AWS-provider constraint
+# floats (`~> MAJOR.MINOR`) while the upstream COMPONENT pins are exact tags with no automation
 # watching them (Dependabot's terraform ecosystem is intentionally off). So the
 # pins can rot silently. For each components/terraform/*/component.yaml this reads
 # the pinned `version:` and the upstream repo from `uri:`, queries the repo's

@@ -30,6 +30,6 @@ Consumers then pin their `vendor.yaml` to the new tag.
 ## Before you push
 
 ```bash
-make lint       # version policy (Terraform 1.14.x + AWS provider v5)
+make lint       # version policy and its tests (docs/versions.md)
 make validate   # atmos validate stacks
 ```

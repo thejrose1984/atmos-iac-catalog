@@ -1,11 +1,11 @@
 name: governance
 
-# EXECUTES the version-governance override merge — the runtime companion to the
-# offline lint in validate.yml. It vendors a leaf component, copies the version
-# overlay in as a Terraform override file, runs `terraform init`/`validate` under
-# the pinned engine, and asserts the AWS provider actually resolves under the
-# `~> 5.0` cap (5.x, not 6.x). check-versions.sh only greps the overlay text; this
-# proves the merge holds against the real upstream module.
+# EXECUTES the legacy version-override merge — the runtime companion to the
+# offline lint in validate.yml. It vendors a leaf component, copies both overlays
+# in as override files, runs init/validate on each pinned engine (Terraform and
+# OpenTofu), and asserts the AWS provider resolves inside the overlay's
+# constraint. check-versions.sh only greps the overlay text; this proves the
+# merge holds against the real upstream module (ADR 0001, D5).
 #
 # Needs network (vendor pull + provider registry) but NO AWS account — the check
 # swaps in the credential-free sandbox provider. Kept separate from validate.yml
@@ -29,11 +29,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The managed toolchain auto-installs the pinned Terraform 1.14.x from
+      # The managed toolchain auto-installs both pinned engines from
       # .tool-versions when `atmos terraform validate` runs in the script.
       - uses: cloudposse/github-action-setup-atmos@v3
         with:
           atmos-version: "1.221.1"
 
-      - name: Execute the version override merge (assert AWS ~> 5.0)
+      - name: Execute the legacy override merge on both engines
         run: ./scripts/check-override-merge.sh

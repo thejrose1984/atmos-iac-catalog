@@ -9,7 +9,7 @@
 # with throwaway credentials and no role assumption.
 #
 # The emulator endpoint comes from the AWS_ENDPOINT_URL env var, which the AWS
-# provider honors globally (>= 5.21, within our `~> 5.0` cap) for every service.
+# provider honors globally (>= 5.21, so any version inside the catalog's AWS constraint) for every service.
 # `make floci-plan` and the floci-smoke workflow both export it
 # (AWS_ENDPOINT_URL=http://localhost:4566). This beats a per-service `endpoints`
 # block: that block only covered a handful of services, so any component using

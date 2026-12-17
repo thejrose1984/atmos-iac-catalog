@@ -35,8 +35,10 @@ ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos <cmd>   # run a single command on 
 ```
 
 The Terraform/OpenTofu engines are managed by **Atmos's toolchain** (`toolchain:`
-in `atmos.yaml`), pinned in `.tool-versions` (`terraform 1.14.9`, `opentofu
-1.12.3`) — not tfenv. Atmos **auto-installs** the pinned engine into `.tools/`
+in `atmos.yaml`), pinned in `.tool-versions` (`terraform 1.17.3`, `opentofu
+1.13.11`) — not tfenv. Atmos's toolchain names OpenTofu `opentofu`
+(`atmos toolchain exec opentofu -- …`), not `tofu`. Atmos **auto-installs**
+the pinned engine into `.tools/`
 (git-ignored), but a component run only knows it needs the engine when the stack
 declares a **`dependencies.tools`** block — the deploy stacks
 (`stacks/deploy/*.yaml`) pin `terraform`/`opentofu` there (must match
@@ -59,24 +61,29 @@ make floci-down
 
 ## Version governance (the central non-obvious mechanism)
 
-Every AWS component is pinned to **Terraform 1.14.x** and **AWS provider `~> 5.0`**.
-This matters because upstream Cloud Posse components constrain AWS as `>= 5.0`
-with **no upper bound**, so a plain `terraform init -upgrade` would jump to
-provider 6.x. The cap is enforced three ways (`docs/versions.md`):
+ADR 0001 D4/D5 (`docs/versions.md`): engines and providers are pinned at
+their latest stable release, and **both Terraform and OpenTofu are tested**.
+Terraform `1.17.3` / components `~> 1.17.0`; OpenTofu `1.13.11` / `~> 1.13.0`;
+AWS `~> 6.75`, azurerm `~> 5.16`, google `~> 8.12`.
 
-1. **Overlay** — `overlays/catalog-versions.tf` is *copied into each vendored
-   component* by `make vendor` **as a Terraform override file**
-   (`catalog-versions_override.tf`). A module may declare `required_providers`
-   only once, so a plain second file would fail `init`; the override instead
-   merges per-provider, replacing the `aws` constraint without editing upstream
-   `versions.tf`. (Preventive.)
-2. **Toolchain pin** — `.tool-versions` pins `terraform 1.14.9` (and `opentofu
-   1.12.3`); Atmos's managed toolchain runs them, and CI installs the same.
-3. **`scripts/check-versions.sh`** — asserts the pin, the overlay bounds, and that
-   every component has a `component.yaml`. Offline. (Detective.)
+- **OpenTofu reads `required_version` only from `.tofu` files**, and Terraform
+  ignores `.tofu` files. Catalog-owned components
+  (`components/terraform/{aws,azure,gcp}/*`, committed HCL) keep the only
+  `required_providers` block plus Terraform's pin in `versions.tf`, and only
+  OpenTofu's pin in `opentofu.tofu`.
+- **Legacy vendored components** keep the override mechanism: `make vendor`
+  copies `overlays/catalog-versions.tf` in as `catalog-versions_override.tf`
+  (merges per provider, replacing upstream's aws constraint and stale `< 6.0.0`
+  caps; a plain second file would fail `init`) and `overlays/opentofu.tofu` as
+  `opentofu_override.tofu`.
+- **`scripts/check-versions.sh`** (offline, `make lint`) checks everything
+  against `.tool-versions`; `scripts/test-check-versions.sh` tests the lint.
+  **`scripts/check-override-merge.sh`** (`make govcheck`) runs the merge on
+  both engines.
 
-To intentionally move off these bounds, edit `overlays/catalog-versions.tf` **and**
-`.tool-versions` together — the lint checks both.
+To move a pin, change `.tool-versions`, the deploy stacks' `dependencies.tools`,
+the overlays and every catalog-owned `versions.tf`/`opentofu.tofu` together;
+the lint fails until they agree.
 
 ## `overlays/` vs `mixins/` (don't confuse them)
 

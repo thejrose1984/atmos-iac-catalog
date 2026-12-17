@@ -1,27 +1,23 @@
 # Components
 
-Terraform / OpenTofu **root modules** live here, one directory per component
-(e.g. `components/terraform/vpc/`), following the Single Responsibility Principle.
+Terraform / OpenTofu **root modules** live here. There are two kinds
+([ADR 0001](../../docs/adr/0001-multi-cloud-secure-kubernetes.md), D2):
 
-## This catalog is JIT-vendored
+| | Catalog-owned | Legacy vendored |
+|---|---|---|
+| Path | `components/terraform/{aws,azure,gcp}/<name>/` | `components/terraform/<name>/` |
+| In git | the HCL itself: `versions.tf`, `opentofu.tofu`, `*.tf`, `tests/*.tftest.hcl` | only `component.yaml` (the pinned upstream source) and `README.md` |
+| Code comes from | this repo, written against provider resources | Cloud Posse, pulled by `make vendor` into this git-ignored directory |
+| Version pins | `versions.tf` and `opentofu.tofu` (D4) | overlay override files copied in by `make vendor` (D5) |
 
-Under [just-in-time vendoring](../../docs/vendoring.md) this directory stays
-**empty in git**. Component code is fetched on demand at `plan`/`apply` time (or
-in CI) from canonical upstream sources and materialized into a git-ignored
-location (`.workdir/` for the inline `source` provisioner, or a git-ignored
-`components/terraform/<name>/` for `atmos vendor pull`). The source of truth is
-the `source` declaration in `stacks/catalog/<name>/defaults.yaml`, not committed
-`.tf` files.
+New components are catalog-owned. Legacy components (`organization`,
+`organizational-unit`, `account`, `account-map`, `vpc`,
+`vpc-flow-logs-bucket`, `tfstate-backend`) stay as they are until replaced or
+retired (ADR 0002 decides the Organization tier).
 
-Two things *may* be committed under a component directory here:
+See [`docs/versions.md`](../../docs/versions.md) for the version rules and
+[`docs/vendoring.md`](../../docs/vendoring.md) for vendoring.
 
-- a `README.md`, and
-- a `component.yaml` manifest (if you drive vendoring per-component).
-
-Everything else is git-ignored (see `.gitignore`). Authored (non-vendored)
-components are the exception — if you write one by hand, un-ignore it explicitly.
-
-CI materializes and validates a representative component under the pinned
-**Terraform** 1.14.x engine (the `governance` workflow executes the version
-override merge end-to-end). OpenTofu is pinned in `.tool-versions` but is not
-currently run in CI — see the repo README.
+CI checks every catalog-owned component's `versions.tf` and `opentofu.tofu`
+(`scripts/check-versions.sh`), and the `governance` workflow runs a legacy
+component's override merge on both Terraform and OpenTofu.

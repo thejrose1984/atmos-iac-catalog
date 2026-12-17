@@ -1,7 +1,7 @@
 name: validate
 
 # Catalog CI: formatting of committed HCL, Atmos stack validation, and the
-# version-policy lint that enforces Terraform 1.14.x + AWS provider v5.
+# version-policy lint and its tests (docs/versions.md).
 on:
   pull_request:
   push:
@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v7
 
       # Atmos owns the engine now (no setup-terraform): the managed toolchain
-      # auto-installs the pinned Terraform 1.14.x / OpenTofu binaries from
+      # auto-installs the pinned Terraform / OpenTofu binaries from
       # .tool-versions on first use, so no explicit `toolchain install` step.
       - name: Setup Atmos
         uses: cloudposse/github-action-setup-atmos@v3
@@ -33,9 +33,11 @@ jobs:
         id: validate
         run: atmos validate stacks
 
-      - name: Version policy lint (Terraform 1.14 + AWS provider v5)
+      - name: Version policy lint
         id: lint
-        run: ./scripts/check-versions.sh
+        run: |
+          ./scripts/check-versions.sh
+          ./scripts/test-check-versions.sh
 
       # `atmos validate` runs no plan, so it emits no native CI summary. Write
       # our own job summary so the always-on check isn't blank in the GitHub UI.

@@ -40,6 +40,9 @@ updates:
       - /components/terraform/aws/*
       - /components/terraform/azure/*
       - /components/terraform/gcp/*
+      # The test fixtures: check-versions.sh holds their providers to the same
+      # catalog-wide constraint, so the grouped PR raises them too.
+      - /components/terraform/test/*
     schedule:
       interval: daily
     groups:

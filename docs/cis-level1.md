@@ -15,6 +15,48 @@ version, and CIS publishes the item text only to account holders, so they
 live only in each adopter's mapping
 (`compliance/cis.d/<adopter>/<cloud>-<version>.yaml`).
 
+## Turning it on
+
+1. Import the profile in the deploy stack, with or without `soc2`:
+
+   ```yaml
+   import:
+     - mixins/compliance/soc2
+     - mixins/compliance/cis-level1
+   ```
+
+   Atmos then refuses a plan or apply whose shared cluster inputs are below
+   Level 1. Where the clouds' benchmarks differ, the rule takes the stricter one.
+2. Write a mapping for each cloud the stack's clusters run on, at
+   `compliance/cis.d/<adopter>/<cloud>-<version>.yaml`, in the format of
+   [`compliance/cis/schema.json`](../compliance/cis/schema.json). The items below
+   are made up:
+
+   ```yaml
+   cloud: aws
+   benchmark: CIS Amazon EKS Auto Mode Benchmark
+   version: 1.1.0
+   level1_items: 2 # count them in the benchmark
+   items:
+     - id: "9.1"
+       summary: Your own words, not CIS's
+       status: provider
+       statement: https://example.com/shared-responsibility
+     - id: "9.2"
+       summary: Your own words, not CIS's
+       status: catalog
+       control: audit-logging # compliance/controls.yaml
+       layer: stack # stack, plan or runtime
+   ```
+
+   An `adopter` item needs `guidance`, and a `not-applicable` one a `reason`.
+3. Run `atmos catalog policy`. It fails if a cluster on the profile has no mapping
+   for its cloud, or if an item credits the catalog with a control that no rule
+   enforces at that layer yet. [`compliance.md`](compliance.md) shows which are.
+
+A fork's own cluster component isn't under `aws/`, `azure/` or `gcp/`, so it sets
+`settings.cloud` to say which mapping applies.
+
 ## Controls by benchmark section
 
 "Checked by" names the layer whose rule checks the setting (ADR D6): `plan`

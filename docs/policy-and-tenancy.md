@@ -18,6 +18,7 @@ that contradicts D6 needs a new ADR.
 | stack policy | a deployable component that breaks a rule in `stacks/schemas/opa/stack/`, or isn't wired to the policy |
 | exceptions files | a malformed or expired entry in `compliance/exceptions.yaml` or `compliance/exceptions.d/*.yaml` |
 | control catalog | a rule that doesn't cite a control and a criterion it supports, or a control with no rule and no plan for one |
+| CIS mappings | an adopter's mapping that is malformed, incomplete or credits a rule that doesn't exist, or a cluster on the `cis-level1` profile with none for its cloud ([CIS note](cis-level1.md#turning-it-on)) |
 | compliance matrix | a [`docs/compliance.md`](compliance.md) that is out of date; `atmos catalog matrix` rewrites it |
 
 **Turning it on in a stack.** Import `mixins/policy` for the rules every stack

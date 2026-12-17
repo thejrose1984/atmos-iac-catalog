@@ -8,7 +8,9 @@ The catalog provides controls that support SOC 2; it doesn't make a deployment
 compliant, and an adopter's auditor judges the mapping.
 
 - **stack**: checked on the stack configuration. The cluster rules apply to
-  stacks that import `mixins/compliance/soc2`. Where a control relies on
+  stacks that import `mixins/compliance/soc2`; those for audit logs, local
+  accounts, secrets encryption and image scanning also apply to stacks that
+  import `mixins/compliance/cis-level1`. Where a control relies on
   something the adopter runs (the audit log destination, alert destination,
   threat detection, image scanner), the rule checks only that the stack names
   it, not that it exists or is set up correctly.

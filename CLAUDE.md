@@ -30,10 +30,10 @@ runs the same commands.
 ```bash
 atmos catalog vendor [name]   # JIT-vendor legacy components, verify against vendor.lock.yaml
 atmos catalog validate        # stacks, workflows (actionlint), committed HCL fmt on both engines (offline)
-atmos catalog lint            # version-policy lint + its tests, and every `policy` check (offline)
-atmos catalog policy          # OPA tests, workflow rule, stack policy, exceptions, controls, matrix
+atmos catalog lint            # version-policy + cluster-interface lints, and every `policy` check (offline)
+atmos catalog policy          # OPA tests, workflow rule, stack policy, exceptions, controls, CIS, matrix
 atmos catalog matrix          # regenerate docs/compliance.md after changing a rule or control
-atmos catalog test            # D17 fixtures: atmos terraform test + lint, plan policy on real plans (no cloud)
+atmos catalog test            # fixtures (D17 secrets, D3 interface): terraform test + lint, plan policy (no cloud)
 atmos catalog smoke           # Floci up, plan legacy components in ci-use1-floci, Floci down
 atmos catalog govcheck        # EXECUTE the legacy override merge on both engines (network)
 atmos catalog scan            # Trivy: pinned images and catalog-owned HCL (network)
@@ -138,6 +138,10 @@ YAML stack-import fragments only.
 - Every deploy stack imports `mixins/policy` (or `mixins/compliance/soc2`).
   `atmos validate stacks` does **not** run these rules; `atmos catalog policy`
   does. `settings.compliance` is a map (`{soc2: true}`), never a list.
+- The cluster components' shared inputs (D3) live in
+  `components/terraform/test/cluster-interface/variables.shared.tf`. Change them
+  there and in `stacks/catalog/k8s/baseline.yaml`, then run
+  `./scripts/check-interface.sh --write`; never edit a component's copy.
 - Accepted gaps go in `compliance/exceptions.yaml` with control IDs, an owner
   and an expiry within a year; an expired entry fails CI.
 

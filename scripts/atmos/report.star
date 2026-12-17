@@ -68,6 +68,7 @@ POLICY_CHECKS = [
     {"name": "stack policy tests", "argv": ["./scripts/test-policy.sh"]},
     {"name": "exceptions files", "argv": ["./scripts/policy.sh", "exceptions"]},
     {"name": "control catalog", "argv": ["./scripts/policy.sh", "controls"]},
+    {"name": "CIS mappings", "argv": ["./scripts/policy.sh", "cis"]},
     {"name": "compliance matrix is current", "argv": ["./scripts/policy.sh", "matrix", "--check"]},
 ]
 

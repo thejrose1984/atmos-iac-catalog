@@ -1,0 +1,13 @@
+# CIS Level 1 profile, optional (ADR 0001, D13). Import it in a deploy stack to
+# refuse shared cluster settings below Level 1 (stacks/schemas/opa/stack/rules/
+# cis_level1.rego) and to require the adopter's mapping for each cloud its
+# clusters run on (compliance/cis.d/<adopter>/<cloud>-<version>.yaml).
+#
+# It can be imported together with the soc2 mixin, in either order. See
+# docs/cis-level1.md.
+import:
+  - mixins/policy
+
+settings:
+  compliance:
+    cis-level1: true

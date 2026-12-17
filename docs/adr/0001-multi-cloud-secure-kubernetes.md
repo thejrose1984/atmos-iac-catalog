@@ -758,13 +758,14 @@ minor version.
 
 New deployments use the catalog-owned components. The vendored `vpc` /
 `vpc-flow-logs-bucket` / `tfstate-backend` stay as legacy (D2), but they move
-from AWS provider `~> 5.0` to `~> 6.75`, and so far only `init` has been run
-on 6.75
-([evidence](0001-evidence.md#upstream-components-and-both-engines-2026-12-14)),
-not a plan against existing state. PR 1 applies each legacy component on
-Floci with the 5.x provider, plans it again on 6.75 and records the diff; an
-empty plan is the bar, and any change it shows goes in the release notes with
-the steps to take, so an existing deployment doesn't meet it at apply time.
+from AWS provider `~> 5.0` to `~> 6.75`. Each of the three was applied on
+Floci with the 5.x provider and planned again on 6.75, on both engines, and
+every plan was empty
+([evidence](0001-evidence.md#legacy-components-from-aws-provider-5x-to-675-2026-12-17)).
+The organization components need AWS Organizations, which Floci doesn't
+emulate, so for them only `init` and `validate` have been run on 6.75; any
+change an adopter's plan shows there goes in the release notes with the steps
+to take.
 Moving a live VPC onto `aws/network` is a state migration with `import`
 blocks, not an in-place upgrade. The migration guide documents it, and nothing
 forces it.

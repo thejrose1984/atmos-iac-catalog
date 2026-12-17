@@ -99,3 +99,12 @@ test_duplicate_keys_fail if {
 		contains(m, "remove the duplicate key")
 	}
 }
+
+test_compact_flow_style_is_read_the_same if {
+	entry := `{"id":"a","kind":"gap","owner":"@a","controls":["backups"],"created":"2026-12-17","expires":"2027-01-31","reason":"why"`
+	count(exceptions.deny) == 0 with input as raw(`{"exceptions":[]}`)
+	count(exceptions.deny) == 0 with input as raw(sprintf(`{"exceptions":[%s}]}`, [entry]))
+	msgs := exceptions.deny with input as raw(sprintf(`{"exceptions":[%s,"expires":"2027-02-01"}]}`, [entry]))
+	some m in msgs
+	contains(m, "`expires:` is written 2 times but read 1 times")
+}

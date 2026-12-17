@@ -35,7 +35,7 @@ bad := {
 	"alert_destination": ["", "  "], "threat_detection": [""],
 	"audit_log_export": [""], "image_scanning": ["", null],
 	"image_signing": [
-		{}, "cosign", {"cosign": {}}, {"cosign": {"keys": []}}, {"cosign": {"keys": [" "]}},
+		{}, "cosign", [{"keys": ["release.pub"]}], {"cosign": {}}, {"cosign": {"keys": []}}, {"cosign": {"keys": [" "]}},
 		{"cosign": {"keys": ["release.pub"]}, "notation": {"certificates": []}},
 	],
 	"zone_count": [2, "3"],

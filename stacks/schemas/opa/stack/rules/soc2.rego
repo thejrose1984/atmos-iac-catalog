@@ -51,6 +51,7 @@ named(name) if {
 # Every verifier lists at least one key or certificate, such as
 # {cosign: {keys: [...]}, notation: {certificates: [...]}} (D16).
 signing_configured if {
+	is_object(vars.image_signing)
 	count(vars.image_signing) > 0
 	every _, verifier in vars.image_signing { trusts_something(verifier) }
 }

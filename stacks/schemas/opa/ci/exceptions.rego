@@ -76,8 +76,9 @@ deny contains msg if {
 # YAML keeps the last of two equal keys without an error, so an entry could
 # look different from what is enforced. OPA can't see the duplicate, so count
 # each key in the text and compare it with what was parsed.
+# A quoted key needs no space after its colon; a bare one does, or a bracket.
 written(content, name) := count(regex.find_n(
-	sprintf(`(?m)(^|[\s{,])["']?%s["']?\s*:(\s|$)`, [name]),
+	sprintf(`(?m)(^|[\s{,])(["']%s["']\s*:|%s\s*:([\s\[\]{},]|$))`, [name, name]),
 	regex.replace(content, `(?m)^\s*#.*$`, ""), -1,
 ))
 

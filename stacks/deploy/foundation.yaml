@@ -11,6 +11,7 @@
 # deployment. Cold-start procedure: ../../docs/bootstrap.md.
 
 import:
+  - mixins/policy
   - catalog/tfstate-backend/defaults
   - catalog/organization/defaults
 

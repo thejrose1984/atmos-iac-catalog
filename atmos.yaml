@@ -147,6 +147,12 @@ stacks:
   # Consumers override this to match their own naming convention.
   name_pattern: "{tenant}-{environment}-{stage}"
 
+# Stack policy (ADR 0001, D6). stacks/mixins/policy.yaml points each stack at
+# the rules under this path.
+schemas:
+  opa:
+    base_path: "stacks/schemas/opa"
+
 logs:
   file: "/dev/stderr"
   level: Info

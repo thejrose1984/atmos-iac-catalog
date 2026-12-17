@@ -30,9 +30,10 @@ runs the same commands.
 ```bash
 atmos catalog vendor [name]   # JIT-vendor legacy components, verify against vendor.lock.yaml
 atmos catalog validate        # stacks, workflows (actionlint), committed HCL fmt on both engines (offline)
-atmos catalog lint            # version-policy lint + its tests, OPA tests, workflow rule (offline)
-atmos catalog policy          # just the OPA tests and the workflow rule
-atmos catalog test            # D17 fixture: atmos terraform test + lint (offline, mocked providers)
+atmos catalog lint            # version-policy lint + its tests, and every `policy` check (offline)
+atmos catalog policy          # OPA tests, workflow rule, stack policy, exceptions, controls, matrix
+atmos catalog matrix          # regenerate docs/compliance.md after changing a rule or control
+atmos catalog test            # D17 fixtures: atmos terraform test + lint, plan policy on real plans (no cloud)
 atmos catalog smoke           # Floci up, plan legacy components in ci-use1-floci, Floci down
 atmos catalog govcheck        # EXECUTE the legacy override merge on both engines (network)
 atmos catalog scan            # Trivy: pinned images and catalog-owned HCL (network)
@@ -128,6 +129,17 @@ overwrites but never deletes, so after a single-account stack, run
 `vendor.lock.yaml`) before an org-tier stack. `component.yaml` `mixins:` aren't
 used: Atmos 1.235.1 silently skips local-file mixins. `stacks/mixins/` is for
 YAML stack-import fragments only.
+
+## Policy (ADR 0001 D6, D17; `docs/policy-and-tenancy.md`)
+
+- Rego lives in `stacks/schemas/opa/{stack,plan,ci}/`. Every `deny` rule has a
+  `# METADATA` block citing a control in `compliance/controls.yaml` and a
+  SOC 2 criterion it supports; `docs/compliance.md` is generated from both.
+- Every deploy stack imports `mixins/policy` (or `mixins/compliance/soc2`).
+  `atmos validate stacks` does **not** run these rules; `atmos catalog policy`
+  does. `settings.compliance` is a map (`{soc2: true}`), never a list.
+- Accepted gaps go in `compliance/exceptions.yaml` with control IDs, an owner
+  and an expiry within a year; an expired entry fails CI.
 
 ## Stacks model
 

@@ -1,0 +1,14 @@
+# The catalog's stack policy (ADR 0001, D6): Atmos runs it on a component
+# before every plan and apply, and in `atmos validate component`. Every deploy
+# stack imports this, directly or through a compliance mixin.
+#
+# `atmos validate stacks` doesn't run it, and a component can switch it off
+# with `disabled: true`, so CI evaluates every stack itself and fails one that
+# isn't wired up (`atmos catalog policy`).
+settings:
+  validation:
+    catalog-policy:
+      schema_type: opa
+      schema_path: stack/main.rego
+      module_paths: [stack/rules]
+      description: Catalog stack policy (ADR 0001, D6)

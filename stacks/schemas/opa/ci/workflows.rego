@@ -10,6 +10,12 @@
 # The file is parsed here, so path-based exceptions match the real path.
 # `deny` is the set of violations; an empty set passes. The exceptions file
 # can't waive this rule.
+
+# METADATA
+# scope: package
+# title: Workflow rule
+# custom:
+#   controls: [CC8.1, change-control]
 package ci.workflows
 
 import rego.v1

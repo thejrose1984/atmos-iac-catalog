@@ -3,6 +3,9 @@
 # engines. Mocked providers only: no emulator, no cloud account, no
 # credentials. Stack name (name_pattern): ci-use1-test.
 
+import:
+  - mixins/policy
+
 vars:
   namespace: acme
   tenant: ci
@@ -23,3 +26,18 @@ components:
     test-write-only:
       metadata:
         component: test/write-only
+      providers: &offline-aws
+        # `atmos catalog test` also plans the fixtures, to run the plan policy
+        # on a real plan. The provider makes no call: the script gives it dummy
+        # credentials and an unreachable endpoint.
+        aws:
+          region: us-east-1
+          skip_credentials_validation: true
+          skip_metadata_api_check: true
+          skip_requesting_account_id: true
+
+    # The same secret written the wrong way; the plan policy must refuse it.
+    test-plain-secret:
+      metadata:
+        component: test/plain-secret
+      providers: *offline-aws

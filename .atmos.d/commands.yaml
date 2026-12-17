@@ -12,7 +12,7 @@
 #   engine with ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu.
 commands:
   - name: catalog
-    description: Catalog tasks (vendor, validate, lint, policy, test, smoke, govcheck, scan, drift)
+    description: Catalog tasks (vendor, validate, lint, policy, matrix, test, smoke, govcheck, scan, drift)
     commands:
       - name: vendor
         description: JIT-vendor legacy components (all, or one) and verify them against vendor.lock.yaml (network)
@@ -62,7 +62,7 @@ commands:
               ])
 
       - name: lint
-        description: Version-policy lint and its tests, OPA policy tests, workflow rule (offline)
+        description: Version-policy lint and its tests, and every `policy` check (offline)
         dependencies:
           tools:
             opa: "1.23.3"
@@ -72,16 +72,14 @@ commands:
             type: script
             interpreter: starlark
             script: |
-              load("scripts/atmos/report.star", "run_checks")
+              load("scripts/atmos/report.star", "POLICY_CHECKS", "run_checks")
               run_checks("Lint", [
                   {"name": "version policy (check-versions.sh)", "argv": ["./scripts/check-versions.sh"]},
                   {"name": "version policy tests", "argv": ["./scripts/test-check-versions.sh"]},
-                  {"name": "OPA policy tests", "argv": ["opa", "test", "stacks/schemas/opa"]},
-                  {"name": "workflow rule (check-workflows.sh)", "argv": ["./scripts/check-workflows.sh"]},
-              ])
+              ] + POLICY_CHECKS)
 
       - name: policy
-        description: OPA policy tests and the workflow rule only (offline)
+        description: "OPA policy: rule tests, workflows, every stack, exceptions, controls, compliance matrix (offline)"
         dependencies:
           tools:
             opa: "1.23.3"
@@ -91,17 +89,27 @@ commands:
             type: script
             interpreter: starlark
             script: |
-              load("scripts/atmos/report.star", "run_checks")
-              run_checks("Policy", [
-                  {"name": "OPA policy tests", "argv": ["opa", "test", "stacks/schemas/opa"]},
-                  {"name": "workflow rule (check-workflows.sh)", "argv": ["./scripts/check-workflows.sh"]},
-              ])
+              load("scripts/atmos/report.star", "POLICY_CHECKS", "run_checks")
+              run_checks("Policy", POLICY_CHECKS)
+
+      - name: matrix
+        description: Regenerate docs/compliance.md from compliance/controls.yaml and the rules' metadata (offline)
+        dependencies:
+          tools:
+            opa: "1.23.3"
+            jq: "1.8.2"
+        steps:
+          - name: matrix
+            type: shell
+            command: ./scripts/policy.sh matrix --write
 
       - name: test
-        description: "D17 fixture: atmos terraform test (mocked providers) and lint on the current engine (offline)"
+        description: "D17 fixtures: atmos terraform test (mocked providers), lint, and the plan policy on real plans, on the current engine (no cloud account)"
         dependencies:
           tools:
             tflint: "v0.66.0"
+            opa: "1.23.3"
+            jq: "1.8.2"
         steps:
           # Both write their own job summary and annotations.
           - name: test
@@ -110,6 +118,14 @@ commands:
           - name: lint
             type: atmos
             command: terraform lint test-write-only -s ci-use1-test
+          - name: plan-policy
+            type: script
+            interpreter: starlark
+            script: |
+              load("scripts/atmos/report.star", "run_checks")
+              run_checks("Plan policy", [
+                  {"name": "plan policy on the D17 fixtures", "argv": ["./scripts/test-plan-policy.sh"]},
+              ])
 
       - name: smoke
         description: Start Floci, plan legacy components in the Floci stack on the current engine, stop Floci (no AWS account)

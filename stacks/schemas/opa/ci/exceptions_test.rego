@@ -1,0 +1,78 @@
+package ci.exceptions_test
+
+import data.ci.exceptions
+import rego.v1
+
+good := {
+	"id": "a", "kind": "gap", "owner": "@acme/security", "controls": ["backups"],
+	"created": "2026-12-17", "expires": "2027-12-17", "reason": "why",
+}
+
+secret := object.union(good, {
+	"kind": "secret-in-state", "component": "aws/x", "address": "x.y", "attribute": "z",
+	"no_alternative": "why", "compensating_controls": ["rotated after apply"],
+})
+
+doc(list) := {
+	"today": "2026-12-17", "controls": {"controls": [{"id": "backups"}]},
+	"files": [{"path": "f.yaml", "content": yaml.marshal({"exceptions": list})}],
+}
+
+one_failure(list, text) if {
+	msgs := exceptions.deny with input as doc(list)
+	count(msgs) == 1
+	every m in msgs { contains(m, text) }
+}
+
+test_good_entries_pass if {
+	count(exceptions.deny) == 0 with input as doc([good, object.union(secret, {"id": "b"})])
+	count(exceptions.deny) == 0 with input as doc([])
+}
+
+test_unquoted_dates_pass if {
+	content := "exceptions:\n  - {id: a, kind: gap, owner: \"@a\", controls: [backups], created: 2026-12-17, expires: 2027-01-31, reason: why}\n"
+	count(exceptions.deny) == 0 with input as object.union(doc([]), {"files": [{"path": "f.yaml", "content": content}]})
+}
+
+test_each_missing_field_fails if {
+	every name, _ in secret {
+		msgs := exceptions.deny with input as doc([object.remove(secret, [name])])
+		count(msgs) > 0
+	}
+}
+
+test_bad_values_fail if {
+	one_failure([object.union(good, {"owner": "jo"})], "owner must be")
+	one_failure([object.union(good, {"controls": ["nope"]})], "isn't in compliance/controls.yaml")
+	one_failure([object.union(good, {"controls": []})], "controls is missing")
+	one_failure([object.union(good, {"controls": "backups"})], "controls is missing")
+	one_failure([object.union(good, {"reason": " "})], "reason is missing")
+	one_failure([object.union(good, {"note": "x"})], "unknown field note")
+	one_failure([object.union(good, {"kind": "other"})], "kind must be one of")
+	one_failure([object.union(good, {"expires": "2027-02-30"})], "expires must be a date")
+	one_failure([object.union(good, {"expires": "2027-12-18"})], "more than a year")
+	one_failure([object.union(good, {"created": "2026-12-18"})], "in the future")
+}
+
+test_expiry_day_has_expired if {
+	one_failure([object.union(good, {"created": "2026-01-01", "expires": "2026-12-17"})], "expired on")
+}
+
+test_duplicate_id_across_files_fails if {
+	d := doc([good])
+	msgs := exceptions.deny with input as object.union(d, {"files": [d.files[0], object.union(d.files[0], {"path": "g.yaml"})]})
+	count(msgs) == 2
+}
+
+test_unreadable_file_fails if {
+	every content in ["", "exceptions: {}", "other: []", "a: [", "exceptions:"] {
+		msgs := exceptions.deny with input as object.union(doc([]), {"files": [{"path": "f.yaml", "content": content}]})
+		count(msgs) == 1
+	}
+}
+
+test_bad_list_items_fail if {
+	every items in [["ok", " "], ["ok", 1], [null], "x"] {
+		one_failure([object.union(secret, {"compensating_controls": items})], "compensating_controls is missing")
+	}
+}

@@ -2,7 +2,9 @@
 
 Top-level stacks that compose `catalog/*` imports into concrete
 tenant/environment/stage configurations (per `name_pattern` in `atmos.yaml`).
-`atmos validate stacks` and CI operate on whatever lives here.
+`atmos validate stacks` and CI operate on whatever lives here. Every stack imports
+`mixins/policy` (or a compliance mixin, which includes it); `atmos catalog policy`
+fails one that doesn't.
 
 | Stack file | Resolves to | Composes |
 |---|---|---|

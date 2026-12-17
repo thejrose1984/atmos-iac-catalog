@@ -20,6 +20,7 @@
 # repo, also validated by `atmos validate stacks` in CI.
 
 import:
+  - mixins/policy
   - catalog/providers/single-account
   - catalog/tfstate-backend/defaults
   - catalog/vpc-flow-logs-bucket/defaults

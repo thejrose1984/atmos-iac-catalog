@@ -598,12 +598,20 @@ physical security.
 
 | Layer | Tool | Checks | Runs |
 |---|---|---|---|
-| 1. Stack | Atmos `settings.validation` (`schema_type: opa`) | the shared cluster inputs, for stacks whose `settings.compliance` lists `soc2` | `atmos validate stacks` (existing CI job), and automatically before every plan/apply |
+| 1. Stack | Atmos `settings.validation` (`schema_type: opa`), from `stacks/mixins/policy.yaml` | secret values in any stack's configuration (D17), and the shared cluster inputs on stacks whose `settings.compliance` sets `soc2: true` | automatically before every plan and apply, and on every stack in CI (`atmos catalog policy`) |
 | 2. Plan | `opa eval` on `<engine> show -json` | the resources the engine will actually create: endpoint access, encryption, logging, node security | emulator plan job, once per engine |
 | 3. Runtime | OPA Gatekeeper + `gatekeeper-library` constraint templates, plus Pod Security Admission `restricted` | admission control and audit inside the cluster | in-cluster; CI on the emulators' k3s clusters |
 
 Choices inside D6:
 
+- **CI checks every stack itself.** `atmos validate stacks` doesn't run
+  `settings.validation`, and a component can turn it off with
+  `disabled: true` (both tested on Atmos 1.235.0 and 1.235.1, 2026-12-17).
+  So `atmos catalog policy` evaluates the same rules on
+  `atmos describe stacks`, and fails a component that isn't wired to them.
+- **`settings.compliance` is a map, not a list.** Atmos replaces lists when
+  it merges, so importing `soc2` and then `cis-level1` as list entries would
+  silently drop `soc2`. A rule refuses a list.
 - **One constraint library, delivered two ways.** Gatekeeper, installed by
   an Atmos helmfile component, on EKS and GKE; Azure Policy custom
   definitions on AKS Automatic, whose add-on already runs Gatekeeper. The
@@ -746,7 +754,7 @@ locking, under both engines
   engine-dependent job, both legs required.
 - **Every PR, per engine:** `fmt -check`, `init`, `validate` and mocked
   `test` for every catalog-owned component, `init` + `validate` for legacy
-  vendored ones, `tflint`, `atmos validate stacks` (layer 1), `opa test`,
+  vendored ones, `tflint`, `atmos validate stacks`, the stack policy (layer 1), `opa test`,
   and the shared-interface lint (D3).
 - **Every PR, once:** `gator verify` on the Gatekeeper constraint library
   (layer 3), with allowed and denied manifests for every constraint and
@@ -1684,9 +1692,13 @@ Enforcement:
 - **Plan rule:** it fails any sensitive value that the plan would store in
   state (the plan JSON's `after_sensitive`), and any non-ephemeral
   `random_password`, `tls_private_key` or secret version set through its
-  plain attribute, unless an exception names that address and attribute.
-- **Stack rule:** it fails secret values in stack configuration, and
-  `!terraform.output` wiring never carries secrets.
+  plain attribute, unless an exception names that component, address and
+  attribute. Sensitive outputs and data sources count, since state keeps
+  them too.
+- **Stack rule:** it fails secret values in stack configuration, by name and
+  by recognizable format, on every stack and with no exceptions, and
+  `!terraform.output` wiring never carries secrets. It can't recognize a
+  secret with neither, so the plan rule is the backstop.
 - **State is still protected.** Without secrets, state still maps the
   whole environment, so the SOC 2 profile requires the backend to use a
   catalog customer-managed key under the rules above, and only the deploy
@@ -1936,9 +1948,12 @@ bucket and the evidence buckets.
    in CI, and every job's results in the job summary.
 2. **Policy scaffolding:** `schemas.opa` in `atmos.yaml`, the control catalog,
    the exceptions file, the secrets-in-state plan and stack rules (D17),
-   stack-layer Rego with `opa test`, the shared-interface lint, and the
-   matrix generator. Also the optional `cis-level1` mixin,
-   the CIS mapping schema, and the mapping check with its fixture (D13).
+   stack-layer Rego with `opa test`, the `soc2` mixin, and the matrix
+   generator.
+2b. **Interface lint and CIS:** the shared-interface lint (D3), the optional
+   `cis-level1` mixin, the CIS mapping schema, and the mapping check with
+   its fixture (D13). Split from step 2 so that each PR is small enough to
+   review in full.
 3. **AWS:** `aws/tfstate-backend`, `aws/network` (D11) and `aws/eks`, with
    tests, plan rules, the `standard`/`minimal` profiles and a Floci plan/apply
    on both engines. `aws/eks` creates an Auto Mode cluster and its IAM OIDC

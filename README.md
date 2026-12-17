@@ -59,7 +59,7 @@ at the latest stable releases and checked in CI — see
 ├── .tool-versions                   # every CLI pinned: terraform 1.17.3, opentofu 1.13.11, tflint, opa, trivy, …
 ├── examples/consumer/vendor.yaml    # How a downstream repo vendors from this catalog
 ├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md, disaster-recovery.md, cis-level1.md, networking.md, monitoring-and-evidence.md, supply-chain.md, policy-and-tenancy.md, ci-emulators.md
-└── .github/workflows/              # validate, scan, governance, upstream-drift, floci-smoke, release-please, ai-review
+└── .github/workflows/              # validate, scan, governance, upstream-drift, floci-smoke, release-please, ai
 ```
 
 > Each `stacks/catalog/<name>/` entry mirrors a `components/terraform/<name>/`

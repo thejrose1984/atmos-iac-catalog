@@ -680,9 +680,9 @@ own pipelines, in their fork or their own repo (D1).
   cloud login action, or point a cloud endpoint anywhere but a local
   emulator;
 - trigger on `pull_request_target`, merge PRs or turn on auto-merge (D10),
-  grant write permissions (except, in `ai-review.yml`,
-  `pull-requests: write` on its review job, and `contents: write` and
-  `pull-requests: write` only on its `resolve` job, D10; and `issues:
+  grant write permissions (except, in `ai.yml`,
+  `pull-requests: write` on its `review-pr` job, and `contents: write` and
+  `pull-requests: write` only on its `resolve-comments` job, D10; and `issues:
   write` in `upstream-drift.yml` and the scanner workflow, which open
   tracking issues, D5 and D10), or mint a GitHub App token outside
   `release-please.yml` (D10);
@@ -948,7 +948,7 @@ bypass. To make up for the missing second person:
   author wrote, so a PR could steer an approval. It is recorded as a
   compensating control, not as a second reviewer.
 - **It runs as a workflow with the least it needs.** The catalog uses the
-  Claude Code GitHub Action in `.github/workflows/ai-review.yml`, since
+  Claude Code GitHub Action in `.github/workflows/ai.yml`, since
   Copilot code review needs a paid Copilot plan. Only that workflow reads
   its token (a repository secret), and the D7 workflow rule checks that it
   is triggered by `pull_request` (never `pull_request_target`), uses
@@ -962,12 +962,12 @@ bypass. To make up for the missing second person:
 - **It resolves its own threads once they're addressed.** Each review gets
   the PR's open threads it started, with replies from people with write
   access, doesn't repeat those findings, and names the threads the diff or
-  a reply has dealt with. A separate `resolve` job resolves only those
+  a reply has dealt with. A separate `resolve-comments` job resolves only those
   threads, after checking each is an open bot thread on that PR. GitHub
   refuses to resolve a thread without `contents: write` (undocumented;
   checked 2026-12-16 in the workflow's own runs), so the D7 rule allows
   it, with `pull-requests: write`, in this one job, which checks out
-  nothing and runs no Claude or PR code. The review job keeps `contents: read`.
+  nothing and runs no Claude or PR code. The `review-pr` job keeps `contents: read`.
   Until the rulesets are on, that job's token could push to `main`, like
   the release-please token above; the job runs only its fixed script, and
   a change to it is a change to `.github/`, which code owners cover.

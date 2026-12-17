@@ -103,13 +103,13 @@ jobs:
 ai_review := `on: pull_request
 permissions: {}
 jobs:
-  review:
+  review-pr:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: write
     steps: []
-  resolve:
+  resolve-comments:
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -118,7 +118,7 @@ jobs:
 `
 
 test_ai_review_exceptions_allowed if {
-	count(deny_at(".github/workflows/ai-review.yml", ai_review)) == 0
+	count(deny_at(".github/workflows/ai.yml", ai_review)) == 0
 }
 
 test_ai_review_exceptions_only_by_path if {
@@ -127,13 +127,13 @@ test_ai_review_exceptions_only_by_path if {
 
 test_ai_review_contents_write_only_on_resolve if {
 	content := replace(ai_review, "      contents: read\n", "      contents: write\n")
-	some msg in deny_at(".github/workflows/ai-review.yml", content)
-	contains(msg, "review grants contents: write")
+	some msg in deny_at(".github/workflows/ai.yml", content)
+	contains(msg, "review-pr grants contents: write")
 }
 
 test_ai_review_top_level_write_denied if {
 	content := replace(ai_review, "permissions: {}\n", "permissions:\n  pull-requests: write\n")
-	some msg in deny_at(".github/workflows/ai-review.yml", content)
+	some msg in deny_at(".github/workflows/ai.yml", content)
 	contains(msg, "<top> grants pull-requests: write")
 }
 
@@ -441,6 +441,6 @@ jobs:
 
 test_ai_review_resolve_only_listed_scopes if {
 	content := replace(ai_review, "      contents: write\n", "      contents: write\n      actions: write\n")
-	some msg in deny_at(".github/workflows/ai-review.yml", content)
-	contains(msg, "resolve grants actions: write")
+	some msg in deny_at(".github/workflows/ai.yml", content)
+	contains(msg, "resolve-comments grants actions: write")
 }

@@ -24,17 +24,17 @@ jobs := object.get(wf, "jobs", {})
 
 # --- Exceptions, each matched by workflow path (D10) ------------------------
 
-# ai-review: the review job posts comments; the resolve job resolves the
-# bot's own threads, which GitHub refuses without contents: write.
+# ai.yml: the review-pr job posts comments; the resolve-comments job resolves
+# the bot's own threads, which GitHub refuses without contents: write.
 allowed_write(job, scope) if {
-	name == "ai-review.yml"
-	job == "review"
+	name == "ai.yml"
+	job == "review-pr"
 	scope == "pull-requests"
 }
 
 allowed_write(job, scope) if {
-	name == "ai-review.yml"
-	job == "resolve"
+	name == "ai.yml"
+	job == "resolve-comments"
 	scope in {"contents", "pull-requests"}
 }
 

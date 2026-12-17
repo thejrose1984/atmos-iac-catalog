@@ -23,10 +23,10 @@ contradicts D7 needs a new ADR.
 - merges PRs or turns on auto-merge (`gh pr merge`, auto-merge actions,
   `enablePullRequestAutoMerge`). No workflow merges anything (ADR D10);
 - grants any write permission (`write` on any scope, or `write-all`),
-  except, in `ai-review.yml`,
-  `pull-requests: write` on the `review` job, which posts the AI review's
+  except, in `ai.yml`,
+  `pull-requests: write` on the `review-pr` job, which posts the AI review's
   comments, and `contents: write` and `pull-requests: write` on the
-  `resolve` job, which resolves addressed review threads and checks out
+  `resolve-comments` job, which resolves addressed review threads and checks out
   nothing (ADR D10). `contents: write` could merge through the API, so the
   ban on merging above applies to these jobs too. `issues: write` is allowed
   in `upstream-drift.yml` and `scan.yml`, which open tracking issues when a

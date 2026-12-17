@@ -1,0 +1,46 @@
+# Floci, the AWS emulator CI and local runs use (ADR 0001, D7). No live cloud
+# account is ever used: every plan and apply in this repo targets an emulator.
+# Atmos runs it as an emulator component:
+#
+#   atmos emulator up aws -s <stack>     # starts it and waits until healthy
+#   atmos emulator down aws -s <stack>
+#
+# - The image is pinned by digest, with the release tag, like every image the
+#   catalog runs (D16); upstream-drift reports newer releases, and each bump
+#   is its own PR that runs the full checks.
+# - The port is bound to 127.0.0.1 only, at Floci's usual 4566, which
+#   overlays/floci-provider.tf points at.
+# - The Docker socket lets Floci start the containers its services run (EKS
+#   clusters as k3s, Lambda runtimes).
+# - ephemeral: every `up` starts from empty state, as CI needs.
+components:
+  emulator:
+    aws:
+      driver: floci/aws
+      region: us-east-1
+      ephemeral: true
+      container:
+        image: floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
+        ports:
+          - container: 4566
+            host: "127.0.0.1:4566"
+        mounts:
+          - type: bind
+            source: /var/run/docker.sock
+            target: /var/run/docker.sock
+        # Stricter than the driver's default (a bare TCP connect, which passes
+        # before services finish loading): Floci's init endpoint reports
+        # "ready":true once every service is up. The image has no curl, wget or
+        # grep, so this is pure bash. One CMD-SHELL string: Atmos joins a CMD
+        # list into a shell command, which loses the quoting of `bash -c`.
+        healthcheck:
+          test:
+            - CMD-SHELL
+            - >-
+              exec 3<>/dev/tcp/127.0.0.1/4566 &&
+              printf 'GET /_floci/init HTTP/1.0\r\n\r\n' >&3 &&
+              while IFS= read -r l || [[ -n $l ]]; do [[ $l == *'"ready":true'* ]] && exit 0; done <&3;
+              exit 1
+          interval: 2s
+          timeout: 2s
+          retries: 60

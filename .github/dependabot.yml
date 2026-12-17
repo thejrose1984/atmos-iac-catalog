@@ -54,22 +54,9 @@ updates:
     labels:
       - dependencies
 
-  # Emulator images, pinned by digest (D7, D16).
-  - package-ecosystem: docker-compose
-    directory: /ci
-    schedule:
-      interval: daily
-    groups:
-      emulators-security:
-        applies-to: security-updates
-        patterns: ["*"]
-      emulators:
-        applies-to: version-updates
-        patterns: ["*"]
-    commit-message:
-      prefix: chore
-    labels:
-      - dependencies
+  # Emulator images: Dependabot has no ecosystem for the image pins in
+  # stacks/catalog/emulator/ (Atmos emulator components), so upstream-drift
+  # reports newer releases and scan.yml scans the pinned digests.
 
   # helm: added with the wrapper charts for Gatekeeper, Ratify, Velero and
   # External Secrets Operator (implementation plan PRs 2, 6 and 8).

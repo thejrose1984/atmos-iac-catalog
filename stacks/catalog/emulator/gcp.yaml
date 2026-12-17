@@ -1,0 +1,20 @@
+# floci-gcp, the GCP emulator (ADR 0001, D7). Same rules as aws.yaml: image
+# pinned by digest, port bound to 127.0.0.1 at floci-gcp's usual 4588, the
+# Docker socket for the containers its services run, empty state on each `up`.
+# The driver's health check (its readiness script, else a TCP connect) applies.
+#
+#   atmos emulator up gcp -s <stack>
+components:
+  emulator:
+    gcp:
+      driver: floci/gcp
+      ephemeral: true
+      container:
+        image: floci/floci-gcp:0.16.0@sha256:0c739d6decbd18119713e3945c313a1b5bb409ff8aa872a5c11162912e63a921
+        ports:
+          - container: 4588
+            host: "127.0.0.1:4588"
+        mounts:
+          - type: bind
+            source: /var/run/docker.sock
+            target: /var/run/docker.sock

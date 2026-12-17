@@ -52,7 +52,7 @@ CLI is pinned in `.tool-versions` too, with an alias to its Aqua package under
 `v`; the Atmos floor needs it). CI (`.github/workflows/validate.yml`) runs
 `terraform fmt -check`, `atmos validate stacks`, `scripts/check-versions.sh`,
 the OPA tests and `scripts/check-workflows.sh`; its `test-engines` job runs both
-engines on Atmos's `use` and its floor (`version.constraint.require`, 1.210.0).
+engines on Atmos's `use` and its floor (`version.constraint.require`, 1.235.0).
 `scan.yml` runs Trivy; accepted findings go only in `compliance/exceptions.yaml`.
 Run `make lint && make validate` before pushing.
 
@@ -60,11 +60,19 @@ Local Floci emulator loop (run a real `terraform plan` with no AWS account — s
 `docs/floci-local.md`):
 
 ```bash
-make floci-up                          # start emulator (Docker) on :4566
+make floci-up                          # atmos emulator up aws -s $STACK (127.0.0.1:4566)
 make floci-plan                        # vendor + provider-swap + plan vpc-flow-logs-bucket
 make floci-plan COMPONENT=x STACK=y    # another component/stack
 make floci-down
 ```
+
+Floci is an **Atmos emulator component**, not a hand-run container: each cloud's
+emulator is declared in `stacks/catalog/emulator/{aws,azure,gcp}.yaml` (driver
+`floci/aws|az|gcp`, image pinned by digest, port bound to 127.0.0.1) and imported
+by the sandbox stacks; `atmos emulator up|down <name> -s <stack>` starts and stops
+it (`up` waits until healthy). This needs Atmos >= 1.235.0 (the floor): an older
+installed `atmos` stops with "requires Atmos >= 1.235.0" instead of switching to
+`use`, so upgrade it.
 
 ## Version governance (the central non-obvious mechanism)
 

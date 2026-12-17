@@ -25,6 +25,6 @@
 /atmos.yaml                    @thejrose1984
 /.tool-versions                @thejrose1984
 # Emulator digests.
-/ci/emulators.compose.yaml     @thejrose1984
+/stacks/catalog/emulator/      @thejrose1984
 # Workflows, dependabot.yml, the live-deploy list and this file.
 /.github/                      @thejrose1984

@@ -84,7 +84,8 @@ check on each emulator's k3s cluster that:
   untrusted key are each denied;
 - an image is denied while Ratify is unavailable.
 
-The registry image is pinned by digest in `ci/emulators.compose.yaml` and
+The registry image is pinned by digest in its emulator component under
+`stacks/catalog/emulator/` and
 preloaded for the no-internet job (ADR D7). A verifier the registry can't
 serve is an emulator gap with an expiry. The AKS Azure Policy path can't
 run on floci-az, which has no Azure Policy add-on (ADR D6).

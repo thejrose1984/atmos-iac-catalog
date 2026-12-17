@@ -178,7 +178,14 @@ backend override that the emulator jobs render, never in stacks or components:
   set. "Deployed" in this repo's CD always means deployed
   to an emulator. release-please updates the Release PR with its GitHub
   App's token, so the gate runs on every update (ADR D10).
-- **Emulator versions are pinned** by digest, with the tag as a comment,
-  like every image the catalog runs (ADR D16), and bumped in their own PRs.
+- **Atmos runs the emulators.** Each is an emulator component in
+  `stacks/catalog/emulator/` (drivers `floci/aws`, `floci/az`,
+  `floci/gcp`), started with `atmos emulator up <name> -s <stack>`, which
+  waits until it is healthy, and stopped with `atmos emulator down`. Ports
+  are bound to 127.0.0.1 only, and every `up` starts from empty state.
+- **Emulator versions are pinned** by digest, with the release tag, like
+  every image the catalog runs (ADR D16), and bumped in their own PRs.
+  `upstream-drift` reports newer releases, since Dependabot can't see these
+  pins.
 - **The pull-through cache (ADR D9) is off in every CI stack.** One plan-only
   fixture turns it on with a placeholder secret reference.

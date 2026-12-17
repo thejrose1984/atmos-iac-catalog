@@ -383,3 +383,24 @@ real pod there.
   `account-map` need AWS Organizations, which Floci doesn't emulate; they
   have been initialized and validated on 6.75.0 on both engines, not
   applied and planned.
+
+## Emulators run by Atmos (2026-12-17)
+
+- **Run.** Floci as an Atmos emulator component (driver `floci/aws`, image
+  `floci/floci:2.7.0` pinned by digest, port `127.0.0.1:4566`, the Docker
+  socket mounted, `ephemeral: true`), started with `atmos emulator up aws
+  -s core-use1-sandbox`, then `make floci-plan` for `vpc-flow-logs-bucket`
+  and `atmos emulator down`.
+- **Result.** On Atmos 1.235.0 and 1.235.1, `up` returned once the
+  container was healthy (about 4 seconds), the plan showed 11 to add on
+  Terraform 1.17.3 and OpenTofu 1.13.11, and `down` left no container.
+- **Floor.** `atmos emulator` first shipped in 1.222.0. Releases 1.222.0
+  through 1.234.1 rejected the `IP:port` host binding ("cannot parse
+  'ports[0].host' as int"); 1.235.0 accepted it. Binding to every interface
+  would allow an older floor, but would expose an emulator holding the
+  Docker socket to the local network.
+- **Health check.** Atmos turns a `CMD` list into one shell command joined
+  by spaces, which lost the quoting of a `bash -c` script ("Bad file
+  descriptor"); the same script as a single `CMD-SHELL` string passed.
+- **Older installed Atmos.** Atmos 1.234.1 stopped on the `>= 1.235.0`
+  constraint instead of switching to `version.use`.

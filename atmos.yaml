@@ -9,11 +9,12 @@ base_path: "."
 # Pin the Atmos CLI itself so local dev and CI agree. `use` tracks the version
 # we develop against (the latest release; upstream-drift reports newer ones).
 # `require` is the floor (ADR 0001, D5): the oldest release with every feature
-# the catalog uses. 1.210.0 is the first with native CI integration (the `ci:`
-# block below); 1.203.0 validates the stacks and plans on Floci but writes no
-# CI summary (checked 2026-12-17). validate.yml runs the stacks and a Floci plan
-# on both, so a feature from a newer release fails until the floor is raised
-# in its own PR.
+# the catalog uses. 1.235.0 is the first whose emulator components accept an
+# `IP:port` host binding, which keeps Floci on 127.0.0.1
+# (stacks/catalog/emulator/); `atmos emulator` itself arrived in 1.222.0, and
+# native CI integration (the `ci:` block below) in 1.210.0 (checked
+# 2026-12-17). validate.yml runs the stacks and a Floci plan on both, so a
+# feature from a newer release fails until the floor is raised in its own PR.
 # https://atmos.tools/cli/configuration/version
 version:
   use: "1.235.1"
@@ -21,9 +22,9 @@ version:
     # No update-check network call / banner — this repo runs offline in CI.
     enabled: false
   constraint:
-    require: ">= 1.210.0"
+    require: ">= 1.235.0"
     enforcement: fatal
-    message: "This catalog requires Atmos >= 1.210.0 (the toolchain and native CI integration)."
+    message: "This catalog requires Atmos >= 1.235.0 (emulator components bound to 127.0.0.1, the toolchain, native CI integration)."
 
 # Atmos-managed toolchain: `.tool-versions` (asdf-format) is the single source
 # of truth for the Terraform/OpenTofu binaries, replacing tfenv's

@@ -45,6 +45,7 @@ at the latest stable releases and checked in CI — see
 │   └── floci-provider.tf            # local-dev: point a component at Floci (make floci-plan)
 ├── stacks/
 │   ├── catalog/                     # Curated config (default vars) per component
+│   │   └── emulator/                # Floci emulators (atmos emulator), images pinned by digest
 │   ├── mixins/                      # YAML Atmos mixins (stack imports)
 │   ├── schemas/opa/ci/              # the workflow rule (Rego) and its tests
 │   └── deploy/                      # Deployable stacks (validated in CI)
@@ -53,7 +54,6 @@ at the latest stable releases and checked in CI — see
 │       └── example.yaml             # org-coupled vpc workload reference
 ├── compliance/exceptions.yaml       # accepted gaps, each with an owner and an expiry
 ├── tests/engines/write-only/        # mocked D17 test run on both engines
-├── ci/emulators.compose.yaml        # Floci emulators, pinned by digest
 ├── scripts/                         # version lint, workflow rule, scans, override-merge and drift checks
 ├── Makefile                         # make vendor / lint / policy / scan / govcheck / drift / validate / sandbox-plan
 ├── .tool-versions                   # every CLI pinned: terraform 1.17.3, opentofu 1.13.11, tflint, opa, trivy, …

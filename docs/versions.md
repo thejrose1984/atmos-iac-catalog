@@ -12,7 +12,7 @@ release, and both Terraform and OpenTofu are tested.
 | azurerm | `~> 5.16` | `versions.tf` of catalog-owned Azure components |
 | google, google-beta | `~> 8.12` | `versions.tf` of catalog-owned GCP components |
 | Every other CLI (tflint, OPA, Trivy, kubectl, Helm, helmfile, Velero, promtool, gator, cosign, notation) | one exact version each | `.tool-versions`, with an alias to its Aqua package in `atmos.yaml` |
-| Atmos | `use` is the version developed against; `require` is the floor (`>= 1.210.0`) | `atmos.yaml`; every workflow's `atmos-version`; `validate.yml`'s test-engines matrix |
+| Atmos | `use` is the version developed against; `require` is the floor (`>= 1.235.0`) | `atmos.yaml`; every workflow's `atmos-version`; `validate.yml`'s test-engines matrix |
 
 Floors sit at the latest stable minor and ceilings at the next major. A new
 minor or major is adopted in its own PR once the checks pass on both engines;
@@ -70,8 +70,9 @@ adopters resolve their own.
    (`make drift`, and the scheduled `upstream-drift` workflow) opens an issue
    when a legacy component's pinned tag, any `.tool-versions` pin or the Atmos
    version falls behind its newest release, or a provider's newest minor is
-   above the catalog's floor. Dependabot covers GitHub Actions, catalog-owned
-   provider floors and the emulator images.
+   above the catalog's floor, or an emulator image in
+   `stacks/catalog/emulator/` has a newer release. Dependabot covers GitHub
+   Actions and catalog-owned provider floors.
 5. **Engines**: the `validate` workflow's `test-engines` job runs each engine on
    Atmos's `use` and on its floor: `fmt`, `validate`, a mocked `test` of an
    ephemeral value written through a write-only attribute

@@ -8,13 +8,16 @@
 #   2. tools: every exact pin in .tool-versions (the engines and every CLI)
 #      against the newest stable release of its upstream repo;
 #   3. Atmos: the version the workflows install against Atmos's newest release;
+#   3b. emulator images: each image:tag in stacks/catalog/emulator/ against the
+#      newest X.Y.Z tag on Docker Hub (Dependabot can't see Atmos emulator
+#      components);
 #   4. providers: each catalog constraint (`~> MAJOR.MINOR`, in the legacy
 #      overlay and catalog-owned versions.tf) against the provider's newest
 #      release in the Terraform registry: a newer minor means the floor is
 #      behind.
 #
-# Read-only and auth-free (git ls-remote on public repos, the public registry
-# API). Exits non-zero if anything is behind, so the scheduled run opens an
+# Read-only and auth-free (git ls-remote on public repos, the public Terraform
+# registry and Docker Hub APIs). Exits non-zero if anything is behind, so the scheduled run opens an
 # issue instead of hiding drift.
 set -euo pipefail
 
@@ -93,9 +96,19 @@ done <.tool-versions
 
 echo
 echo "== Atmos"
-atmos_pins=$(grep -hE 'atmos-version:' .github/workflows/*.yml | sed -E 's/.*atmos-version:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/' | sort -u)
+atmos_pins=$(sed -nE 's/^[[:space:]]+atmos-version:[[:space:]]*"?([0-9][^"[:space:]]*)"?.*/\1/p' .github/workflows/*.yml | sort -u)
 atmos_latest=$(latest_tag https://github.com/cloudposse/atmos.git)
 for p in $atmos_pins; do row "atmos (workflows)" "$p" "$atmos_latest"; done
+
+echo
+echo "== Emulator images (stacks/catalog/emulator)"
+for ref in $(sed -nE 's/^[[:space:]]*image:[[:space:]]*"?([^"@[:space:]]+).*/\1/p' stacks/catalog/emulator/*.yaml); do
+  repo=${ref%:*}; tag=${ref##*:}
+  [[ "$repo" == */* ]] || repo="library/$repo"
+  latest=$(curl -fsS "https://hub.docker.com/v2/repositories/$repo/tags?page_size=100" 2>/dev/null \
+    | jq -r '.results[].name' 2>/dev/null | grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+  row "${repo#library/}" "$tag" "$latest"
+done
 
 echo
 echo "== Providers (constraint floor vs newest release)"
@@ -117,7 +130,7 @@ fi
 
 echo
 if [[ $behind -ne 0 ]]; then
-  echo "Drift: $behind pin(s) behind. Components: bump component.yaml and run \`make govcheck\`. Tools and Atmos: bump the pin (and every place check-versions.sh names) in its own PR. Providers: raise the floor in the overlay and every catalog-owned versions.tf together (docs/versions.md)."
+  echo "Drift: $behind pin(s) behind. Components: bump component.yaml and run \`make govcheck\`. Tools and Atmos: bump the pin (and every place check-versions.sh names) in its own PR. Emulator images: bump the tag and digest in stacks/catalog/emulator/ in its own PR. Providers: raise the floor in the overlay and every catalog-owned versions.tf together (docs/versions.md)."
   exit 1
 fi
 echo "All pins are current."

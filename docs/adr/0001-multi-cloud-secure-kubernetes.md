@@ -509,8 +509,11 @@ resolve under `stacks/`.
   oldest Atmos release with every feature this ADR uses: the `providers`
   section rendered as an override file, `settings.validation` with OPA,
   `!terraform.output`, helmfile components, stack `dependencies.tools`,
-  `atmos describe stacks`, and `ATMOS_COMPONENTS_TERRAFORM_COMMAND`. PR 1
-  sets it from Atmos's changelog. CI runs `atmos validate stacks` and one
+  `atmos describe stacks`, `ATMOS_COMPONENTS_TERRAFORM_COMMAND`, and
+  emulator components (`atmos emulator`) bound to 127.0.0.1. PR 1 set it
+  to 1.235.0, the first release whose emulator components accept an
+  `IP:port` host binding
+  ([evidence](0001-evidence.md#emulators-run-by-atmos-2026-12-17)). CI runs `atmos validate stacks` and one
   emulator plan on the floor as well as on the version the catalog develops
   against, so a feature from a newer release fails until the floor is
   raised in its own PR. `upstream-drift` reports new Atmos releases.
@@ -829,7 +832,6 @@ a scanner (below) is what detects that a fix is needed.
 |---|---|---|
 | `github-actions` | workflow actions (already configured) | yes |
 | `terraform` | `required_providers` in every catalog-owned component's `versions.tf` | no: version updates |
-| `docker-compose` | emulator images, pinned in `ci/emulators.compose.yaml` instead of inline `docker run` tags | no: version updates |
 | `helm` | Gatekeeper, Ratify (D16), Velero and External Secrets Operator, each as a local wrapper `Chart.yaml` that depends on the upstream chart and that its helmfile component deploys. Dependabot also bumps the images the charts reference, including Velero's plugin images | no: version updates |
 | any tooling ecosystem we add (for example `gomod` for test helpers, `pip` for scripts) | | yes |
 
@@ -840,12 +842,14 @@ Rules:
 - The `terraform` ecosystem is enabled only for catalog-owned components, not
   `overlays/`. The `CLAUDE.md` note that it is deliberately disabled is
   replaced.
-- The tool pins (`.tool-versions`, every CLI, D5), the Atmos floor and the
-  legacy overrides stay with `upstream-drift` (D5), since Dependabot has no
-  ecosystem for them. Its issues get the same human-approved bump PRs.
+- The tool pins (`.tool-versions`, every CLI, D5), the Atmos floor, the
+  legacy overrides and the emulator images stay with `upstream-drift` (D5),
+  since Dependabot has no ecosystem for them: the emulators are Atmos
+  emulator components, pinned by digest in `stacks/catalog/emulator/` (D7).
+  Its issues get the same human-approved bump PRs.
 
-**Schedule.** Version updates run daily for `terraform`, `docker-compose` and
-`helm`. A provider, image or chart fix then lands within a day of its release,
+**Schedule.** Version updates run daily for `terraform` and `helm`, and
+`upstream-drift` checks the emulator images weekly. A provider, image or chart fix then lands within a day of its release,
 even though no advisory will trigger it. Updates are grouped per ecosystem to
 keep the PR count manageable. Security updates are never delayed by grouping or
 cooldown.
@@ -892,7 +896,7 @@ nothing merges automatically:
   constraint library, the signature trust policy, the Pod Security labels,
   Velero, the evidence job, secret stores and Gateways), `Makefile`,
   `scripts/`, `atmos.yaml` (which registers `schemas.opa`),
-  `.tool-versions`, `ci/emulators.compose.yaml` (the emulator digests) and
+  `.tool-versions`, `stacks/catalog/emulator/` (the emulator digests) and
   `.github/` (the workflows, `dependabot.yml` and `CODEOWNERS` itself).
   The catalog's copy names the maintainer throughout.
 - **Code-owner review doesn't reach the maintainer's own PRs.** The

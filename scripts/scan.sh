@@ -2,7 +2,7 @@
 # Trivy scans for the catalog (ADR 0001, D10). Used by the scan workflow and
 # `make scan`.
 #
-#   scan.sh images   every image pinned in ci/emulators.compose.yaml: fail on a
+#   scan.sh images   every emulator image pinned in stacks/catalog/emulator/: fail on a
 #                    HIGH or CRITICAL CVE that has a fixed version
 #   scan.sh config   catalog-owned HCL (components/terraform/{aws,azure,gcp}):
 #                    fail on a HIGH or CRITICAL misconfiguration
@@ -36,7 +36,7 @@ ignore_file() {
 
 images() {
   # `image: name:tag@sha256:...` lines; scan by digest, the tag is a label.
-  sed -nE 's/^[[:space:]]*image:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' ci/emulators.compose.yaml
+  sed -nE 's/^[[:space:]]*image:[[:space:]]*"?([^"[:space:]]+)"?.*/\1/p' stacks/catalog/emulator/*.yaml
 }
 
 case "${1:-}" in

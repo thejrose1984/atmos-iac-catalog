@@ -38,7 +38,7 @@ EOF
 version:
   use: "1.235.1"
   constraint:
-    require: ">= 1.210.0"
+    require: ">= 1.235.0"
 toolchain:
   aliases:
     tflint: terraform-linters/tflint
@@ -54,7 +54,7 @@ jobs:
   engines:
     strategy:
       matrix:
-        atmos: ["1.235.1", "1.210.0"]
+        atmos: ["1.235.1", "1.235.0"]
 EOF
   owned "$t" aws/network "~> 6.75"
   git -C "$t" init -q
@@ -100,8 +100,8 @@ expect fail tf-pin-not-exact      'printf "terraform 1.17\nopentofu 1.13.11\n" >
 expect fail tool-pin-not-exact    'sed -i.bak "s/^opa 1.23.3/opa 1.23/" .tool-versions'
 expect fail tool-no-alias         'printf "trivy 0.77.0\n" >> .tool-versions'
 expect fail workflow-atmos-differs 'sed -i.bak "s/atmos-version: \"1.235.1\"/atmos-version: \"1.221.1\"/" .github/workflows/validate.yml'
-expect fail matrix-misses-floor   'sed -i.bak "s/, \"1.210.0\"//" .github/workflows/validate.yml'
-expect fail floor-raised-alone    'sed -i.bak "s/>= 1.210.0/>= 1.215.0/" atmos.yaml'
+expect fail matrix-misses-floor   'sed -i.bak "s/, \"1.235.0\"//" .github/workflows/validate.yml'
+expect fail floor-raised-alone    'sed -i.bak "s/>= 1.235.0/>= 1.235.1/" atmos.yaml'
 expect fail overlay-wrong-minor   'sed -i.bak "s/~> 1.17.0/~> 1.14.0/" overlays/catalog-versions.tf'
 expect fail tofu-overlay-missing  'rm overlays/opentofu.tofu'
 expect fail legacy-no-manifest    'rm components/terraform/legacy/component.yaml'

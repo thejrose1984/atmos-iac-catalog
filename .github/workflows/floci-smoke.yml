@@ -58,10 +58,11 @@ jobs:
           # `opa eval --stdin-input` waits forever.
           install-wrapper: "false"
 
-      # The emulator image is pinned by digest in ci/emulators.compose.yaml;
-      # `--wait` returns once its healthcheck reports Floci ready.
+      # Floci is the stack's `aws` emulator component
+      # (stacks/catalog/emulator/aws.yaml, image pinned by digest); `up` waits
+      # until it is healthy.
       - name: Start Floci
-        run: docker compose -f ci/emulators.compose.yaml --profile aws up -d --wait
+        run: atmos emulator up aws -s "$STACK"
 
       # Inlined from the `floci-plan` Make target so the smoke test is
       # self-contained and does not drift with local dev tooling. Mirrors
@@ -85,4 +86,4 @@ jobs:
 
       - name: Stop Floci
         if: always()
-        run: docker compose -f ci/emulators.compose.yaml --profile aws down -v
+        run: atmos emulator down aws -s "$STACK"

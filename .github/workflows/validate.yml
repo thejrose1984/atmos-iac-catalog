@@ -94,7 +94,7 @@ jobs:
         engine: [terraform, opentofu]
         # Keep equal to atmos.yaml's version.use and version.constraint.require
         # (scripts/check-versions.sh asserts it).
-        atmos: ["1.235.1", "1.210.0"]
+        atmos: ["1.235.1", "1.235.0"]
     name: test-engines (${{ matrix.engine }}, atmos ${{ matrix.atmos }})
     env:
       ENGINE: ${{ matrix.engine }}

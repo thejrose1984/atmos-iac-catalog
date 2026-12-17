@@ -12,10 +12,10 @@ COMPONENTS   := $(notdir $(patsubst %/component.yaml,%,$(wildcard components/ter
 SANDBOX_OVERLAY := overlays/sandbox-provider.tf
 
 # Floci local-emulator dev loop (see docs/floci-local.md). COMPONENT/STACK are
-# overridable: `make floci-plan COMPONENT=vpc STACK=core-use1-sandbox`. The
-# emulator images are pinned by digest in ci/emulators.compose.yaml.
+# overridable: `make floci-plan COMPONENT=vpc STACK=core-use1-sandbox`. Floci is
+# the stack's `aws` emulator component (stacks/catalog/emulator/aws.yaml), run
+# by `atmos emulator` with its image pinned by digest.
 FLOCI_OVERLAY := overlays/floci-provider.tf
-EMULATORS     := ci/emulators.compose.yaml
 COMPONENT     ?= vpc-flow-logs-bucket
 STACK         ?= core-use1-sandbox
 
@@ -70,12 +70,12 @@ sandbox-plan: ## Single-account plan: vendor COMPONENT, swap to a plain provider
 	@echo "==> planning $(COMPONENT) in $(STACK) against your AWS account (region $${AWS_REGION:-from stack var})"
 	@atmos terraform plan $(COMPONENT) -s $(STACK)
 
-floci-up: ## Start the pinned Floci AWS emulator (ci/emulators.compose.yaml) on http://127.0.0.1:4566 and wait until it is ready
-	@docker compose -f $(EMULATORS) --profile aws up -d --wait
-	@echo "floci listening on http://localhost:4566 (make floci-down to stop)"
+floci-up: ## Start the pinned Floci AWS emulator for STACK (atmos emulator) on http://127.0.0.1:4566 and wait until it is healthy
+	@atmos emulator up aws -s $(STACK)
+	@echo "make floci-down to stop"
 
-floci-down: ## Stop the Floci emulator and remove its volumes
-	@docker compose -f $(EMULATORS) --profile aws down -v
+floci-down: ## Stop and remove STACK's Floci emulator
+	@atmos emulator down aws -s $(STACK)
 
 floci-plan: ## Vendor COMPONENT, swap in the Floci provider, and plan against Floci
 	@echo "==> vendoring $(COMPONENT)"

@@ -2042,7 +2042,7 @@ bucket and the evidence buckets.
     bypass with a second reviewer (D10), the options for
     reaching a private API, and turning on CIS
     Level 1 and building the mapping (D13). The DR and CIS notes link to it.
-11. **Docs:** `docs/compliance.md` matrix, the README and `CLAUDE.md` rewrite
+11. **Docs:** `docs/compliance.md` matrix, the README and `AGENTS.md` rewrite (`CLAUDE.md` imports it)
    for the new model, and the migration guide.
 
 ## Open questions

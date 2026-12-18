@@ -82,8 +82,9 @@ bootstrap is tested on every run. The state lasts only as long as the job.
 Every backend the catalog supports, S3 native locking and azurerm with Entra ID
 included, works with locking on its emulator under both engines
 ([evidence](adr/0001-evidence.md#state-backends-on-the-emulators-2026-12-15)), so
-there's no local-state fallback. The emulator settings live only in the CI
-backend override that the emulator jobs render, never in stacks or components:
+there's no local-state fallback. The emulator settings live only in the
+emulator stacks' backend configuration (on AWS, `stacks/deploy/aws/floci.yaml`),
+never in the stacks adopters deploy or in components:
 
 - **S3:** `endpoints.s3` (and `endpoints.dynamodb` if used),
   `use_path_style`, and the `skip_*` credential and region checks.

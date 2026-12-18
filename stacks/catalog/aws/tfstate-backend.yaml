@@ -1,0 +1,18 @@
+# Catalog: aws/tfstate-backend (ADR 0001, D2, D17). Remote state for AWS: an
+# S3 bucket with native locking (no DynamoDB table), encrypted with a
+# customer-managed key, versioned, and usable only by the listed principals.
+#
+# A deploy stack imports this and sets:
+#   name:                    the bucket's globally unique name
+#   state_access_principals: the deploy identity and break-glass role ARNs
+#
+# Bootstrap: apply it with local state, then point the stacks' s3 backend at
+# its `backend` output and migrate its own state in (docs/bootstrap.md).
+components:
+  terraform:
+    aws/tfstate-backend:
+      metadata:
+        component: aws/tfstate-backend
+      vars:
+        kms_rotation_days: 365 # D17
+        noncurrent_version_retention_days: 365 # D12: roll back a bad apply

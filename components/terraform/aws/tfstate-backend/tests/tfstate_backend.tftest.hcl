@@ -183,3 +183,14 @@ run "bad_bucket_name_refused" {
 
   expect_failures = [var.name]
 }
+
+# A dotted name is a valid bucket name, but not a valid KMS alias.
+run "dotted_name_refused" {
+  command = plan
+
+  variables {
+    name = "acme.ci.tfstate"
+  }
+
+  expect_failures = [var.name]
+}

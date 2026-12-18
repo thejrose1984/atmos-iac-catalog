@@ -1,11 +1,11 @@
 variable "name" {
-  description = "Name of the state bucket, from the stack (D2). S3 bucket names are global: 3 to 63 lowercase letters, digits, dots and hyphens."
+  description = "Name of the state bucket, from the stack (D2). It also names the key alias (alias/<name>). 3 to 63 lowercase letters, digits and hyphens: no dots, which KMS aliases refuse and which break TLS for virtual-hosted S3 requests."
   type        = string
   nullable    = false
 
   validation {
-    condition     = can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.name)) && !strcontains(var.name, "..")
-    error_message = "name must be a valid S3 bucket name: 3 to 63 lowercase letters, digits, dots and hyphens, starting and ending with a letter or digit."
+    condition     = can(regex("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$", var.name))
+    error_message = "name must be 3 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or digit. Dots are refused: the key alias alias/<name> can't hold them."
   }
 }
 

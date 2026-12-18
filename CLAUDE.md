@@ -4,22 +4,65 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repo is (read this first)
 
-This is a **vendorable, JIT-first [Atmos](https://atmos.tools) catalog**. It ships
-**curated configuration, not Terraform code**:
+An [Atmos](https://atmos.tools) catalog for secure, serverless Kubernetes
+(EKS Auto Mode, AKS Automatic, GKE Autopilot) on AWS, Azure and GCP.
+[ADR 0001](docs/adr/0001-multi-cloud-secure-kubernetes.md) records every
+decision (D1-D17) and the implementation plan; read the decision a change
+touches before making it, and don't contradict it without amending the ADR.
 
-- **No Terraform (`.tf`) is committed.** Component code is vendored just-in-time
-  from upstream (mostly Cloud Posse) at `plan`/`apply` or in CI, into a
-  **git-ignored** location. In `components/terraform/<name>/`, only the
-  `component.yaml` manifest (pinned source repo + version) and `README.md` are in
-  git — the `.tf` files appear there only after a vendor pull and must never be
-  committed (see `.gitignore`).
-- What the repo actually contains: per-component `source` declarations + curated
-  default variables (`stacks/catalog/<name>/`), the version policy Atmos writes in, and
-  the tooling to vendor + validate them.
+The repo is mid-migration (ADR 0001, D2):
 
-So when a component's `.tf` isn't on disk, that's expected — run
-`atmos catalog vendor` (or `atmos catalog vendor <name>`) to materialize it.
-Don't go looking for committed module code.
+- **Catalog-owned components** (`components/terraform/{aws,azure,gcp}/<name>/`,
+  and helmfile components in `components/helmfile/k8s/<name>/`) are committed
+  code, written in this repo against provider resources. This is
+  the target model; the plan builds them one step at a time (`aws/tfstate-backend`
+  exists, `aws/network`, `aws/eks`, `k8s/eks-auto-mode` and the Azure and GCP
+  ones follow).
+- **Legacy components** (`components/terraform/<name>/`: `tfstate-backend`,
+  `vpc`, `vpc-flow-logs-bucket`, `organization`, `organizational-unit`,
+  `account`, `account-map`) are Cloud Posse modules vendored just-in-time into
+  git-ignored files. Only `component.yaml` and `README.md` are committed; never
+  commit their `.tf`. Run `atmos catalog vendor [name]` to materialize them.
+  They're frozen (see "Making changes") until replaced or retired.
+
+The catalog never applies to a real cloud: CI runs only on the Floci
+emulators and mocked tests (D7). Adopters fork or vendor it (D1); in a fork,
+the catalog never writes to adopter-owned paths (`stacks/deploy/<adopter>/`,
+`compliance/exceptions.d/`, `compliance/cis.d/`,
+`.github/live-deploy-workflows.yaml`).
+
+## Catalog-owned components
+
+Rules every new component follows (ADR 0001, D2-D7, D14, D17):
+
+- **Provider resources only.** No third-party modules; the plan rules read
+  the root module only.
+- **Both engines.** `versions.tf` holds the only `required_providers` block
+  and Terraform's pin; `opentofu.tofu` holds OpenTofu's pin (see "Version
+  governance").
+- **Mocked tests** in `tests/*.tftest.hcl` (`mock_provider`, no cloud), run by
+  `atmos catalog test` on both engines. Test each input validation in its own
+  `run` (one `expect_failures` value per run), and pin computed attributes a
+  check reads with `mock_resource` defaults.
+- **A catalog entry** `stacks/catalog/<cloud>/<name>.yaml` with the defaults,
+  imported by the Floci stack and `stacks/deploy/test.yaml`.
+- **Shared inputs** (D3, such as `kms_rotation_days`) are written into the
+  component by `./scripts/check-interface.sh --write` from
+  `components/terraform/test/cluster-interface/variables.shared.tf`; the lint
+  fails on drift (see "Policy").
+- **Plan rules** for its security settings in
+  `stacks/schemas/opa/plan/<cloud>.rego`; settings whose values are unknown at
+  plan time are checked by the mocked tests instead.
+- **No public interfaces** (D14): no public endpoints, IPs or buckets.
+- **No secret values in Terraform state** (D17): a value Terraform must set
+  goes through a write-only attribute (such as `secret_string_wo`). An
+  exception must be heavily documented and justified in
+  `compliance/exceptions.yaml`.
+- **Emulator settings** (endpoints, skip flags, test credentials) live only in
+  the emulator stacks' provider and backend config, never in a component (D7).
+- **The Floci smoke** applies it and requires a second plan with no changes;
+  an attribute the emulator doesn't keep is an `emulator-gap` exception that
+  links the upstream issue.
 
 ## Common commands
 
@@ -150,9 +193,11 @@ YAML stack-import fragments only.
 
 ## Stacks model
 
-- `stacks/catalog/<name>/defaults.yaml` — reusable per-component config (default
-  vars + `source`/`metadata`). **Imported, never deployed directly** (excluded as
-  top-level stacks in `atmos.yaml`).
+- `stacks/catalog/<cloud>/<name>.yaml` (catalog-owned) and
+  `stacks/catalog/<name>/defaults.yaml` (legacy) — reusable per-component config
+  (default vars + `metadata`). **Imported, never deployed directly** (excluded
+  as top-level stacks in `atmos.yaml`). `stacks/mixins/` holds the policy and
+  compliance mixins every deploy stack imports.
 - `stacks/deploy/**` — the only top-level (deployable) stacks; they `import:` the
   catalog entries and fill in concrete tenant/environment/stage values.
   `aws/floci.yaml` (`ci-use1-floci`) and `test.yaml` (`ci-use1-test`, the
@@ -160,19 +205,21 @@ YAML stack-import fragments only.
   names resolve via `name_pattern: {tenant}-{environment}-{stage}` (e.g.
   `core-use1-sandbox`).
 
-## Two vendoring mechanisms
+## Vendoring (legacy components only)
 
-`docs/vendoring.md` covers both. Preferred is the inline `source` provisioner
-(declared in the stack config; Atmos auto-vendors). **Version-governed AWS
-components deliberately use the `atmos vendor pull` + `component.yaml` path
-instead**: they predate it, `vendor.lock.yaml` records exactly what was
-pulled, and the generated files land in a fixed directory. Template-var casing differs between the two (`{{ .version }}` inline vs
-`{{ .Version }}` in `vendor.yaml`/`component.yaml`).
+`docs/vendoring.md` covers both mechanisms. The legacy AWS components use the
+`atmos vendor pull` + `component.yaml` path: `vendor.lock.yaml` records exactly
+what was pulled, and the files land in a fixed directory. The inline `source`
+provisioner (declared in stack config, auto-vendored) is the other.
+Template-var casing differs between the two (`{{ .version }}` inline vs
+`{{ .Version }}` in `vendor.yaml`/`component.yaml`). Catalog-owned components
+are never vendored here; adopters vendor them from this repo by tag (D1).
 
 ## Bootstrap & dependency order
 
 Components are layered (`README.md` "Foundational layer"): Tier 0
-`tfstate-backend` is needed by everyone; Tier 1 org components
+the state backend (`aws/tfstate-backend` for new stacks) is needed by
+everyone; Tier 1 legacy org components
 (`organization`, `organizational-unit`, `account`, `account-map`) are opt-in for
 multi-account orgs. Deploy order:
 `tfstate-backend → organization → organizational-unit → account → account-map`.
@@ -188,7 +235,7 @@ needs `ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false`.
 The smoke's second plan after each apply must show no changes; an attribute
 an emulator doesn't keep is an `emulator-gap` exception.
 
-Note the Cloud Posse reference-architecture coupling: most components' provider
+Note the Cloud Posse reference-architecture coupling: most legacy components' provider
 assumes a role derived from `account-map` remote state, and some read other
 components via remote state. This is why Floci can only plan the leaf S3/EC2
 components, not the Organizations-based ones (Floci doesn't emulate AWS
@@ -197,6 +244,9 @@ Organizations).
 ## Making changes
 
 - **Branch + PR** for changes; don't commit directly to `main`.
+- **Keep a PR to about 20 changed files.** The required `review-pr` check
+  fails unless the AI review reads every changed file, and on larger PRs it
+  often doesn't. Split a step into stacked PRs instead (the ADR's plan does).
 - **Conventional commits are required** — release-please derives the version and
   CHANGELOG from them (`CONTRIBUTING.md`). `feat:` → minor, `fix:` → patch,
   `docs:`/`chore:`/`ci:`/`refactor:` → no release, `feat!:`/`BREAKING CHANGE:` →

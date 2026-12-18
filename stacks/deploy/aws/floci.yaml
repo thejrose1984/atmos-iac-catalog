@@ -19,6 +19,7 @@
 # native locking. The state lasts as long as the emulator.
 import:
   - mixins/policy
+  - catalog/aws/network
   - catalog/aws/tfstate-backend
   - catalog/emulator/aws
   - catalog/providers/single-account
@@ -77,6 +78,20 @@ components:
         name: acme-ci-use1-floci-tfstate
         state_access_principals:
           - arn:aws:iam::000000000000:role/ci-deploy
+
+    # Planned, checked, applied and planned again by `atmos catalog smoke`.
+    # In us-west-2: Floci gives every region three zones, and in us-east-1 one
+    # of them is use1-az3, which the component leaves out because EKS can't use
+    # it (AWS itself has six zones there).
+    aws/network:
+      providers:
+        aws:
+          region: us-west-2
+      vars:
+        name: acme-ci-use1-floci
+        vpc_cidr: 10.30.0.0/16 # the legacy vpc below has 10.20.0.0/16
+        flow_logs:
+          bucket_name: acme-ci-use1-floci-flow-logs
 
     tfstate-backend:
       metadata:

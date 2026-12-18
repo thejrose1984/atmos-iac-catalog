@@ -44,8 +44,8 @@ reviews:
   path_filters:
     - "!CHANGELOG.md" # written by release-please
     - "!vendor.lock.yaml" # written by atmos vendor pull
-  # CLAUDE.md is read as a guideline by default; these are the rules most
-  # worth repeating.
+  # AGENTS.md (the repo's agent guide) is read as a guideline by default;
+  # these are the rules most worth repeating.
   path_instructions:
     - path: "**"
       instructions: |

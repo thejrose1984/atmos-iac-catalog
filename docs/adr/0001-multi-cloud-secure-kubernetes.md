@@ -1382,7 +1382,10 @@ detail is in [`docs/networking.md`](../networking.md#no-public-interfaces).
   runs inside the network to reach the private cluster API. The state
   bucket exists before any network, so the pipeline has no endpoint to use
   yet; the bucket gets the policy on a second apply once `aws/network` is
-  up, as the bootstrap already re-applies it (`docs/bootstrap.md`).
+  up, as the bootstrap already re-applies it (`docs/bootstrap.md`). On the
+  other buckets the deny covers object requests, not the bucket's settings:
+  the flow logs' bucket is created with the network itself, so a deny on every
+  action would lock out whoever applies it (amended 2026-12-18, PR 3b).
 - **GCS stays reachable with credentials only.** Restricting it to the
   network needs VPC Service Controls, which need a Google Cloud
   organization; a single-project adopter may not have one. GCS buckets
@@ -1964,7 +1967,8 @@ bucket and the evidence buckets.
    review in full.
 3. **AWS:** split into four PRs, each small enough to review in full: 3a
    `aws/tfstate-backend`, the CI state backend on Floci, the AWS key and
-   state-bucket plan rules and the second-plan drift check; 3b `aws/network`;
+   state-bucket plan rules and the second-plan drift check; 3b `aws/network`,
+   itself split into its plan rules, the component and the CIDR-overlap lint;
    3c `aws/eks`; 3d `k8s/eks-auto-mode`. Together:
    `aws/tfstate-backend`, `aws/network` (D11) and `aws/eks`, with
    tests, plan rules, the `standard`/`minimal` profiles and a Floci plan/apply

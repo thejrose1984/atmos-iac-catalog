@@ -82,6 +82,14 @@ test_off_without_profile if {
 
 test_other_components_pass if count(soc2.deny) == 0 with input as cluster("aws/network", {})
 
+# A network's zone count and key rotation are held to the profile too.
+test_network_inputs_checked if {
+	count(soc2.deny) == 0 with input as cluster("aws/network", {"zone_count": 3, "kms_rotation_days": 365})
+	msgs := soc2.deny with input as cluster("aws/network", {"zone_count": 2, "kms_rotation_days": 365})
+	count(msgs) == 1
+	every m in msgs { contains(m, "zone_count") }
+}
+
 backend_doc(change) := object.union({"metadata": {"component": "aws/tfstate-backend"}, "settings": {"compliance": {"soc2": true}}, "backend_type": "s3", "backend": {"encrypt": true, "kms_key_id": "arn:aws:kms:us-east-1:1:key/x", "bucket": "b"}, "vars": {"kms_rotation_days": 365}}, change)
 
 test_remote_encrypted_state_passes if count(soc2.deny) == 0 with input as backend_doc({})

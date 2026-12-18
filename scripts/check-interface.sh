@@ -4,7 +4,8 @@
 #   check-interface.sh           every cluster component has an exact copy of
 #                                variables.shared.tf, and every backup-storage
 #                                and tfstate-backend component the same
-#                                kms_rotation_days
+#                                kms_rotation_days, and every network the same
+#                                zone_count (and kms_rotation_days on AWS)
 #   check-interface.sh --write   copy variables.shared.tf to each cluster
 #                                component
 #
@@ -33,16 +34,26 @@ for c in aws/eks azure/aks gcp/gke; do
 done
 [[ "${1:-}" == --write ]] && exit 0
 
-want=$(block kms_rotation_days "$source_file")
-[[ -n "$want" ]] || { echo "FAIL $source_file has no kms_rotation_days"; exit 1; }
+# same NAME DIR: DIR declares the input NAME exactly as the shared file does.
+same() {
+  local want files=("$2"/*.tf)
+  want=$(block "$1" "$source_file")
+  [[ -n "$want" ]] || { echo "FAIL $source_file has no $1"; exit 1; }
+  if [[ ${#files[@]} -eq 0 || "$(block "$1" "${files[@]}")" != "$want" ]]; then
+    echo "FAIL $2 must declare $1 exactly as $source_file does"; fail=1
+  else echo "OK   $2 $1"; fi
+}
+
 shopt -s nullglob
-for d in "$root"/{aws,azure,gcp}/{backup-storage,tfstate-backend}; do
+for d in "$root"/{aws,azure,gcp}/{backup-storage,tfstate-backend,network}; do
   [[ -d "$d" ]] || continue
-  found=$((found + 1)) files=("$d"/*.tf)
-  if [[ ${#files[@]} -eq 0 || "$(block kms_rotation_days "${files[@]}")" != "$want" ]]; then
-    echo "FAIL $d must declare kms_rotation_days exactly as $source_file does"; fail=1
-  else echo "OK   $d kms_rotation_days"; fi
+  found=$((found + 1))
+  case $d in
+    */aws/network) same zone_count "$d"; same kms_rotation_days "$d" ;;
+    */network) same zone_count "$d" ;;
+    *) same kms_rotation_days "$d" ;;
+  esac
 done
 
-[[ $found -gt 0 ]] || echo "No cluster, backup-storage or tfstate-backend components yet; nothing to compare."
+[[ $found -gt 0 ]] || echo "No cluster, network, backup-storage or tfstate-backend components yet; nothing to compare."
 exit $fail

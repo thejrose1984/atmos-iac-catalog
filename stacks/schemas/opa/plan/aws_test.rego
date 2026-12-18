@@ -62,7 +62,7 @@ test_key_settings if {
 }
 
 test_key_rules_apply_to_every_component if {
-	one_failure(object.union(doc(replace(changes, "aws_kms_key.state", {"enable_key_rotation": false}), config), {"component": "aws/eks"}), "enable_key_rotation")
+	one_failure(object.union(doc([replace(changes, "aws_kms_key.state", {"enable_key_rotation": false})[0]], config), {"component": "aws/eks"}), "enable_key_rotation")
 }
 
 test_bucket_settings if {
@@ -95,8 +95,15 @@ test_missing_settings_fail if {
 	count(msgs) == 3
 }
 
-test_bucket_rules_only_for_the_state_component if {
-	count(aws.deny) == 0 with input as object.union(doc([key, bucket], []), {"component": "aws/network"})
+# Versioning, force_destroy and the exemption from the endpoint policy are the
+# state bucket's only; encryption and the public access block are every bucket's.
+test_rules_for_other_buckets if {
+	msgs := aws.deny with input as object.union(doc([key, bucket], []), {"component": "aws/network"})
+	count(msgs) == 3
+	every text in ["aws:kms", "public_access_block", "aws:VpceAccount"] {
+		some m in msgs
+		contains(m, text)
+	}
 }
 
 test_counted_bucket_matches if {
@@ -144,5 +151,134 @@ test_empty_key_id_is_not_a_customer_key if {
 	every id in ["", "  ", 7] {
 		blank := rc(sse.address, sse.type, {"rule": [{"apply_server_side_encryption_by_default": [{"sse_algorithm": "aws:kms", "kms_master_key_id": id}]}]})
 		one_failure(doc([key, bucket, versioning, blank, pab], config), "aws:kms")
+	}
+}
+
+# --- aws/network -------------------------------------------------------------
+
+ref(address, type, argument, target) := {"address": address, "type": type, "expressions": {argument: {"references": [sprintf("%s.id", [target]), target]}}}
+
+endpoint_statement := {
+	"Effect": "Deny", "Principal": "*",
+	"Action": ["s3:GetObject*", "s3:PutObject*", "s3:DeleteObject*"],
+	"Resource": "arn:aws:s3:::b/*",
+	"Condition": {"StringNotEquals": {"aws:VpceAccount": "123456789012"}, "Bool": {"aws:PrincipalIsAWSService": "false"}},
+}
+
+bucket_policy(statement) := rc("aws_s3_bucket_policy.state", "aws_s3_bucket_policy", {"policy": json.marshal({"Statement": [{"Effect": "Allow"}, statement]})})
+
+subnet(zone) := rc(sprintf("aws_subnet.node[\"%s\"]", [zone]), "aws_subnet", {"availability_zone": zone, "map_public_ip_on_launch": false, "tags": {"kubernetes.io/role/internal-elb": "1"}})
+
+nat(zone) := rc(sprintf("aws_nat_gateway.this[\"%s\"]", [zone]), "aws_nat_gateway", {"connectivity_type": "public"})
+
+eip(zone) := rc(sprintf("aws_eip.nat[\"%s\"]", [zone]), "aws_eip", {"domain": "vpc"})
+
+net_changes := array.concat(
+	[
+		key, bucket, sse, pab, bucket_policy(endpoint_statement),
+		rc("aws_vpc.this", "aws_vpc", {"cidr_block": "10.0.0.0/16"}),
+		rc("aws_default_security_group.this", "aws_default_security_group", {"ingress": [], "egress": []}),
+		rc("aws_flow_log.this", "aws_flow_log", {"traffic_type": "ALL", "log_destination_type": "s3"}),
+	],
+	[r | some zone in ["a", "b", "c"]; some r in [subnet(zone), nat(zone), eip(zone)]],
+)
+
+net_config := array.concat(config, [
+	attach("aws_s3_bucket_policy.state", "aws_s3_bucket_policy", "aws_s3_bucket.state"),
+	ref("aws_default_security_group.this", "aws_default_security_group", "vpc_id", "aws_vpc.this"),
+	ref("aws_flow_log.this", "aws_flow_log", "vpc_id", "aws_vpc.this"),
+	ref("aws_nat_gateway.this", "aws_nat_gateway", "allocation_id", "aws_eip.nat"),
+])
+
+net(list) := object.union(doc(list, net_config), {"component": "aws/network"})
+
+without(list, address) := [r | some r in list; r.address != address]
+
+test_good_network_passes if count(aws.deny) == 0 with input as net(net_changes)
+
+test_default_security_group_locked if {
+	one_failure(net(without(net_changes, "aws_default_security_group.this")), "aws_default_security_group")
+	one_failure(net(replace(net_changes, "aws_default_security_group.this", {"ingress": [{"from_port": 0}]})), "aws_default_security_group")
+	one_failure(net(replace(net_changes, "aws_default_security_group.this", {"egress": [{"from_port": 0}]})), "aws_default_security_group")
+
+	# Rules left out of the code are unknown in the plan, so absent from `after`.
+	unknown := array.concat(without(net_changes, "aws_default_security_group.this"), [rc("aws_default_security_group.this", "aws_default_security_group", {})])
+	one_failure(net(unknown), "aws_default_security_group")
+}
+
+test_flow_log_covers_all_traffic if {
+	one_failure(net(without(net_changes, "aws_flow_log.this")), "aws_flow_log")
+	one_failure(net(replace(net_changes, "aws_flow_log.this", {"traffic_type": "REJECT"})), "aws_flow_log")
+	one_failure(net(replace(net_changes, "aws_flow_log.this", {"log_destination_type": "cloud-watch-logs"})), "aws_flow_log")
+}
+
+# A lock or flow log on some other VPC doesn't count for this one.
+test_network_settings_must_reference_the_vpc if {
+	other := [object.union(c, {"expressions": {"vpc_id": {"references": ["aws_vpc.other.id", "aws_vpc.other"]}}}) | some c in net_config; c.type in {"aws_default_security_group", "aws_flow_log"}]
+	rest := [c | some c in net_config; not c.type in {"aws_default_security_group", "aws_flow_log"}]
+	msgs := aws.deny with input as object.union(doc(net_changes, array.concat(rest, other)), {"component": "aws/network"})
+	count(msgs) == 2
+}
+
+test_subnets_are_private if {
+	one_failure(net(replace(net_changes, `aws_subnet.node["a"]`, {"map_public_ip_on_launch": true})), "map_public_ip_on_launch")
+	one_failure(net(replace(net_changes, `aws_subnet.node["a"]`, {"tags": {"kubernetes.io/role/elb": "1"}})), "kubernetes.io/role/elb")
+	one_failure(net(replace(net_changes, `aws_subnet.node["a"]`, {"tags_all": {"kubernetes.io/role/elb": ""}})), "kubernetes.io/role/elb")
+	one_failure(net(array.concat(net_changes, [rc("aws_ec2_tag.x", "aws_ec2_tag", {"key": "kubernetes.io/role/elb"})])), "kubernetes.io/role/elb")
+	count(aws.deny) == 0 with input as net(replace(net_changes, `aws_subnet.node["a"]`, {"tags": null}))
+}
+
+test_public_addresses_only_for_nat if {
+	one_failure(net(array.concat(net_changes, [rc("aws_eip.bastion", "aws_eip", {"domain": "vpc"})])), "aws_eip.bastion")
+	one_failure(net(array.concat(net_changes, [rc("aws_eip_association.x", "aws_eip_association", {})])), "aws_eip_association.x")
+	one_failure(net(replace(net_changes, `aws_eip.nat["a"]`, {"instance": "i-1"})), "public address")
+}
+
+test_one_nat_gateway_per_zone if {
+	one_failure(net(without(net_changes, `aws_nat_gateway.this["b"]`)), "2 NAT gateways for 3 zones")
+
+	# With the adopter's next hop there is none.
+	count(aws.deny) == 0 with input as net([r | some r in net_changes; not r.type in {"aws_nat_gateway", "aws_eip"}])
+}
+
+with_policy(statement) := net(array.concat(without(net_changes, "aws_s3_bucket_policy.state"), [bucket_policy(statement)]))
+
+condition(c) := object.union(object.remove(endpoint_statement, ["Condition"]), {"Condition": c})
+
+test_endpoint_policy_accepts_equivalents if {
+	every s in [
+		object.union(endpoint_statement, {"Action": "s3:*", "Principal": {"AWS": "*"}, "Resource": ["arn:aws:s3:::b", "arn:aws:s3:::b/*"]}),
+		condition({"StringNotEquals": {"aws:VpceAccount": ["123456789012"]}, "Bool": {"aws:PrincipalIsAWSService": false}}),
+		object.union(endpoint_statement, {"Condition": {"ArnNotEquals": {"aws:PrincipalArn": ["arn:aws:iam::123456789012:role/break-glass"]}}}),
+	] {
+		count(aws.deny) == 0 with input as with_policy(s)
+	}
+}
+
+test_endpoint_policy_gaps_fail if {
+	every s in [
+		object.union(endpoint_statement, {"Effect": "Allow"}),
+		object.union(endpoint_statement, {"Principal": {"AWS": "arn:aws:iam::123456789012:role/x"}}),
+		object.union(endpoint_statement, {"Action": ["s3:GetObject*"]}),
+		object.union(endpoint_statement, {"Resource": "arn:aws:s3:::b/public/*"}),
+		object.union(endpoint_statement, {"Resource": "arn:aws:s3:::b"}),
+		condition({"StringNotEquals": {"aws:VpceAccount": "123456789012"}}),
+		condition({"Bool": {"aws:PrincipalIsAWSService": "false"}}),
+		condition({"StringNotEquals": {"aws:VpceAccount": "*"}, "Bool": {"aws:PrincipalIsAWSService": "false"}}),
+		condition({"StringNotEquals": {"aws:VpceAccount": ["123456789012", "210987654321"]}, "Bool": {"aws:PrincipalIsAWSService": "false"}}),
+		condition({"StringNotEquals": {"aws:VpceAccount": "123456789012"}, "Bool": {"aws:PrincipalIsAWSService": "true"}}),
+		object.union(endpoint_statement, {"Condition": {"IpAddress": {"aws:SourceIp": "10.0.0.0/8"}}}),
+		object.union(endpoint_statement, {"Condition": {"StringNotEquals": {"aws:PrincipalTag/team": "x"}}}),
+		object.union(endpoint_statement, {"Condition": {"ArnNotEquals": {"aws:PrincipalArn": "arn:aws:iam::123456789012:role/*"}}}),
+	] {
+		one_failure(with_policy(s), "aws:VpceAccount")
+	}
+}
+
+# Unknown at plan time (so absent), or not JSON: a deny, never an error.
+test_unreadable_policy_fails if {
+	every after in [{}, {"policy": null}, {"policy": "not json"}, {"policy": "{}"}] {
+		list := array.concat(without(net_changes, "aws_s3_bucket_policy.state"), [rc("aws_s3_bucket_policy.state", "aws_s3_bucket_policy", after)])
+		one_failure(net(list), "aws:VpceAccount")
 	}
 }

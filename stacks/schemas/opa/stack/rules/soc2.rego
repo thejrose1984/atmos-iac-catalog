@@ -186,13 +186,21 @@ deny contains "soc2: image_signing must list the verifiers and their public keys
 }
 
 # METADATA
-# title: Nodes spread over three zones
+# title: Nodes and networks spread over three zones
 # custom:
 #   controls: [A1.2, zone-redundancy]
 #   profiles: [soc2]
-deny contains "soc2: zone_count must be a number, 3 or more (D12)" if {
-	applies
+deny contains "soc2: zone_count must be a number, 3 or more (D11, D12)" if {
+	spans_zones
 	not cluster.at_least("zone_count", 3)
+}
+
+# Clusters, and the networks they run in.
+spans_zones if applies
+
+spans_zones if {
+	cluster.profiles.soc2 == true
+	"zone_count" in object.keys(cluster.vars)
 }
 
 # METADATA

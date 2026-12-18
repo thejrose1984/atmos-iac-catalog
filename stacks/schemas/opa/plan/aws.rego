@@ -150,12 +150,11 @@ deny contains msg if {
 }
 
 # METADATA
-# title: State buckets are encrypted with a customer-managed key
+# title: Buckets are encrypted with a customer-managed key
 # custom:
-#   controls: [CC6.1, state-protection]
+#   controls: [CC6.1, bucket-encryption, state-protection]
 #   clouds: [aws]
 deny contains msg if {
-	state_component
 	some b in buckets
 	not encrypted(b)
 	msg := sprintf("%s: needs default encryption with aws:kms and a customer-managed kms_master_key_id (D2, D17)", [b.address])
@@ -174,13 +173,213 @@ deny contains msg if {
 }
 
 # METADATA
-# title: State buckets block public access
+# title: Buckets block public access
 # custom:
 #   controls: [CC6.6, no-public-interfaces]
 #   clouds: [aws]
 deny contains msg if {
-	state_component
 	some b in buckets
 	not blocked(b)
 	msg := sprintf("%s: needs an aws_s3_bucket_public_access_block with all four settings true (D14)", [b.address])
+}
+
+# METADATA
+# title: Bucket objects are reachable only through the account's VPC endpoints
+# description: >-
+#   Not the state bucket: it exists before any network, and gets the policy on
+#   a second apply (D14).
+# custom:
+#   controls: [CC6.6, no-public-interfaces]
+#   clouds: [aws]
+deny contains msg if {
+	not state_component
+	some b in buckets
+	not endpoint_only(b)
+	msg := sprintf("%s: needs an aws_s3_bucket_policy, known at plan time, that denies object requests whose aws:VpceAccount isn't this account, except from AWS services (aws:PrincipalIsAWSService) and listed principals (D14)", [b.address])
+}
+
+endpoint_only(bucket) if {
+	some a in attached("aws_s3_bucket_policy", config_address(bucket))
+	insts := instances(a)
+	count(insts) > 0
+	every rc in insts {
+		denies_outside_endpoints(rc.change.after)
+	}
+}
+
+denies_outside_endpoints(after) if {
+	json.is_valid(after.policy)
+	some s in as_list(json.unmarshal(after.policy).Statement)
+	s.Effect == "Deny"
+	s.Principal in ["*", {"AWS": "*"}]
+	covers_objects(s)
+	endpoint_condition(s.Condition)
+}
+
+covers_objects(s) if {
+	some resource in as_list(s.Resource)
+	regex.match(`^arn:aws[a-z-]*:s3:::[^/*?]+/\*$`, resource)
+	actions := {a | some a in as_list(s.Action)}
+	every needed in ["s3:GetObject*", "s3:PutObject*", "s3:DeleteObject*"] {
+		count(actions & {"*", "s3:*", needed}) > 0
+	}
+}
+
+# Exactly the condition and its exemptions: conditions are ANDed, so any other
+# one would narrow what is denied.
+endpoint_condition(c) if {
+	object.keys(c) - {"ArnNotEquals"} == {"StringNotEquals", "Bool"}
+	object.keys(c.StringNotEquals) == {"aws:VpceAccount"}
+	accounts := as_list(c.StringNotEquals["aws:VpceAccount"])
+	count(accounts) == 1
+	regex.match(`^[0-9]{12}$`, accounts[0])
+	object.keys(c.Bool) == {"aws:PrincipalIsAWSService"}
+	as_list(c.Bool["aws:PrincipalIsAWSService"]) in [["false"], [false]]
+	listed_principals(object.get(c, "ArnNotEquals", {"aws:PrincipalArn": []}))
+}
+
+listed_principals(operands) if {
+	object.keys(operands) == {"aws:PrincipalArn"}
+	every arn in as_list(operands["aws:PrincipalArn"]) {
+		regex.match(`^arn:aws[a-z-]*:iam::[0-9]{12}:(role|user)/[^*?]+$`, arn)
+	}
+}
+
+as_list(x) := x if is_array(x)
+
+as_list(x) := [x] if not is_array(x)
+
+vpcs contains rc if {
+	some rc in kept
+	rc.type == "aws_vpc"
+}
+
+# Addresses of the `type` resources whose `argument` refers to the resource at
+# `address` in the configuration.
+referring(type, argument, address) := {r.address |
+	some r in config_resources
+	r.type == type
+	some ref in object.get(r, ["expressions", argument, "references"], [])
+	ref in {address, sprintf("%s.id", [address])}
+}
+
+# METADATA
+# title: The default security group allows nothing
+# custom:
+#   controls: [CC6.6, network-isolation]
+#   clouds: [aws]
+deny contains msg if {
+	some vpc in vpcs
+	not default_group_locked(vpc)
+	msg := sprintf("%s: needs an aws_default_security_group with ingress = [] and egress = [] (D2)", [vpc.address])
+}
+
+default_group_locked(vpc) if {
+	some a in referring("aws_default_security_group", "vpc_id", config_address(vpc))
+	insts := instances(a)
+	count(insts) > 0
+	every rc in insts {
+		rc.change.after.ingress == []
+		rc.change.after.egress == []
+	}
+}
+
+# METADATA
+# title: All VPC traffic is logged to a bucket
+# custom:
+#   controls: [CC7.2, network-flow-logs]
+#   clouds: [aws]
+deny contains msg if {
+	some vpc in vpcs
+	not logged(vpc)
+	msg := sprintf("%s: needs an aws_flow_log with traffic_type ALL and log_destination_type s3 (D2, D11)", [vpc.address])
+}
+
+logged(vpc) if {
+	some a in referring("aws_flow_log", "vpc_id", config_address(vpc))
+	insts := instances(a)
+	count(insts) > 0
+	every rc in insts {
+		rc.change.after.traffic_type == "ALL"
+		rc.change.after.log_destination_type == "s3"
+	}
+}
+
+# METADATA
+# title: Subnets hand out no public addresses
+# custom:
+#   controls: [CC6.6, no-public-interfaces]
+#   clouds: [aws]
+deny contains msg if {
+	some rc in kept
+	rc.type == "aws_subnet"
+	not rc.change.after.map_public_ip_on_launch == false
+	msg := sprintf("%s: map_public_ip_on_launch must be false (D14)", [rc.address])
+}
+
+public_lb_tag := "kubernetes.io/role/elb"
+
+# METADATA
+# title: No subnet is marked for internet-facing load balancers
+# custom:
+#   controls: [CC6.6, no-public-interfaces]
+#   clouds: [aws]
+deny contains msg if {
+	some rc in kept
+	marks_public_lb(rc)
+	msg := sprintf("%s: remove the %s tag, which marks subnets for internet-facing load balancers (D14)", [rc.address, public_lb_tag])
+}
+
+marks_public_lb(rc) if {
+	rc.type == "aws_subnet"
+	some field in ["tags", "tags_all"]
+	tags := object.get(rc.change.after, field, null)
+	is_object(tags)
+	public_lb_tag in object.keys(tags)
+}
+
+marks_public_lb(rc) if {
+	rc.type == "aws_ec2_tag"
+	rc.change.after.key == public_lb_tag
+}
+
+# METADATA
+# title: Only NAT gateways have public addresses
+# custom:
+#   controls: [CC6.6, no-public-interfaces]
+#   clouds: [aws]
+deny contains msg if {
+	some rc in kept
+	rc.type in {"aws_eip", "aws_eip_association"}
+	not nat_address(rc)
+	msg := sprintf("%s: a public address may only be an aws_nat_gateway's allocation_id (D14)", [rc.address])
+}
+
+nat_address(rc) if {
+	rc.type == "aws_eip"
+	every field in ["instance", "network_interface"] {
+		object.get(rc.change.after, field, null) == null
+	}
+	count(referring("aws_nat_gateway", "allocation_id", config_address(rc))) > 0
+}
+
+nat_gateways contains rc if {
+	some rc in kept
+	rc.type == "aws_nat_gateway"
+}
+
+subnet_zones contains rc.change.after.availability_zone if {
+	some rc in kept
+	rc.type == "aws_subnet"
+}
+
+# METADATA
+# title: Every zone has its own NAT gateway
+# custom:
+#   controls: [A1.2, zone-redundancy]
+#   clouds: [aws]
+deny contains msg if {
+	count(nat_gateways) > 0
+	count(nat_gateways) < count(subnet_zones)
+	msg := sprintf("%d NAT gateways for %d zones: each zone needs its own, or losing one zone cuts off the others (D11)", [count(nat_gateways), count(subnet_zones)])
 }

@@ -30,10 +30,12 @@ compliant, and an adopter's auditor judges the mapping.
 | `key-recovery` | Keys get the longest recovery window the cloud allows | CC6.1, A1.2 |  | plan | — | — | plan rules (PRs 3-5) |
 | `no-secrets-in-state` | No secret values in stack configuration, plans or state | CC6.1 | 4.4 | stack, plan | stack, plan | stack, plan | plan policy on every component's plan in CI (PRs 3-5); today only on the test fixtures |
 | `state-protection` | Remote state encrypted, versioned and restricted | CC6.1, A1.2 |  | stack, plan | — | — | stack and plan rules (PRs 3-5) |
+| `bucket-encryption` | Buckets encrypted with a customer-managed key | CC6.1, C1.1 |  | plan | — | — | plan rules for Azure and GCP storage (PRs 4-5) |
 | `workload-identity` | Each workload has its own cloud identity | CC6.1, CC6.3 | 5.2 | — | — | — | plan rules (PRs 3-5) |
 | `namespace-access` | Each namespace has an owner group and its own secrets identity | CC6.2, CC6.3 | 4.1 | — | — | — | plan and runtime rules (PRs 3-6) |
 | `break-glass` | One break-glass group, with an alert when it is used | CC6.2, CC7.2 | 4.1 | — | — | — | plan rules and alerts (PRs 3-6) |
 | `no-public-interfaces` | No public endpoints, addresses or load balancers | CC6.6 | 5.4, 5.6 | plan | — | — | plan and runtime rules (PRs 3-6) |
+| `network-isolation` | A network's default security group or firewall allows nothing | CC6.6 |  | plan | — | — | plan rules for Azure and GCP networks (PRs 4-5) |
 | `network-policy` | Default-deny network policy in every namespace | CC6.6 | 4.3 | — | — | — | plan and runtime rules (PRs 3-6) |
 | `data-in-transit` | Cloud APIs, backups and Gateways use TLS | CC6.7 |  | — | — | — | plan and runtime rules (PRs 3-8) |
 | `pod-security` | Pod Security restricted, with listed exemptions only | CC6.8 | 4.2 | — | — | — | runtime rules (PR 6) |
@@ -44,11 +46,12 @@ compliant, and an adopter's auditor judges the mapping.
 | `audit-logging` | Control-plane audit logs on | CC7.2 | 2 | stack | stack | stack | plan rules (PRs 3-5) |
 | `audit-log-retention` | Audit logs kept for at least a year | CC7.2 | 2 | stack | stack | stack | plan rules (PRs 3-5) |
 | `audit-log-export` | Audit logs exported outside the cluster's account | CC7.2 | 2 | stack | stack | stack | plan rules (PRs 3-5) |
+| `network-flow-logs` | All network traffic logged | CC7.2 |  | plan | — | — | plan rules for Azure and GCP networks (PRs 4-5) |
 | `alerting` | Baseline alerts reach a destination the adopter owns | CC7.2 |  | stack | stack | stack | alert rules (PR 6) |
 | `threat-detection` | The adopter's threat detection service is named | CC7.2 |  | stack | stack | stack |  |
 | `change-control` | CI has least privilege, pinned actions and no path to a real cloud or a merge | CC8.1 |  | ci | ci | ci |  |
 | `compliance-evidence` | Policy results kept in write-once storage | CC7.1, CC8.1 |  | — | — | — | evidence job and command (PR 6) |
-| `zone-redundancy` | Nodes and NAT survive the loss of a zone | A1.2, CC9.1 |  | stack | stack | stack | plan rules (PRs 3-5) |
+| `zone-redundancy` | Nodes and NAT survive the loss of a zone | A1.2, CC9.1 |  | stack, plan | stack | stack | plan rules (PRs 3-5) |
 | `deletion-protection` | Clusters and keys can't be deleted by accident | A1.2 |  | stack | stack | stack | plan rules (PRs 3-5) |
 | `workload-quotas` | Each namespace has a quota and limit range | A1.1 |  | — | — | — | runtime rules (PR 6) |
 | `backups` | Protected, replicated backups | A1.2, CC9.1 |  | stack | stack | stack | stack and plan rules (PR 8) |
@@ -67,16 +70,16 @@ not listed are entirely the adopter's.
 | A1.1 | Capacity | shared | `workload-quotas` |
 | A1.2 | Backup and recovery infrastructure | catalog | `key-recovery`, `state-protection`, `zone-redundancy`, `deletion-protection`, `backups` |
 | A1.3 | Recovery testing | shared | `restore-testing` |
-| C1.1 | Protecting confidential information | shared | `disk-encryption` |
+| C1.1 | Protecting confidential information | shared | `disk-encryption`, `bucket-encryption` |
 | C1.2 | Disposing of confidential information | shared | `data-disposal` |
 | CC5.2 | Technology controls | shared | `control-enforcement`, `exception-management` |
-| CC6.1 | Logical access and encryption at rest | catalog | `cluster-identity`, `secrets-encryption`, `disk-encryption`, `key-rotation`, `key-recovery`, `no-secrets-in-state`, `state-protection`, `workload-identity` |
+| CC6.1 | Logical access and encryption at rest | catalog | `cluster-identity`, `secrets-encryption`, `disk-encryption`, `key-rotation`, `key-recovery`, `no-secrets-in-state`, `state-protection`, `bucket-encryption`, `workload-identity` |
 | CC6.2 | Granting and removing access | shared | `namespace-access`, `break-glass` |
 | CC6.3 | Changing access, least privilege | shared | `workload-identity`, `namespace-access` |
-| CC6.6 | Boundary protection | catalog | `no-public-interfaces`, `network-policy` |
+| CC6.6 | Boundary protection | catalog | `no-public-interfaces`, `network-isolation`, `network-policy` |
 | CC6.7 | Data in transit | shared | `data-in-transit` |
 | CC6.8 | Unauthorized or malicious software | shared | `pod-security`, `image-signing` |
 | CC7.1 | Configuration and vulnerability detection | shared | `image-scanning`, `vulnerability-management`, `supported-kubernetes`, `compliance-evidence` |
-| CC7.2 | Monitoring for anomalies | shared | `break-glass`, `audit-logging`, `audit-log-retention`, `audit-log-export`, `alerting`, `threat-detection` |
+| CC7.2 | Monitoring for anomalies | shared | `break-glass`, `audit-logging`, `audit-log-retention`, `audit-log-export`, `network-flow-logs`, `alerting`, `threat-detection` |
 | CC8.1 | Change management | shared | `change-control`, `compliance-evidence` |
 | CC9.1 | Business disruption | shared | `zone-redundancy`, `backups` |

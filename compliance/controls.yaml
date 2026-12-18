@@ -78,6 +78,11 @@ controls:
     criteria: [CC6.1, A1.2]
     decisions: [D2, D17]
     planned: stack and plan rules (PRs 3-5)
+  - id: bucket-encryption
+    title: Buckets encrypted with a customer-managed key
+    criteria: [CC6.1, C1.1]
+    decisions: [D2, D17]
+    planned: plan rules for Azure and GCP storage (PRs 4-5)
   - id: workload-identity
     title: Each workload has its own cloud identity
     criteria: [CC6.1, CC6.3]
@@ -102,6 +107,11 @@ controls:
     decisions: [D14]
     cis: ["5.4", "5.6"]
     planned: plan and runtime rules (PRs 3-6)
+  - id: network-isolation
+    title: A network's default security group or firewall allows nothing
+    criteria: [CC6.6]
+    decisions: [D2, D11]
+    planned: plan rules for Azure and GCP networks (PRs 4-5)
   - id: network-policy
     title: Default-deny network policy in every namespace
     criteria: [CC6.6]
@@ -158,6 +168,11 @@ controls:
     decisions: [D15]
     cis: ["2"]
     planned: plan rules (PRs 3-5)
+  - id: network-flow-logs
+    title: All network traffic logged
+    criteria: [CC7.2]
+    decisions: [D2, D11]
+    planned: plan rules for Azure and GCP networks (PRs 4-5)
   - id: alerting
     title: Baseline alerts reach a destination the adopter owns
     criteria: [CC7.2]

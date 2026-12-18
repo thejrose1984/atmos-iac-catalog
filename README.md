@@ -1,13 +1,19 @@
 # atmos-iac-catalog
 
-A **vendorable, JIT-first catalog** for [Atmos](https://atmos.tools). This
-repository is a *source* of curated configuration — it holds no live state, and
-crucially **no committed Terraform code**. Component code is vendored
-[just-in-time](docs/vendoring.md): fetched on demand from canonical upstream
-sources at `plan`/`apply` (or in CI) and materialized into a git-ignored
-location. What this repo ships is *stack-catalog config* — per component, a
-`source` declaration (where the code comes from, pinned by version) plus curated
-default variables.
+An [Atmos](https://atmos.tools) catalog for secure, serverless Kubernetes
+(EKS Auto Mode, AKS Automatic, GKE Autopilot) on AWS, Azure and GCP.
+[ADR 0001](docs/adr/0001-multi-cloud-secure-kubernetes.md) records its
+decisions and the plan that builds it. The catalog holds no live state and
+never applies to a real cloud: CI runs on the Floci emulators and mocked
+tests only.
+
+It's mid-migration (ADR 0001, D2). **Catalog-owned components**
+(`components/terraform/<cloud>/<name>/`) are code written in this repo against
+provider resources, with OPA policy for SOC 2 and an optional CIS Level 1
+layer. The first, `aws/tfstate-backend`, is in place; the network, cluster
+and Kubernetes components follow. **Legacy components** (Cloud Posse modules)
+are vendored [just in time](docs/vendoring.md) into git-ignored files, frozen
+at their current tags until they're replaced or retired.
 
 Components are **version-governed** and tested on **both Terraform and
 OpenTofu**: Terraform 1.17, OpenTofu 1.13 and AWS provider `~> 6.75`, pinned
@@ -15,14 +21,12 @@ at the latest stable releases and checked in CI — see
 [`docs/versions.md`](docs/versions.md) and
 [ADR 0001](docs/adr/0001-multi-cloud-secure-kubernetes.md).
 
-> **Status: actively developed (current release `v0.4.0`).** The catalog model
-> and the foundational layer are in place — Tier 0 remote state plus opt-in Tier 1
-> org components — and a single-account **[sandbox on-ramp](docs/sandbox.md)** lets
-> you deploy into one AWS account with no Organization or role assumption. **Pin to
-> the latest tag** ([Releases](https://github.com/thejrose1984/atmos-iac-catalog/releases)
-> · [CHANGELOG](CHANGELOG.md)). Start at the
-> [sandbox quickstart](docs/sandbox.md) (single account) or the
-> [Foundational layer](#foundational-layer-start-here) (multi-account org).
+> **Status: actively developed.** Remote state (`aws/tfstate-backend`) and the
+> policy layer are in place; the AWS network and EKS components are next (ADR
+> 0001's implementation plan). The legacy foundational layer and a
+> single-account **[sandbox on-ramp](docs/sandbox.md)** still work. **Pin to the
+> latest tag** ([Releases](https://github.com/thejrose1984/atmos-iac-catalog/releases)
+> · [CHANGELOG](CHANGELOG.md)).
 
 ## Layout
 
@@ -31,8 +35,9 @@ at the latest stable releases and checked in CI — see
 ├── atmos.yaml                       # Atmos config for developing/validating THIS catalog
 ├── .atmos.d/commands.yaml           # `atmos catalog <task>`: vendor, validate, lint, policy, matrix, test, smoke, govcheck, scan, drift
 ├── components/
-│   └── terraform/                   # legacy: JIT target, only component.yaml manifests committed
-│       ├── aws/tfstate-backend/     # catalog-owned HCL (ADR D2): remote state, S3 native locking, KMS
+│   └── terraform/
+│       ├── aws/tfstate-backend/     # catalog-owned (ADR D2): S3 remote state, native locking, customer-managed KMS key
+│                                    # legacy components below: only component.yaml committed, code vendored at runtime
 │       ├── tfstate-backend/         # legacy Tier 0: remote state (S3+DynamoDB) @ v2.1.1
 │       ├── organization/            # Tier 1: AWS Organization @ v0.2.0
 │       ├── organizational-unit/     # Tier 1: an OU @ v0.1.0
@@ -43,6 +48,7 @@ at the latest stable releases and checked in CI — see
 │       └── test/                    # D17 test fixtures (committed): write-only, plain-secret; cluster-interface (D3, the shared cluster inputs)
 ├── stacks/
 │   ├── catalog/                     # Curated config (default vars) per component
+│   │   ├── aws/                     # catalog-owned AWS components' entries
 │   │   ├── versions/legacy.yaml     # legacy version policy Atmos writes in: Terraform ~> 1.17, OpenTofu ~> 1.13, AWS ~> 6.75
 │   │   ├── providers/               # single-account provider (no role assumption) Atmos writes in
 │   │   ├── k8s/baseline.yaml        # shared cluster defaults (D3)
@@ -53,7 +59,7 @@ at the latest stable releases and checked in CI — see
 │       ├── sandbox.yaml             # single-account on-ramp (start here)
 │       ├── foundation.yaml          # Tier 0 + Tier 1 multi-account foundation
 │       ├── example.yaml             # org-coupled vpc workload reference
-│       ├── aws/floci.yaml           # CI: legacy components planned against Floci (ci-use1-floci)
+│       ├── aws/floci.yaml           # CI: bootstrap aws/tfstate-backend on Floci, then plan the legacy components (ci-use1-floci)
 │       └── test.yaml                # CI: the offline test fixtures (ci-use1-test)
 ├── compliance/                      # controls.yaml (SOC 2 control catalog), exceptions.yaml (accepted gaps, each expiring), cis/schema.json (CIS mapping format)
 ├── scripts/                         # version lint, workflow rule, scans, override-merge and drift checks (run by atmos catalog)
@@ -65,8 +71,9 @@ at the latest stable releases and checked in CI — see
 └── .github/workflows/              # validate, scan, governance, upstream-drift, floci-smoke, release-please, ai
 ```
 
-> Each `stacks/catalog/<name>/` entry mirrors a `components/terraform/<name>/`
-> target, but under JIT the latter holds only the `component.yaml` manifest in
+> A catalog-owned component's entry is `stacks/catalog/<cloud>/<name>.yaml`. A
+> legacy component's is `stacks/catalog/<name>/`, and its
+> `components/terraform/<name>/` holds only the `component.yaml` manifest in
 > git; the code is vendored at runtime.
 
 ## Foundational layer (start here)
@@ -89,22 +96,22 @@ In the next-gen single-resource model the Org and OUs are separate components
 Lean single-account projects skip Tier 1 entirely. See
 [`docs/bootstrap.md`](docs/bootstrap.md) for the cold-start procedure.
 
-## How vendoring works here
+## How vendoring works here (legacy components)
 
-Each component ships a pinned `component.yaml` (source repo + version).
+Each legacy component ships a pinned `component.yaml` (source repo + version).
 `atmos catalog vendor` runs `atmos vendor pull` to fetch the upstream Terraform
 into a git-ignored directory and checks it against `vendor.lock.yaml`; on every
 terraform command Atmos writes the version policy in as override files —
-nothing vendored is committed. Downstream projects vendor the curated **catalog YAML** from here and
-run the same flow. See [`docs/vendoring.md`](docs/vendoring.md) and
+nothing vendored is committed. Adopters take the catalog-owned components
+either by forking this repo or by vendoring them by tag
+(`components/terraform/<cloud>/<name>?ref=vX.Y.Z`; ADR 0001, D1). See [`docs/vendoring.md`](docs/vendoring.md) and
 [`docs/versions.md`](docs/versions.md).
 
 ## Next steps
 
-1. **Set each stack's `backend_type` and `backend`** after bootstrapping
-   ([`docs/bootstrap.md`](docs/bootstrap.md)) so every component uses remote state.
-2. **Tier 2 access** — `aws-teams` / `aws-team-roles` for cross-account roles.
-3. **`account-settings`** — per-account baseline (password policy, EBS encryption).
+ADR 0001's [implementation plan](docs/adr/0001-multi-cloud-secure-kubernetes.md#implementation-plan-one-pr-each)
+lists them in order. Next: `aws/network`, then the `aws/eks` Auto Mode
+cluster and its `k8s/eks-auto-mode` settings, then GCP and Azure.
 
 ## Versioning
 
@@ -124,9 +131,9 @@ version pinned in `.tool-versions`. `atmos catalog --help` lists the tasks:
 ```bash
 atmos catalog vendor     # JIT-vendor every legacy component, verify against vendor.lock.yaml
 atmos catalog validate   # stacks, workflows (actionlint), committed HCL formatting, offline
-atmos catalog lint       # version-policy lint and its tests, OPA tests, workflow rule, offline
-atmos catalog test       # the mocked D17 fixture: atmos terraform test + lint, offline
-atmos catalog smoke      # start Floci, plan the legacy components against it, stop it
+atmos catalog lint       # version-policy and interface lints, OPA policy and its tests, offline
+atmos catalog test       # mocked component tests and fixtures on both engines, plan policy, offline
+atmos catalog smoke      # start Floci, bootstrap aws/tfstate-backend, plan the legacy components, stop it
 atmos catalog govcheck   # EXECUTE the override merge on both engines
 atmos catalog scan       # Trivy: pinned images and catalog-owned HCL
 atmos catalog drift      # report whether any pin is behind latest

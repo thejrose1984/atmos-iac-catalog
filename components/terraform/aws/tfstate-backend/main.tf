@@ -15,6 +15,11 @@ data "aws_region" "current" {}
 
 locals {
   account_root = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root"
+
+  # The alias ARN is known before the key exists, so a stack's backend can
+  # name the key (kms_key_id) from the start, as the SOC 2 profile requires.
+  alias_arn = "arn:${data.aws_partition.current.partition}:kms:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:alias/${var.name}"
+  kms_sse   = ["aws:kms", "aws:kms:dsse"]
 }
 
 # The key policy leaves access to IAM (the account root statement); without
@@ -142,13 +147,36 @@ resource "aws_s3_bucket_policy" "state" {
         Resource  = [aws_s3_bucket.state.arn, "${aws_s3_bucket.state.arn}/*"]
         Condition = { ArnNotEquals = { "aws:PrincipalArn" = var.state_access_principals } }
       },
+      # A put with no encryption header gets the bucket's default, this key.
+      # These refuse every way a request could pick another: S3-managed
+      # encryption (AES256), another KMS key, or aws:kms with no key named,
+      # which S3 would encrypt with the AWS-managed aws/s3 key.
+      {
+        Sid       = "DenyNonKMSEncryption"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:PutObject"
+        Resource  = "${aws_s3_bucket.state.arn}/*"
+        Condition = { StringNotEqualsIfExists = { "s3:x-amz-server-side-encryption" = local.kms_sse } }
+      },
       {
         Sid       = "DenyOtherKeys"
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
         Resource  = "${aws_s3_bucket.state.arn}/*"
-        Condition = { StringNotEqualsIfExists = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = aws_kms_key.state.arn } }
+        Condition = { StringNotEqualsIfExists = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = [aws_kms_key.state.arn, local.alias_arn] } }
+      },
+      {
+        Sid       = "DenyAWSManagedKey"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:PutObject"
+        Resource  = "${aws_s3_bucket.state.arn}/*"
+        Condition = {
+          StringEquals = { "s3:x-amz-server-side-encryption" = local.kms_sse }
+          Null         = { "s3:x-amz-server-side-encryption-aws-kms-key-id" = "true" }
+        }
       },
     ]
   })

@@ -17,6 +17,9 @@ mock_provider "aws" {
   mock_resource "aws_kms_key" {
     defaults = { arn = "arn:aws:kms:us-east-1:123456789012:key/test" }
   }
+  mock_resource "aws_kms_alias" {
+    defaults = { arn = "arn:aws:kms:us-east-1:123456789012:alias/acme-ci-tfstate" }
+  }
 }
 
 variables {
@@ -59,9 +62,34 @@ run "secure_defaults" {
 
   assert {
     condition = toset([for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s.Sid]) == toset([
-      "DenyInsecureTransport", "DenyTLSBelow12", "DenyOtherPrincipals", "DenyOtherKeys",
+      "DenyInsecureTransport", "DenyTLSBelow12", "DenyOtherPrincipals",
+      "DenyNonKMSEncryption", "DenyOtherKeys", "DenyAWSManagedKey",
     ])
-    error_message = "the bucket policy must refuse insecure transport, old TLS, other principals and other keys"
+    error_message = "the bucket policy must refuse insecure transport, old TLS, other principals and every key but this one"
+  }
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s.Condition.StringNotEqualsIfExists["s3:x-amz-server-side-encryption"]
+      if s.Sid == "DenyNonKMSEncryption"
+    ]) == ["aws:kms", "aws:kms:dsse"]
+    error_message = "a put asking for S3-managed encryption (AES256) must be refused"
+  }
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s.Condition.StringNotEqualsIfExists["s3:x-amz-server-side-encryption-aws-kms-key-id"]
+      if s.Sid == "DenyOtherKeys"
+    ]) == ["arn:aws:kms:us-east-1:123456789012:key/test", "arn:aws:kms:us-east-1:123456789012:alias/acme-ci-tfstate"]
+    error_message = "only this key, by its ARN or its alias ARN, may encrypt state"
+  }
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_s3_bucket_policy.state.policy).Statement : s.Condition.Null["s3:x-amz-server-side-encryption-aws-kms-key-id"]
+      if s.Sid == "DenyAWSManagedKey"
+    ]) == "true"
+    error_message = "aws:kms with no key named (the AWS-managed aws/s3 key) must be refused"
   }
 
   assert {
@@ -73,7 +101,7 @@ run "secure_defaults" {
   }
 
   assert {
-    condition     = output.backend.use_lockfile && output.backend.encrypt && output.backend.bucket == "acme-ci-tfstate"
+    condition     = output.backend.use_lockfile && output.backend.encrypt && output.backend.bucket == "acme-ci-tfstate" && output.backend.kms_key_id == "arn:aws:kms:us-east-1:123456789012:alias/acme-ci-tfstate"
     error_message = "the backend output must turn on native locking and encryption"
   }
 }

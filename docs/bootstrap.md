@@ -43,9 +43,10 @@ terraform:
       region: us-east-1
       encrypt: true
       use_lockfile: true
-      # The kms_key_arn output, added after Step 2. The bucket policy accepts
-      # only this key's ARN, not its alias.
-      # kms_key_id: arn:aws:kms:us-east-1:123456789012:key/<id>
+      # The key's alias ARN: alias/<name> in this account and region. It's
+      # known before the key exists, so a SOC 2 stack passes the stack policy
+      # from the first plan; the bucket policy accepts it.
+      kms_key_id: arn:aws:kms:us-east-1:123456789012:alias/acme-prod-use1-tfstate
 
 components:
   terraform:
@@ -71,9 +72,7 @@ unset ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE
 
 ## Step 3: move its state into the bucket
 
-Set `kms_key_id` in the backend to the `kms_key_arn` output
-(`atmos terraform output aws/tfstate-backend -s <stack>`). Atmos now writes the
-s3 backend. `atmos.yaml` sets `init_run_reconfigure`,
+Atmos now writes the s3 backend. `atmos.yaml` sets `init_run_reconfigure`,
 which would start from empty state instead of moving it, so turn it off for
 this one command:
 
@@ -86,6 +85,11 @@ atmos terraform plan aws/tfstate-backend -s <stack>   # must show no changes
 Then delete the local copy, `components/terraform/aws/tfstate-backend/terraform.tfstate.d/`,
 so nobody applies from it later. From here on, every component, this one
 included, keeps its state in the bucket.
+
+The bucket policy refuses a put that asks for S3-managed encryption, names
+another KMS key, or asks for `aws:kms` without naming one (which would use the
+AWS-managed `aws/s3` key). A put with no encryption header gets the bucket's
+default, the state key.
 
 ## Destroying it
 

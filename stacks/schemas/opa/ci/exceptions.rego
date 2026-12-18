@@ -27,6 +27,7 @@ common := {"id", "kind", "owner", "controls", "created", "expires", "reason"}
 kinds := {
 	"vulnerability": {"images", "vulnerabilities"},
 	"secret-in-state": {"component", "address", "attribute", "no_alternative", "compensating_controls"},
+	"emulator-gap": {"emulator", "component", "address", "attribute", "issue"},
 	"gap": set(),
 }
 
@@ -127,6 +128,17 @@ deny contains msg if {
 	some x in entries
 	some name in (object.keys(x.e) - (common | kinds[x.e.kind]))
 	msg := sprintf("%s: unknown field %s", [label(x), name])
+}
+
+# METADATA
+# title: Emulator gaps link the upstream issue
+# custom:
+#   controls: [CC5.2, exception-management]
+deny contains msg if {
+	some x in entries
+	x.e.kind == "emulator-gap"
+	not regex.match(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[0-9]+$`, object.get(x.e, "issue", ""))
+	msg := sprintf("%s: issue must be the upstream GitHub issue's URL", [label(x)])
 }
 
 # METADATA

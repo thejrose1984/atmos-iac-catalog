@@ -9,6 +9,8 @@
 #   policy.sh matrix       print docs/compliance.md; --write or --check it
 #   policy.sh plan COMPONENT PLAN.json
 #                          the plan policy on one plan (`<engine> show -json`)
+#   policy.sh replan COMPONENT PLAN.json
+#                          a second plan after the apply changes nothing
 #
 # OPA defaults to the Atmos toolchain's pinned binary; set OPA=opa to use one
 # on PATH.
@@ -143,15 +145,20 @@ case "${1:-}" in
       matrix
     fi
     ;;
-  plan)
-    [[ $# -eq 3 ]] || { echo "usage: $0 plan COMPONENT PLAN.json" >&2; exit 2; }
+  plan | replan)
+    [[ $# -eq 3 ]] || { echo "usage: $0 $1 COMPONENT PLAN.json" >&2; exit 2; }
     exceptions=$(exception_files | while read -r f; do to_json "$f" || exit 1; done | jq -s '[.[].exceptions[]]')
-    jq -n --arg c "$2" --arg t "$(date -u +%F)" --slurpfile p "$3" --argjson e "$exceptions" \
-      '{component: $c, today: $t, plan: $p[0], exceptions: $e}' |
-      deny "plan policy: $2" data.plan.secrets.deny "$rego/plan"
+    input=$(jq -n --arg c "$2" --arg t "$(date -u +%F)" --slurpfile p "$3" --argjson e "$exceptions" \
+      '{component: $c, today: $t, plan: $p[0], exceptions: $e}') || exit 1
+    if [[ "$1" == plan ]]; then
+      # Every package under plan/.
+      deny "plan policy: $2" '{m | some m in data.plan[_].deny}' "$rego/plan" <<<"$input"
+    else
+      deny "second plan: $2" data.ci.drift.deny "$rego/ci/drift.rego" <<<"$input"
+    fi
     ;;
   *)
-    sed -n '2,14p' "$0" >&2
+    sed -n '2,16p' "$0" >&2
     exit 2
     ;;
 esac

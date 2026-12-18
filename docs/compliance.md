@@ -26,14 +26,14 @@ compliant, and an adopter's auditor judges the mapping.
 | `cluster-identity` | Cluster access only through cloud identities; local accounts off | CC6.1 | 4.1, 5.5, 5.8 | stack | stack | stack | plan rules (PRs 3-5) |
 | `secrets-encryption` | Kubernetes Secrets encrypted with a customer-managed key | CC6.1 | 4.4 | stack | stack | stack | plan rules (PRs 3-5) |
 | `disk-encryption` | Node disks and volumes encrypted with a customer-managed key | CC6.1, C1.1 |  | stack | stack | stack | plan rules (PRs 3-5) |
-| `key-rotation` | Customer-managed keys rotate at least yearly | CC6.1 |  | stack | stack | stack | plan rules (PRs 3-5) |
-| `key-recovery` | Keys get the longest recovery window the cloud allows | CC6.1, A1.2 |  | — | — | — | plan rules (PRs 3-5) |
+| `key-rotation` | Customer-managed keys rotate at least yearly | CC6.1 |  | stack, plan | stack | stack | plan rules (PRs 3-5) |
+| `key-recovery` | Keys get the longest recovery window the cloud allows | CC6.1, A1.2 |  | plan | — | — | plan rules (PRs 3-5) |
 | `no-secrets-in-state` | No secret values in stack configuration, plans or state | CC6.1 | 4.4 | stack, plan | stack, plan | stack, plan | plan policy on every component's plan in CI (PRs 3-5); today only on the test fixtures |
-| `state-protection` | Remote state encrypted, versioned and restricted | CC6.1, A1.2 |  | — | — | — | stack and plan rules (PRs 3-5) |
+| `state-protection` | Remote state encrypted, versioned and restricted | CC6.1, A1.2 |  | stack, plan | — | — | stack and plan rules (PRs 3-5) |
 | `workload-identity` | Each workload has its own cloud identity | CC6.1, CC6.3 | 5.2 | — | — | — | plan rules (PRs 3-5) |
 | `namespace-access` | Each namespace has an owner group and its own secrets identity | CC6.2, CC6.3 | 4.1 | — | — | — | plan and runtime rules (PRs 3-6) |
 | `break-glass` | One break-glass group, with an alert when it is used | CC6.2, CC7.2 | 4.1 | — | — | — | plan rules and alerts (PRs 3-6) |
-| `no-public-interfaces` | No public endpoints, addresses or load balancers | CC6.6 | 5.4, 5.6 | — | — | — | plan and runtime rules (PRs 3-6) |
+| `no-public-interfaces` | No public endpoints, addresses or load balancers | CC6.6 | 5.4, 5.6 | plan | — | — | plan and runtime rules (PRs 3-6) |
 | `network-policy` | Default-deny network policy in every namespace | CC6.6 | 4.3 | — | — | — | plan and runtime rules (PRs 3-6) |
 | `data-in-transit` | Cloud APIs, backups and Gateways use TLS | CC6.7 |  | — | — | — | plan and runtime rules (PRs 3-8) |
 | `pod-security` | Pod Security restricted, with listed exemptions only | CC6.8 | 4.2 | — | — | — | runtime rules (PR 6) |

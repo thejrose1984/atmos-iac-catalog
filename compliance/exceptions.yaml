@@ -11,6 +11,10 @@
 # kind: secret-in-state  a secret Terraform can't keep out of state (D17): the
 #                      exact `component`, `address` and `attribute`, why there
 #                      is `no_alternative`, and the `compensating_controls`.
+# kind: emulator-gap   an attribute an emulator doesn't keep, so a second plan
+#                      after the apply would change it (D7): the `emulator`,
+#                      exact `component`, `address` and `attribute`, and the
+#                      upstream `issue`. Only the drift check reads it.
 # kind: gap            any other accepted gap.
 exceptions:
   - id: emulator-base-image-cves-2026-12

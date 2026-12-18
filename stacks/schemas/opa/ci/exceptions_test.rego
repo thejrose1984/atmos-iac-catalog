@@ -108,3 +108,29 @@ test_compact_flow_style_is_read_the_same if {
 	some m in msgs
 	contains(m, "`expires:` is written 2 times but read 1 times")
 }
+
+emulator_gap := object.union(good, {
+	"kind": "emulator-gap", "emulator": "floci", "component": "aws/x", "address": "x.y",
+	"attribute": "z", "issue": "https://github.com/floci-io/floci/issues/1",
+})
+
+test_emulator_gap_passes if count(exceptions.deny) == 0 with input as doc([emulator_gap])
+
+test_emulator_gap_needs_its_fields if {
+	every field in ["emulator", "component", "address", "attribute"] {
+		msgs := exceptions.deny with input as doc([object.remove(emulator_gap, [field])])
+		some m in msgs
+		contains(m, field)
+	}
+}
+
+test_emulator_gap_issue_is_an_issue_url if {
+	every url in ["", "floci-io/floci#1", "https://github.com/floci-io/floci/pull/1", "https://example.com/issues/1"] {
+		msgs := exceptions.deny with input as doc([object.union(emulator_gap, {"issue": url})])
+		some m in msgs
+		contains(m, "issue must be the upstream GitHub issue's URL")
+	}
+	msgs := exceptions.deny with input as doc([object.remove(emulator_gap, ["issue"])])
+	some m in msgs
+	contains(m, "issue must be")
+}

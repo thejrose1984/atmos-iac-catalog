@@ -64,6 +64,28 @@ reviews:
         127.0.0.1, a Docker socket mounted into an emulator, and secrets that
         would be stored in Terraform state. Engine and provider pins must
         match .tool-versions and docs/versions.md.
+    - path: "components/terraform/{aws,azure,gcp}/**"
+      instructions: |
+        Catalog-owned components (ADR 0001, D2): provider resources only, no
+        module calls. versions.tf holds the only required_providers block and
+        opentofu.tofu OpenTofu's pin. Every input validation needs its own
+        `run` in tests/*.tftest.hcl, and a security setting needs a test or
+        a plan rule in stacks/schemas/opa/plan/. Shared inputs (D3) must match
+        components/terraform/test/cluster-interface/variables.shared.tf.
+    - path: "stacks/schemas/opa/**/*.rego"
+      instructions: |
+        Every deny rule needs a `# METADATA` block whose custom.controls cite
+        a control in compliance/controls.yaml and a SOC 2 criterion; stack
+        rules also need custom.profiles, and custom.clouds must not claim a
+        cloud the rule doesn't fully check. Flag a rule that can raise an
+        OPA evaluation error (such as a function with several outputs)
+        instead of a deny, and a rule without a test that fails without it.
+    - path: "compliance/exceptions.yaml"
+      instructions: |
+        Each exception narrows a control, so it must say why, name an owner,
+        expire within a year, and carry its kind's required fields (an
+        emulator-gap names the component, address, attribute and the upstream
+        issue). Flag one broader than the gap it covers.
     - path: ".github/workflows/**"
       instructions: |
         Flag pull_request_target, actions not pinned to a full commit SHA,

@@ -27,8 +27,8 @@ variable "state_access_principals" {
   }
 
   validation {
-    condition     = alltrue([for p in var.state_access_principals : can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:(role|user)/.+$", p))])
-    error_message = "Each state_access_principals entry must be an IAM role or user ARN, such as arn:aws:iam::123456789012:role/deploy. Wildcards and account roots are refused."
+    condition     = alltrue([for p in var.state_access_principals : can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:(role|user)/[A-Za-z0-9+=,.@_/-]+$", p))])
+    error_message = "Each state_access_principals entry must be an IAM role or user ARN, such as arn:aws:iam::123456789012:role/deploy. Wildcards (* and ?) and account roots are refused: ArnNotEquals would read them as patterns."
   }
 }
 

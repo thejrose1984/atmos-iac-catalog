@@ -116,14 +116,52 @@ run "no_principals_refused" {
   expect_failures = [var.state_access_principals]
 }
 
-run "wildcard_and_root_refused" {
+run "account_root_refused" {
   command = plan
 
   variables {
-    state_access_principals = ["arn:aws:iam::123456789012:root", "*"]
+    state_access_principals = ["arn:aws:iam::123456789012:root"]
   }
 
   expect_failures = [var.state_access_principals]
+}
+
+run "bare_wildcard_refused" {
+  command = plan
+
+  variables {
+    state_access_principals = ["*"]
+  }
+
+  expect_failures = [var.state_access_principals]
+}
+
+run "role_wildcard_refused" {
+  command = plan
+
+  variables {
+    state_access_principals = ["arn:aws:iam::123456789012:role/*"]
+  }
+
+  expect_failures = [var.state_access_principals]
+}
+
+run "role_single_char_wildcard_refused" {
+  command = plan
+
+  variables {
+    state_access_principals = ["arn:aws:iam::123456789012:role/deplo?"]
+  }
+
+  expect_failures = [var.state_access_principals]
+}
+
+run "role_path_accepted" {
+  command = plan
+
+  variables {
+    state_access_principals = ["arn:aws:iam::123456789012:role/ci/deploy+eu=1,a.b@c_d-e"]
+  }
 }
 
 run "short_retention_refused" {

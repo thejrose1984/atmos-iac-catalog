@@ -18,12 +18,19 @@ Nothing is copied into a component by hand.
 ## Quick start
 
 ```bash
-atmos catalog smoke                                   # up, plan vpc-flow-logs-bucket, tfstate-backend, vpc, down
+atmos catalog smoke                                   # up, bootstrap aws/tfstate-backend, plan vpc-flow-logs-bucket, tfstate-backend, vpc, down
 atmos catalog smoke --components vpc-flow-logs-bucket # just one
 ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos catalog smoke   # on OpenTofu
 
 # Or step by step:
 atmos emulator up aws -s ci-use1-floci                # starts Floci and waits until healthy
+# Every component but aws/tfstate-backend keeps its state in that bucket on
+# Floci, so bootstrap it first, as in docs/bootstrap.md. This repo's atmos.yaml
+# writes no backend unless told to, so the later commands turn it on:
+atmos terraform apply aws/tfstate-backend -s ci-use1-floci
+export ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=true
+ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false \
+  atmos terraform init aws/tfstate-backend -s ci-use1-floci -- -migrate-state -force-copy
 atmos catalog vendor vpc
 atmos terraform plan vpc -s ci-use1-floci
 atmos emulator down aws -s ci-use1-floci
@@ -69,6 +76,7 @@ org/account-vending components cannot be planned against it:
 
 | Component | Backing service | Floci-plannable |
 |---|---|---|
+| `aws/tfstate-backend` | S3, KMS | ✅ applied, then a second plan; Floci doesn't keep a key's rotation period ([floci#11510](https://github.com/floci-io/floci/issues/11510), an `emulator-gap` exception) |
 | `vpc-flow-logs-bucket` | S3 | ✅ |
 | `tfstate-backend` | S3 + DynamoDB | ✅ |
 | `vpc` | EC2/VPC | ✅ with flow logs off in the Floci stack (they read the bucket through remote state) |

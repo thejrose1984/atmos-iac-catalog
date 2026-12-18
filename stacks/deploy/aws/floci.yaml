@@ -13,8 +13,13 @@
 #   (catalog/providers/single-account.yaml), which replaces upstream's
 #   assume-role providers.tf with a plain provider.
 # The organization components are left out: Floci has no AWS Organizations.
+#
+# State (D7): aws/tfstate-backend is applied first, with local state, and
+# every other component keeps its state in that bucket on Floci, with S3
+# native locking. The state lasts as long as the emulator.
 import:
   - mixins/policy
+  - catalog/aws/tfstate-backend
   - catalog/emulator/aws
   - catalog/providers/single-account
   - catalog/tfstate-backend/defaults
@@ -41,8 +46,35 @@ auth:
     floci:
       default: true
 
+# The CI state backend. The emulator settings (endpoint, path-style URLs and
+# the skipped checks) live only here, in the emulator stack.
+terraform:
+  backend_type: s3
+  backend:
+    s3:
+      bucket: acme-ci-use1-floci-tfstate
+      key: terraform.tfstate
+      region: us-east-1
+      encrypt: true
+      use_lockfile: true
+      use_path_style: true
+      skip_credentials_validation: true
+      skip_metadata_api_check: true
+      skip_region_validation: true
+      skip_requesting_account_id: true
+      endpoints:
+        s3: http://127.0.0.1:4566
+
 components:
   terraform:
+    # Bootstrapped first (D2): `atmos catalog smoke` plans and applies it with
+    # local state, then moves its state into the bucket it created.
+    aws/tfstate-backend:
+      vars:
+        name: acme-ci-use1-floci-tfstate
+        state_access_principals:
+          - arn:aws:iam::000000000000:role/ci-deploy
+
     tfstate-backend:
       metadata:
         inherits: [legacy-versions, single-account-provider]

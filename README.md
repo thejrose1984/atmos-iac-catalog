@@ -31,8 +31,9 @@ at the latest stable releases and checked in CI — see
 ├── atmos.yaml                       # Atmos config for developing/validating THIS catalog
 ├── .atmos.d/commands.yaml           # `atmos catalog <task>`: vendor, validate, lint, policy, matrix, test, smoke, govcheck, scan, drift
 ├── components/
-│   └── terraform/                   # JIT target — only component.yaml manifests committed
-│       ├── tfstate-backend/         # Tier 0: remote state (S3+DynamoDB) @ v2.1.1
+│   └── terraform/                   # legacy: JIT target, only component.yaml manifests committed
+│       ├── aws/tfstate-backend/     # catalog-owned HCL (ADR D2): remote state, S3 native locking, KMS
+│       ├── tfstate-backend/         # legacy Tier 0: remote state (S3+DynamoDB) @ v2.1.1
 │       ├── organization/            # Tier 1: AWS Organization @ v0.2.0
 │       ├── organizational-unit/     # Tier 1: an OU @ v0.1.0
 │       ├── account/                 # Tier 1: a member account @ v2.1.0
@@ -76,7 +77,7 @@ multi-account org opts into Tiers 1–2 on top.
 
 | Tier | Components | Needed by |
 |---|---|---|
-| **0 — Remote state** | `tfstate-backend` ✅ | **everyone** — the S3/DynamoDB state backend all else depends on |
+| **0 — Remote state** | `aws/tfstate-backend` ✅ (legacy: `tfstate-backend`) | **everyone** — the state backend all else depends on |
 | 1 — Org / accounts | `organization` ✅, `organizational-unit` ✅, `account` ✅, `account-map` ✅, `account-settings` ⬜ | multi-account orgs only |
 | 2 — Access | `aws-teams`, `aws-team-roles`, `iam-role` | cross-account role-based access |
 | 3 — Workloads | `vpc` ✅, `vpc-flow-logs-bucket` ✅, … | actual infrastructure (see the [sandbox quickstart](docs/sandbox.md)) |
@@ -100,8 +101,8 @@ run the same flow. See [`docs/vendoring.md`](docs/vendoring.md) and
 
 ## Next steps
 
-1. **Wire the backend into `atmos.yaml`** after bootstrapping (uncomment the S3
-   `backend` block) so every component uses remote state.
+1. **Set each stack's `backend_type` and `backend`** after bootstrapping
+   ([`docs/bootstrap.md`](docs/bootstrap.md)) so every component uses remote state.
 2. **Tier 2 access** — `aws-teams` / `aws-team-roles` for cross-account roles.
 3. **`account-settings`** — per-account baseline (password policy, EBS encryption).
 

@@ -31,6 +31,10 @@ import:
   - mixins/compliance/cis-level1
 vars:
   stage: s
+terraform:
+  backend_type: s3
+  backend:
+    s3: {bucket: b, key: terraform.tfstate, region: us-east-1, encrypt: true, use_lockfile: true, kms_key_id: "arn:aws:kms:us-east-1:111111111111:key/state"}
 components:
   terraform:
     cluster:
@@ -87,6 +91,8 @@ run profile-order fail fail 'zone_count must be' 'sed -i.bak -e "s/zone_count: 3
 run profile-list fail fail 'must be a map' 'printf "settings: {compliance: [soc2]}\n" >>$s; sed -i.bak "/mixins\/compliance/d" $s; sed -i.bak "s|^import:|&\n  - mixins/policy|" $s'
 run secret-name fail fail 'vars.db_password holds a secret value' 'sed -i.bak "s/zone_count: 3/&\n        db_password: hunter2/" $s'
 run secret-value fail fail 'vars.note contains an AWS access key ID' 'sed -i.bak "s/zone_count: 3/&\n        note: $aws_key/" $s'
+run local-state fail fail 'backend_type must be a remote backend' 'sed -i.bak "s/backend_type: s3/backend_type: local/; s/    s3: {/    local: {}\n    s3: {/" $s'
+run state-key fail fail 'needs encrypt: true and kms_key_id' 'sed -i.bak "s/, kms_key_id: [^}]*//" $s'
 run cis-profile fail fail 'cis-level1: audit_logs must be true' 'sed -i.bak "s/audit_logs: true/audit_logs: false/" $s'
 run profile-typo fail fail "soc-2 isn't a profile" 'printf "settings: {compliance: {soc-2: true}}\n" >>$s'
 # The shared baseline meets both profiles once the stack names its services.

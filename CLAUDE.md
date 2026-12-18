@@ -33,8 +33,8 @@ atmos catalog validate        # stacks, workflows (actionlint), committed HCL fm
 atmos catalog lint            # version-policy + cluster-interface lints, and every `policy` check (offline)
 atmos catalog policy          # OPA tests, workflow rule, stack policy, exceptions, controls, CIS, matrix
 atmos catalog matrix          # regenerate docs/compliance.md after changing a rule or control
-atmos catalog test            # fixtures (D17 secrets, D3 interface): terraform test + lint, plan policy (no cloud)
-atmos catalog smoke           # Floci up, plan legacy components in ci-use1-floci, Floci down
+atmos catalog test            # mocked tests + fixtures: terraform test + lint, plan policy (no cloud)
+atmos catalog smoke           # Floci up, bootstrap aws/tfstate-backend, plan legacy components, Floci down
 atmos catalog govcheck        # EXECUTE the legacy override merge on both engines (network)
 atmos catalog scan            # Trivy: pinned images and catalog-owned HCL (network)
 atmos catalog drift           # is any pin behind latest? (network)
@@ -177,7 +177,16 @@ Components are layered (`README.md` "Foundational layer"): Tier 0
 multi-account orgs. Deploy order:
 `tfstate-backend → organization → organizational-unit → account → account-map`.
 Cold-starting remote state is a chicken-and-egg: the backend is created with
-**local** state, then migrated into itself (`docs/bootstrap.md`).
+**local** state, then migrated into itself (`docs/bootstrap.md`). The
+catalog-owned `aws/tfstate-backend` replaces the legacy one for new stacks.
+`atmos.yaml` keeps `auto_generate_backend_file: false` (Atmos refuses to
+generate one for a stack without `backend_type`, and the sandbox and test
+stacks keep local state); only the Floci stack has a backend, and the smoke
+turns generation on for it with
+`ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=true`. The state move
+needs `ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false`.
+The smoke's second plan after each apply must show no changes; an attribute
+an emulator doesn't keep is an `emulator-gap` exception.
 
 Note the Cloud Posse reference-architecture coupling: most components' provider
 assumes a role derived from `account-map` remote state, and some read other

@@ -410,7 +410,8 @@ inputs. Each cluster component declares the shared inputs in
 `variables.shared.tf`, an exact copy of
 `components/terraform/test/cluster-interface/variables.shared.tf`, and a CI
 lint compares them, so names, types and defaults can't differ.
-`<cloud>/backup-storage` takes `kms_rotation_days` too, under the same rule.
+`<cloud>/backup-storage` and `<cloud>/tfstate-backend` take
+`kms_rotation_days` too, under the same rule.
 That fixture's test checks that the defaults match `baseline.yaml`, on both
 engines.
 
@@ -1961,7 +1962,11 @@ bucket and the evidence buckets.
    `cis-level1` mixin, the CIS mapping schema, and the mapping check with
    its fixture (D13). Split from step 2 so that each PR is small enough to
    review in full.
-3. **AWS:** `aws/tfstate-backend`, `aws/network` (D11) and `aws/eks`, with
+3. **AWS:** split into four PRs, each small enough to review in full: 3a
+   `aws/tfstate-backend`, the CI state backend on Floci, the AWS key and
+   state-bucket plan rules and the second-plan drift check; 3b `aws/network`;
+   3c `aws/eks`; 3d `k8s/eks-auto-mode`. Together:
+   `aws/tfstate-backend`, `aws/network` (D11) and `aws/eks`, with
    tests, plan rules, the `standard`/`minimal` profiles and a Floci plan/apply
    on both engines. `aws/eks` creates an Auto Mode cluster and its IAM OIDC
    provider; the `k8s/eks-auto-mode` component sets up its NodeClass, NodePools

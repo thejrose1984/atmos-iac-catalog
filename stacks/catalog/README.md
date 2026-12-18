@@ -24,6 +24,12 @@ components:
         ipv4_primary_cidr_block: "10.0.0.0/16"
 ```
 
+Catalog-owned components (ADR 0001, D2) are committed HCL under
+`components/terraform/{aws,azure,gcp}/`, so their entries have no `source`:
+`stacks/catalog/<cloud>/<component>.yaml`, such as
+[`aws/tfstate-backend.yaml`](aws/tfstate-backend.yaml), sets the secure
+defaults, and the deploy stack fills in what only it knows.
+
 Downstream stacks import these to stay DRY:
 
 ```yaml

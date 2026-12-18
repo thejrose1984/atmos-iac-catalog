@@ -1,61 +1,105 @@
 # Bootstrapping remote state (cold start)
 
-Remote state is the foundation every other component depends on. Setting it up
-has **two halves**:
+Remote state is the foundation every other component depends on (ADR 0001,
+D2). On AWS it's the catalog-owned `aws/tfstate-backend` component: an S3
+bucket with S3 native locking (no DynamoDB table), encrypted with a
+customer-managed KMS key, versioned, and usable only by the principals you
+list.
 
-1. **Create the backend** — provision the S3 bucket + DynamoDB lock table with
-   the `tfstate-backend` component.
-2. **Point Atmos at it** — configure the S3 backend in `atmos.yaml` so every
-   component stores state there.
+The catch is a chicken-and-egg: the component that *creates* the bucket can't
+keep its state there until the bucket exists. So it's created with **local
+state**, then its state **moves into the bucket**. `atmos catalog smoke` runs
+these same steps on Floci on every PR, on both engines.
 
-The catch is a chicken-and-egg: the component that *creates* the state backend
-can't store its own state there until it exists. So the backend is created with
-**local state**, then its state is **migrated into itself**.
+An adopter that already has a backend, such as HCP Terraform or an existing
+bucket, skips this and points its stacks' `backend_type` and `backend` at it.
+The SOC 2 profile still requires it to be remote and, for S3, encrypted with
+a customer-managed key.
 
 ## Prerequisites
 
-- AWS credentials with admin rights (Cloud Posse calls this `SuperAdmin`).
-- `atmos` (the `terraform` pin in [`../.tool-versions`](../.tool-versions) is auto-installed on first run).
-- The component vendored locally: `atmos catalog vendor tfstate-backend`.
+- AWS credentials allowed to create S3 buckets, KMS keys and bucket policies.
+- `atmos` (it installs the pinned `terraform` or `tofu` on first run).
+- The ARNs of the deploy role and the break-glass role. The bucket policy
+  refuses every other principal, so the identity running these steps must be
+  one of them.
 
-## Step 1 — Create the backend with local state
+## Step 1: configure the stack
 
-With `auto_generate_backend_file: false` in `atmos.yaml` (the default here), the
-component uses local state on first apply:
+In your `atmos.yaml`, set `components.terraform.auto_generate_backend_file: true`,
+so Atmos writes each stack's backend into its components. In the deploy stack, import the catalog entry, set the bucket's name and who
+may use it, and set the s3 backend every component will use:
 
-```bash
-atmos terraform apply tfstate-backend -s <stack>
+```yaml
+import:
+  - catalog/aws/tfstate-backend
+
+terraform:
+  backend_type: s3
+  backend:
+    s3:
+      bucket: acme-prod-use1-tfstate # the same as name below
+      key: terraform.tfstate
+      region: us-east-1
+      encrypt: true
+      use_lockfile: true
+      # The kms_key_arn output, added after Step 2. The bucket policy accepts
+      # only this key's ARN, not its alias.
+      # kms_key_id: arn:aws:kms:us-east-1:123456789012:key/<id>
+
+components:
+  terraform:
+    aws/tfstate-backend:
+      vars:
+        name: acme-prod-use1-tfstate
+        state_access_principals:
+          - arn:aws:iam::123456789012:role/deploy
+          - arn:aws:iam::123456789012:role/break-glass
 ```
 
-This creates the encrypted, versioned S3 bucket and the DynamoDB lock table.
-Keep `access_roles_enabled: false` for now — the IAM role ARNs it would grant
-access to don't exist yet at cold start.
+## Step 2: create the backend with local state
 
-## Step 2 — Migrate state into the backend
-
-Enable the S3 backend in `atmos.yaml` (uncomment and fill in the `backend` block
-under `components.terraform`, using the bucket/table just created), then
-re-initialize with state migration:
+The bucket doesn't exist yet, so tell Atmos not to write the backend file for
+these two commands. Terraform then keeps the state locally:
 
 ```bash
-atmos terraform init tfstate-backend -s <stack> -- -migrate-state
+export ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=false
+atmos terraform plan aws/tfstate-backend -s <stack>
+atmos terraform apply aws/tfstate-backend -s <stack>
+unset ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE
 ```
 
-Terraform copies the local state into the S3 bucket. From here on, every
-component — including this one — uses remote state.
+## Step 3: move its state into the bucket
 
-## Step 3 (org scale only) — enable access roles
-
-After you've provisioned `account` / `account-map` / team roles, re-apply with
-`access_roles_enabled: true` to grant the configured cross-account access:
+Set `kms_key_id` in the backend to the `kms_key_arn` output
+(`atmos terraform output aws/tfstate-backend -s <stack>`). Atmos now writes the
+s3 backend. `atmos.yaml` sets `init_run_reconfigure`,
+which would start from empty state instead of moving it, so turn it off for
+this one command:
 
 ```bash
-atmos terraform apply tfstate-backend -s <stack>
+ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false \
+  atmos terraform init aws/tfstate-backend -s <stack> -- -migrate-state -force-copy
+atmos terraform plan aws/tfstate-backend -s <stack>   # must show no changes
 ```
 
-Single-account projects can skip this and leave `access_roles_enabled: false`.
+Then delete the local copy, `components/terraform/aws/tfstate-backend/terraform.tfstate.d/`,
+so nobody applies from it later. From here on, every component, this one
+included, keeps its state in the bucket.
 
-## Reference
+## Destroying it
 
-Cloud Posse's [tfstate-backend component](https://docs.cloudposse.com/components/library/aws/tfstate-backend/)
-and [Initializing the Terraform State S3 Backend](https://docs.cloudposse.com/layers/accounts/initialize-tfstate/).
+The bucket has `force_destroy = false` and the key a 30-day deletion window.
+Destroy the backend last of all, once no component has state in it
+([`disaster-recovery.md`](disaster-recovery.md)).
+
+## Legacy `tfstate-backend`
+
+The vendored Cloud Posse `tfstate-backend` (S3 and a DynamoDB lock table) is
+legacy (ADR 0001, D2). Its bootstrap is the same, with its own names: apply it
+with `ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=false` and
+`access_roles_enabled: false`, set the stack's s3 backend to its bucket and
+table, then run Step 3 against `tfstate-backend`. At organization scale,
+re-apply it with `access_roles_enabled: true` once the account roles exist.
+See Cloud Posse's
+[tfstate-backend component](https://docs.cloudposse.com/components/library/aws/tfstate-backend/).

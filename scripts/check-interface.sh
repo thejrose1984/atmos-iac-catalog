@@ -3,7 +3,8 @@
 #
 #   check-interface.sh           every cluster component has an exact copy of
 #                                variables.shared.tf, and every backup-storage
-#                                component the same kms_rotation_days
+#                                and tfstate-backend component the same
+#                                kms_rotation_days
 #   check-interface.sh --write   copy variables.shared.tf to each cluster
 #                                component
 #
@@ -35,7 +36,7 @@ done
 want=$(block kms_rotation_days "$source_file")
 [[ -n "$want" ]] || { echo "FAIL $source_file has no kms_rotation_days"; exit 1; }
 shopt -s nullglob
-for d in "$root"/{aws,azure,gcp}/backup-storage; do
+for d in "$root"/{aws,azure,gcp}/{backup-storage,tfstate-backend}; do
   [[ -d "$d" ]] || continue
   found=$((found + 1)) files=("$d"/*.tf)
   if [[ ${#files[@]} -eq 0 || "$(block kms_rotation_days "${files[@]}")" != "$want" ]]; then
@@ -43,5 +44,5 @@ for d in "$root"/{aws,azure,gcp}/backup-storage; do
   else echo "OK   $d kms_rotation_days"; fi
 done
 
-[[ $found -gt 0 ]] || echo "No cluster or backup-storage components yet; nothing to compare."
+[[ $found -gt 0 ]] || echo "No cluster, backup-storage or tfstate-backend components yet; nothing to compare."
 exit $fail

@@ -106,7 +106,7 @@ commands:
             command: ./scripts/policy.sh matrix --write
 
       - name: test
-        description: "Test fixtures on the current engine (no cloud account): atmos terraform test and lint (D17 secrets, D3 cluster interface), and the plan policy on real plans"
+        description: "Mocked tests and fixtures on the current engine (no cloud account): atmos terraform test and lint (D17 secrets, D3 cluster interface, catalog-owned components), and the plan policy on real plans"
         dependencies:
           tools:
             tflint: "v0.66.0"
@@ -126,6 +126,12 @@ commands:
           - name: interface-lint
             type: atmos
             command: terraform lint test-cluster-interface -s ci-use1-test
+          - name: aws-tfstate-backend-test
+            type: atmos
+            command: terraform test aws/tfstate-backend -s ci-use1-test
+          - name: aws-tfstate-backend-lint
+            type: atmos
+            command: terraform lint aws/tfstate-backend -s ci-use1-test
           - name: plan-policy
             type: script
             interpreter: starlark
@@ -136,27 +142,65 @@ commands:
               ])
 
       - name: smoke
-        description: Start Floci, plan legacy components in the Floci stack on the current engine, stop Floci (no AWS account)
+        description: "Start Floci; bootstrap aws/tfstate-backend (plan policy, apply with local state, move its state into its bucket, a second plan with no changes); plan legacy components with their state in it; stop Floci (no AWS account)"
         flags:
           - name: components
             description: Comma-separated components to plan
             default: "vpc-flow-logs-bucket,tfstate-backend,vpc"
+        dependencies:
+          tools:
+            opa: "1.23.3"
+            jq: "1.8.2"
         steps:
           - name: smoke
             type: script
             interpreter: starlark
             script: |
               stack = "ci-use1-floci"
+              backend = "aws/tfstate-backend"
               names = [n.strip() for n in ctx.flags["components"].split(",") if n.strip()]
+              tmp = exec.run(["mktemp", "-d"], output = "capture").stdout.strip()
+
+              # Atmos writes a backend only when told to (atmos.yaml); the state
+              # backend's own first plan and apply have nowhere else to keep state.
+              s3 = ["env", "ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=true"]
+
+              def planfile(name):
+                  return ["atmos", "terraform", "generate", "planfile", backend, "-s", stack,
+                          "--format", "json", "--file", tmp + "/" + name + ".json"]
+
+              # The bootstrap (D2, docs/bootstrap.md), then every other component
+              # keeps its state in the bucket (D7). Each step needs the one before.
+              # Floci starts empty, so first clear what an earlier run generated.
+              bootstrap = [
+                  ("clear an earlier run " + backend,
+                   ["rm", "-rf", "components/terraform/aws/tfstate-backend/backend.tf.json",
+                    "components/terraform/aws/tfstate-backend/.terraform",
+                    "components/terraform/aws/tfstate-backend/terraform.tfstate.d"]),
+                  ("plan " + backend, planfile("plan")),
+                  ("plan policy " + backend, ["./scripts/policy.sh", "plan", backend, tmp + "/plan.json"]),
+                  ("apply " + backend, ["atmos", "terraform", "apply", backend, "-s", stack, "--", "-input=false", "-auto-approve"]),
+                  # -reconfigure (atmos.yaml) would drop the local state instead of moving it.
+                  ("move state into the bucket " + backend,
+                   s3 + ["ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false", "atmos", "terraform", "init", backend, "-s", stack,
+                         "--", "-migrate-state", "-force-copy", "-input=false"]),
+                  ("second plan " + backend, s3 + planfile("replan")),
+                  ("second plan has no changes " + backend, ["./scripts/policy.sh", "replan", backend, tmp + "/replan.json"]),
+              ]
               up = exec.run(["atmos", "emulator", "up", "aws", "-s", stack], check = False)
               failed = []
               if up.exit_code != 0:
                   failed.append("emulator up")
               else:
+                  for label, cmd in bootstrap:
+                      if exec.run(cmd, check = False).exit_code != 0:
+                          failed.append(label)
+                          break
+              if up.exit_code == 0 and not failed:
                   for n in names:
                       # Each plan writes its own job summary (badges, diff).
                       for argv in (["atmos", "vendor", "pull", "-c", n],
-                                   ["atmos", "terraform", "plan", n, "-s", stack, "--", "-input=false"]):
+                                   s3 + ["atmos", "terraform", "plan", n, "-s", stack, "--", "-input=false"]):
                           if exec.run(argv, check = False).exit_code != 0:
                               failed.append(n)
                               break

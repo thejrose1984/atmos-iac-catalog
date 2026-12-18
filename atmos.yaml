@@ -117,10 +117,14 @@ components:
     apply_auto_approve: false
     deploy_run_init: true
     init_run_reconfigure: true
-    # Remote state backend (created by the tfstate-backend component; see
-    # docs/bootstrap.md). During cold start this stays false so the backend can
-    # be created with LOCAL state. AFTER bootstrapping, set it true and fill in
-    # the bucket/table below so every component stores state remotely.
+    # Remote state (ADR 0001, D2): a stack's `backend_type` and `backend` say
+    # where its state goes, and Atmos writes them into each component when
+    # this is true. An adopter sets it true in its own atmos.yaml once the
+    # backend is bootstrapped (docs/bootstrap.md). It stays false here: the
+    # catalog's sandbox and test stacks keep local state, and Atmos refuses to
+    # generate a backend for a stack without `backend_type`. Only the Floci
+    # stack has a backend, and `atmos catalog smoke` turns this on for it with
+    # ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=true.
     auto_generate_backend_file: false
     # backend_type: s3
     # backend:

@@ -29,6 +29,8 @@ expect fail other-type 'gcp/gke/variables.shared.tf differs' 'sed -i.bak "s/= nu
 expect fail backup-missing-input 'backup-storage must declare kms_rotation_days' 'echo > aws/backup-storage/variables.tf'
 expect fail backup-other-default 'backup-storage must declare kms_rotation_days' 'sed -i.bak "s/= 365/= 90/" aws/backup-storage/variables.tf'
 expect fail backup-empty 'backup-storage must declare kms_rotation_days' 'rm aws/backup-storage/variables.tf'
+expect fail state-backend-other-default 'tfstate-backend must declare kms_rotation_days' 'mkdir -p gcp/tfstate-backend && sed "s/= 365/= 730/" aws/backup-storage/variables.tf >gcp/tfstate-backend/variables.tf'
+expect pass state-backend-same 'OK   components/terraform/gcp/tfstate-backend kms_rotation_days' 'mkdir -p gcp/tfstate-backend && cp aws/backup-storage/variables.tf gcp/tfstate-backend/'
 expect pass write-repairs 'OK   components/terraform/aws/eks/variables.shared.tf' 'rm aws/eks/variables.shared.tf; (cd ../..; "$repo/scripts/check-interface.sh" --write >/dev/null)'
 
 [[ $failures -eq 0 ]] || { echo "$failures interface test(s) failed"; exit 1; }

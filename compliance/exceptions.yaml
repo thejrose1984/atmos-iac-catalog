@@ -39,3 +39,21 @@ exceptions:
       - CVE-2026-89161 # pcre2
       - CVE-2026-4878 # libcap
       - CVE-2026-54369 # libacl
+  - id: floci-kms-rotation-period
+    kind: emulator-gap
+    owner: "@thejrose1984"
+    controls: [key-rotation]
+    created: 2026-12-18
+    expires: 2027-03-31
+    reason: >-
+      Floci accepts EnableKeyRotation's RotationPeriodInDays but doesn't keep
+      it, so GetKeyRotationStatus reads back 0 and every plan after the apply
+      wants to set it again. Only the second-plan drift check skips it: the
+      plan rule still requires a period on every KMS key, and the mocked tests
+      check the component sets kms_rotation_days. Remove it with the Floci
+      bump that fixes the issue.
+    emulator: floci
+    component: aws/tfstate-backend
+    address: aws_kms_key.state
+    attribute: rotation_period_in_days
+    issue: https://github.com/floci-io/floci/issues/11510

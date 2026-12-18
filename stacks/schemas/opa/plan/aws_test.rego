@@ -105,6 +105,20 @@ test_counted_bucket_matches if {
 	count(aws.deny) == 0 with input as doc(array.concat([key, counted], settings), config)
 }
 
+# Two instances of each settings resource: every one must pass, and a
+# failing one is a deny, not an evaluation error.
+twice(r) := [object.union(r, {"address": sprintf("%s[%d]", [r.address, i])}) | some i in [0, 1]]
+
+test_every_instance_of_a_setting_counts if {
+	counted := object.union(bucket, {"address": "aws_s3_bucket.state[0]"})
+	settings := [x | some c in [versioning, sse, pab]; some x in twice(c)]
+	all := array.concat([key, counted], settings)
+	count(aws.deny) == 0 with input as doc(all, config)
+	one_failure(doc(replace(all, "aws_s3_bucket_versioning.state[1]", {"versioning_configuration": [{"status": "Suspended"}]}), config), "versioning")
+	one_failure(doc(replace(all, "aws_s3_bucket_server_side_encryption_configuration.state[1]", {"rule": [{"apply_server_side_encryption_by_default": [{"sse_algorithm": "AES256"}]}]}), config), "aws:kms")
+	one_failure(doc(replace(all, "aws_s3_bucket_public_access_block.state[1]", {"block_public_acls": false}), config), "public_access_block")
+}
+
 test_replica_and_external_keys_keep_the_window if {
 	every type in ["aws_kms_replica_key", "aws_kms_external_key"] {
 		one_failure(doc([rc("x.y", type, {"deletion_window_in_days": 7})], []), "deletion_window_in_days must be 30")

@@ -29,7 +29,7 @@ compliant, and an adopter's auditor judges the mapping.
 | `key-rotation` | Customer-managed keys rotate at least yearly | CC6.1 |  | stack, plan | stack | stack | plan rules (PRs 3-5) |
 | `key-recovery` | Keys get the longest recovery window the cloud allows | CC6.1, A1.2 |  | plan | — | — | plan rules (PRs 3-5) |
 | `no-secrets-in-state` | No secret values in stack configuration, plans or state | CC6.1 | 4.4 | stack, plan | stack, plan | stack, plan | plan policy on every component's plan in CI (PRs 3-5); today only on the test fixtures |
-| `state-protection` | Remote state encrypted, versioned and restricted | CC6.1, A1.2 |  | stack, plan | stack | stack | stack and plan rules (PRs 3-5) |
+| `state-protection` | Remote state encrypted, versioned and restricted | CC6.1, A1.2 |  | stack, plan | — | — | stack and plan rules (PRs 3-5) |
 | `workload-identity` | Each workload has its own cloud identity | CC6.1, CC6.3 | 5.2 | — | — | — | plan rules (PRs 3-5) |
 | `namespace-access` | Each namespace has an owner group and its own secrets identity | CC6.2, CC6.3 | 4.1 | — | — | — | plan and runtime rules (PRs 3-6) |
 | `break-glass` | One break-glass group, with an alert when it is used | CC6.2, CC7.2 | 4.1 | — | — | — | plan rules and alerts (PRs 3-6) |

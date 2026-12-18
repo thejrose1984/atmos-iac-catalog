@@ -31,11 +31,11 @@ attached(type, address) := {r.address |
 	ref in {address, sprintf("%s.id", [address]), sprintf("%s.bucket", [address])}
 }
 
-# One instance of `address` (count/for_each resources plan as `x[0]`).
-instance(address) := rc if {
+# Every instance of `address` (count/for_each resources plan as `x[0]`, `x["a"]`).
+instances(address) := {rc |
 	some rc in kept
 	rc.address == address
-} else := rc if {
+} | {rc |
 	some rc in kept
 	startswith(rc.address, sprintf("%s[", [address]))
 }
@@ -50,15 +50,33 @@ buckets contains rc if {
 # The config address of a bucket instance: `aws_s3_bucket.x[0]` -> `aws_s3_bucket.x`.
 config_address(rc) := regex.replace(rc.address, `\[[^\]]*\]$`, "")
 
+# A bucket's setting holds when some resource attached to it holds it in every
+# instance. A count/for_each settings resource can't be paired with one bucket
+# instance, so each of its instances must pass.
 versioned(bucket) if {
 	some a in attached("aws_s3_bucket_versioning", config_address(bucket))
-	some c in instance(a).change.after.versioning_configuration
+	insts := instances(a)
+	count(insts) > 0
+	every rc in insts {
+		versioning_on(rc.change.after)
+	}
+}
+
+versioning_on(after) if {
+	some c in after.versioning_configuration
 	c.status == "Enabled"
 }
 
 encrypted(bucket) if {
 	some a in attached("aws_s3_bucket_server_side_encryption_configuration", config_address(bucket))
-	change := instance(a).change
+	insts := instances(a)
+	count(insts) > 0
+	every rc in insts {
+		kms_default(rc.change)
+	}
+}
+
+kms_default(change) if {
 	some i, rule in change.after.rule
 	some j, d in rule.apply_server_side_encryption_by_default
 	d.sse_algorithm in {"aws:kms", "aws:kms:dsse"}
@@ -75,9 +93,12 @@ customer_key(_, true)
 
 blocked(bucket) if {
 	some a in attached("aws_s3_bucket_public_access_block", config_address(bucket))
-	after := instance(a).change.after
-	every field in ["block_public_acls", "block_public_policy", "ignore_public_acls", "restrict_public_buckets"] {
-		after[field] == true
+	insts := instances(a)
+	count(insts) > 0
+	every rc in insts {
+		every field in ["block_public_acls", "block_public_policy", "ignore_public_acls", "restrict_public_buckets"] {
+			rc.change.after[field] == true
+		}
 	}
 }
 

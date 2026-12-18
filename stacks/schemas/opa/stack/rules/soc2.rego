@@ -73,8 +73,13 @@ s3 := object.get(object.get(input, "backend", {}), "s3", object.get(input, "back
 
 # METADATA
 # title: State is kept in a remote backend
+# description: >-
+#   Runs on every cloud, but credits state-protection only on AWS, where the
+#   encryption rule below and the plan rules cover the rest of the control.
+#   Azure and GCP are added with their state backends.
 # custom:
 #   controls: [CC6.1, A1.2, state-protection]
+#   clouds: [aws]
 #   profiles: [soc2]
 deny contains msg if {
 	cluster.profiles.soc2 == true

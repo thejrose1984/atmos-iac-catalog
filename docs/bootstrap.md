@@ -58,6 +58,12 @@ components:
           - arn:aws:iam::123456789012:role/break-glass
 ```
 
+> [!WARNING]
+> Every stack that keeps state in this bucket must set `kms_key_id` to this
+> alias ARN (or the key's ARN). The bucket policy refuses any other key. With
+> `encrypt: true` and no `kms_key_id`, Terraform asks for S3-managed
+> encryption (`AES256`), so every state write fails with `AccessDenied`.
+
 ## Step 2: create the backend with local state
 
 The bucket doesn't exist yet, so tell Atmos not to write the backend file for

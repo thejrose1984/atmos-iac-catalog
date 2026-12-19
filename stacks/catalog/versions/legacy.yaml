@@ -25,6 +25,18 @@ components:
     legacy-versions:
       metadata:
         type: abstract
+      # The upstream modules download nested modules from GitHub on every init,
+      # and in CI a clone sometimes stalls until git gives up after 300 seconds
+      # (git has no setting for a shorter limit). Retry only a server git
+      # couldn't reach: a missing repository or ref, or any other error, still
+      # fails at once. An init keeps the modules it already has.
+      retry:
+        max_attempts: 3
+        backoff_strategy: exponential
+        initial_delay: 5s
+        max_delay: 30s
+        conditions:
+          - "/fatal: unable to access/"
       generate:
         catalog-versions_override.tf: |
           terraform {

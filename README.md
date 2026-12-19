@@ -110,8 +110,8 @@ either by forking this repo or by vendoring them by tag
 ## Next steps
 
 ADR 0001's [implementation plan](docs/adr/0001-multi-cloud-secure-kubernetes.md#implementation-plan-one-pr-each)
-lists them in order. Next: the `aws/eks` Auto Mode
-cluster and its `k8s/eks-auto-mode` settings, then GCP and Azure.
+lists them in order. Next: `aws/eks`'s per-namespace access and secrets
+identities, its `k8s/eks-auto-mode` settings, then GCP and Azure.
 
 ## Versioning
 

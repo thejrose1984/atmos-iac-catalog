@@ -88,6 +88,10 @@ ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false \
 atmos terraform plan aws/tfstate-backend -s <stack>   # must show no changes
 ```
 
+Check that `components/terraform/aws/tfstate-backend/backend.tf.json` exists and
+names your bucket. If it doesn't, Atmos isn't writing the backend (step 1), and
+the state never left your machine: fix that and run this step again.
+
 Then delete the local copy, `components/terraform/aws/tfstate-backend/terraform.tfstate.d/`,
 so nobody applies from it later. From here on, every component, this one
 included, keeps its state in the bucket.

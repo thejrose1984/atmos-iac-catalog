@@ -38,8 +38,19 @@ Its name is `plat-use1-sandbox`, from `{tenant}-{environment}-{stage}`.
 ## Step 1: the state backend
 
 The bucket can't hold its own state until it exists, so it's applied with
-local state first. Follow steps 2 and 3 of [`bootstrap.md`](bootstrap.md) with
-`-s plat-use1-sandbox`; the stack already has the backend settings.
+local state first:
+
+1. In your own repo's `atmos.yaml`, set
+   `components.terraform.auto_generate_backend_file: true`, so Atmos writes the
+   stack's s3 backend. Without it, state stays on your machine. The stack
+   already has the rest of `bootstrap.md`'s step 1.
+2. Follow steps 2 and 3 of [`bootstrap.md`](bootstrap.md) with
+   `-s plat-use1-sandbox`.
+
+In a clone of this repo, leave `atmos.yaml` alone: its test stack has no
+backend. Instead, after step 2 of `bootstrap.md`, run
+`export ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=true`, and keep it
+set for every later command, the network's included.
 
 ## Step 2: the network
 

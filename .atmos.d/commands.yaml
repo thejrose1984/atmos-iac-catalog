@@ -170,8 +170,9 @@ commands:
             script: |
               stack = "ci-use1-floci"
               backend = "aws/tfstate-backend"
-              # The other catalog-owned components, in deploy order.
-              owned = ["aws/network"]
+              # The other catalog-owned components, in deploy order, and the
+              # fixture with the roles aws/eks gives access to.
+              owned = ["aws/network", "test-adopter-roles", "aws/eks"]
               names = [n.strip() for n in ctx.flags["components"].split(",") if n.strip()]
               tmp = exec.run(["mktemp", "-d"], output = "capture").stdout.strip()
 

@@ -15,7 +15,8 @@
 #   anyone who got code execution in this third-party image would then have
 #   root on the runner or the developer's machine. Nothing the catalog runs
 #   yet needs it: the plans and the S3, DynamoDB and VPC services run inside
-#   the emulator. The PR that adds a component needing those containers
+#   the emulator, and so does EKS with FLOCI_SERVICES_EKS_MOCK, which answers
+#   the EKS API but starts no Kubernetes. The PR that adds a component needing those containers
 #   adds the mount, with its reason, here and in compliance/exceptions.yaml.
 # - ephemeral: every `up` starts from empty state, as CI needs.
 components:
@@ -26,6 +27,8 @@ components:
       ephemeral: true
       container:
         image: floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
+        env:
+          FLOCI_SERVICES_EKS_MOCK: "true" # no k3s container, so no Docker socket
         ports:
           - container: 4566
             host: "127.0.0.1:4566"

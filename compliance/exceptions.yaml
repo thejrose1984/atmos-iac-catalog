@@ -73,3 +73,35 @@ exceptions:
     address: aws_kms_key.flow_logs
     attribute: rotation_period_in_days
     issue: https://github.com/floci-io/floci/issues/11510
+  - id: floci-kms-rotation-period-eks-secrets
+    kind: emulator-gap
+    owner: "@thejrose1984"
+    controls: [key-rotation]
+    created: 2026-12-18
+    expires: 2027-03-31
+    reason: >-
+      The same Floci gap as floci-kms-rotation-period, on the cluster's secrets
+      key. Only the second-plan drift check skips it; the plan rule and the
+      mocked tests still require the period. Remove it with the Floci bump
+      that fixes the issue.
+    emulator: floci
+    component: aws/eks
+    address: aws_kms_key.secrets[0]
+    attribute: rotation_period_in_days
+    issue: https://github.com/floci-io/floci/issues/11510
+  - id: floci-kms-rotation-period-eks-disks
+    kind: emulator-gap
+    owner: "@thejrose1984"
+    controls: [key-rotation]
+    created: 2026-12-18
+    expires: 2027-03-31
+    reason: >-
+      The same Floci gap as floci-kms-rotation-period, on the cluster's disks
+      key. Only the second-plan drift check skips it; the plan rule and the
+      mocked tests still require the period. Remove it with the Floci bump
+      that fixes the issue.
+    emulator: floci
+    component: aws/eks
+    address: aws_kms_key.disks[0]
+    attribute: rotation_period_in_days
+    issue: https://github.com/floci-io/floci/issues/11510

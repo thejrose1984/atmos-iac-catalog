@@ -21,7 +21,7 @@ wired(config) if {
 	v := config.settings.validation["catalog-policy"]
 	v.schema_type == "opa"
 	v.schema_path == "stack/main.rego"
-	v.module_paths == ["stack/rules"]
+	v.module_paths == ["stack/rules", "../../../compliance/k8s-support.yaml"]
 	not object.get(v, "disabled", false) == true
 }
 

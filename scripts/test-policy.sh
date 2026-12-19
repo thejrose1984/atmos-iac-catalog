@@ -13,10 +13,12 @@ trap 'rm -rf "$root"' EXIT
 
 tree() {
   local t=$1
-  mkdir -p "$t/stacks/deploy" "$t/stacks/catalog" "$t/scripts" "$t/components/terraform/aws/eks"
+  mkdir -p "$t/stacks/deploy" "$t/stacks/catalog" "$t/scripts" "$t/compliance" "$t/components/terraform/aws/eks"
   cp -R "$repo/stacks/mixins" "$repo/stacks/schemas" "$t/stacks/"
   cp -R "$repo/stacks/catalog/k8s" "$t/stacks/catalog/"
   cp "$repo/scripts/policy.sh" "$t/scripts/"
+  # Dates far ahead: these tests mustn't start failing as support ends.
+  printf 'k8s_support: {aws: {"1.36": "2200-01-01", "1.20": "2022-11-01"}}\n' >"$t/compliance/k8s-support.yaml"
   # No version or toolchain section: every case runs on the calling Atmos.
   cat >"$t/atmos.yaml" <<'YAML'
 base_path: "."
@@ -41,6 +43,7 @@ components:
       metadata:
         component: aws/eks
       vars:
+        kubernetes_version: "1.36"
         secrets_encryption: true
         audit_logs: true
         local_accounts: false
@@ -86,6 +89,7 @@ names=()
 
 run good pass pass '' ':'
 run two-zones fail fail 'zone_count must be' 'sed -i.bak "s/zone_count: 3/zone_count: 2/" $s'
+run old-kubernetes fail fail 'days of EKS standard support left' 'sed -i.bak "s/\"1.36\"/\"1.20\"/" $s'
 run missing-input fail fail 'threat_detection must name' 'sed -i.bak "/threat_detection/d" $s'
 run profile-order fail fail 'zone_count must be' 'sed -i.bak -e "s/zone_count: 3/zone_count: 2/" -e "/compliance\/soc2/d" -e "s|  - mixins/compliance/cis-level1|&\n  - mixins/compliance/soc2|" $s'
 run profile-list fail fail 'must be a map' 'printf "settings: {compliance: [soc2]}\n" >>$s; sed -i.bak "/mixins\/compliance/d" $s; sed -i.bak "s|^import:|&\n  - mixins/policy|" $s'
@@ -96,7 +100,7 @@ run state-key fail fail 'needs encrypt: true and kms_key_id' 'sed -i.bak "s/, km
 run cis-profile fail fail 'cis-level1: audit_logs must be true' 'sed -i.bak "s/audit_logs: true/audit_logs: false/" $s'
 run profile-typo fail fail "soc-2 isn't a profile" 'printf "settings: {compliance: {soc-2: true}}\n" >>$s'
 # The shared baseline meets both profiles once the stack names its services.
-baseline='/secrets_encryption|audit_logs|local_accounts|retention_days|rotation_days|disk_encryption|deletion_protection|zone_count|backup:/d; s|component: aws/eks|&\n        inherits: [k8s-cluster/defaults]|; s|^import:|&\n  - catalog/k8s/baseline|'
+baseline='/kubernetes_version|secrets_encryption|audit_logs|local_accounts|retention_days|rotation_days|disk_encryption|deletion_protection|zone_count|backup:/d; s|component: aws/eks|&\n        inherits: [k8s-cluster/defaults]|; s|^import:|&\n  - catalog/k8s/baseline|'
 run baseline pass pass '' 'sed -i.bak -E "$baseline" $s'
 run baseline-alone fail fail 'alert_destination must name' 'sed -i.bak -E "$baseline; /alert_destination/d" $s'
 # Atmos obeys `disabled` and a missing import; CI must not.
@@ -151,7 +155,7 @@ for field in statement control layer guidance reason status summary; do
   cis fail "cis-without-$field" "$field is required"
 done
 sed 's/status: adopter/status: maybe/' <<<"$good" >$map; cis fail cis-unknown-status 'status'
-sed 's/layer: stack/layer: plan/' <<<"$good" >$map; cis fail cis-not-enforced-yet 'no plan rule that runs under cis-level1 enforces audit-logging on aws yet'
+sed 's/layer: stack/layer: runtime/' <<<"$good" >$map; cis fail cis-not-enforced-yet 'no runtime rule that runs under cis-level1 enforces audit-logging on aws yet'
 sed 's/control: audit-logging/control: key-rotation/' <<<"$good" >$map; cis fail cis-soc2-only 'no stack rule that runs under cis-level1 enforces key-rotation'
 
 [[ $failures -eq 0 ]] || { echo "$failures policy test(s) failed"; exit 1; }

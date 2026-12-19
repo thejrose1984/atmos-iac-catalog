@@ -1307,7 +1307,10 @@ detailed in the note:
 - Gatekeeper rules on RBAC bindings and pods, with audit reports for the
   Level 1 items that are judgment calls;
 - a namespace-scoped owner group per namespace and one break-glass group
-  per cluster, with an alert whenever break-glass is used;
+  per cluster, with an alert whenever break-glass is used. The deploy
+  pipeline's identity is the only other one with cluster-wide access: it
+  installs Gatekeeper, the NodeClass and the other cluster components
+  (amended 2026-12-18, PR 3c);
 - External Secrets Operator for secrets, through a namespaced
   `SecretStore` and identity per namespace (D6).
 
@@ -1969,7 +1972,9 @@ bucket and the evidence buckets.
    `aws/tfstate-backend`, the CI state backend on Floci, the AWS key and
    state-bucket plan rules and the second-plan drift check; 3b `aws/network`,
    itself split into its plan rules, the component and the CIDR-overlap lint;
-   3c `aws/eks`; 3d `k8s/eks-auto-mode`. Together:
+   3c `aws/eks`, split into the EKS plan and version rules, the component, and
+   the per-namespace access and secrets identities with the key-deletion
+   alert; 3d `k8s/eks-auto-mode`. Together:
    `aws/tfstate-backend`, `aws/network` (D11) and `aws/eks`, with
    tests, plan rules, the `standard`/`minimal` profiles and a Floci plan/apply
    on both engines. `aws/eks` creates an Auto Mode cluster and its IAM OIDC

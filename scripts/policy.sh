@@ -107,7 +107,7 @@ MD
 case "${1:-}" in
   stacks)
     config=$(stacks)
-    deny "stack policy" data.ci.stacks.deny "$rego/ci/stacks.rego" "$rego/stack" <<<"$config"
+    deny "stack policy" data.ci.stacks.deny "$rego/ci/stacks.rego" "$rego/stack" compliance/k8s-support.yaml <<<"$config"
     ;;
   cidrs)
     config=$(stacks)

@@ -149,7 +149,13 @@ controls:
     title: Kubernetes versions stay in standard support
     criteria: [CC7.1]
     decisions: [D5]
-    planned: stack rule (PR 3)
+    planned: nothing for EKS; AKS and GKE upgrade themselves, and their channels' dates come with them (PRs 4-5)
+  - id: managed-nodes
+    title: The platform runs and patches the nodes
+    criteria: [CC7.1]
+    decisions: [D2, D13]
+    cis: ["3"]
+    planned: plan rules for AKS and GKE (PRs 4-5)
   - id: audit-logging
     title: Control-plane audit logs on
     criteria: [CC7.2]

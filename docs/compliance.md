@@ -23,17 +23,17 @@ compliant, and an adopter's auditor judges the mapping.
 |---|---|---|---|---|---|---|---|
 | `control-enforcement` | Policy runs on every stack and on component plans, and can't be switched off unnoticed | CC5.2 |  | stack, plan, ci | stack, plan, ci | stack, plan, ci | plan policy on every component's plan in CI (PRs 3-5); today only on the test fixtures |
 | `exception-management` | Accepted gaps have an owner, a reason and an expiry | CC5.2 |  | ci | ci | ci |  |
-| `cluster-identity` | Cluster access only through cloud identities; local accounts off | CC6.1 | 4.1, 5.5, 5.8 | stack | stack | stack | plan rules (PRs 3-5) |
-| `secrets-encryption` | Kubernetes Secrets encrypted with a customer-managed key | CC6.1 | 4.4 | stack | stack | stack | plan rules (PRs 3-5) |
-| `disk-encryption` | Node disks and volumes encrypted with a customer-managed key | CC6.1, C1.1 |  | stack | stack | stack | plan rules (PRs 3-5) |
+| `cluster-identity` | Cluster access only through cloud identities; local accounts off | CC6.1 | 4.1, 5.5, 5.8 | stack, plan | stack | stack | plan rules (PRs 3-5) |
+| `secrets-encryption` | Kubernetes Secrets encrypted with a customer-managed key | CC6.1 | 4.4 | stack, plan | stack | stack | plan rules (PRs 3-5) |
+| `disk-encryption` | Node disks and volumes encrypted with a customer-managed key | CC6.1, C1.1 |  | stack, plan | stack | stack | plan rules (PRs 3-5) |
 | `key-rotation` | Customer-managed keys rotate at least yearly | CC6.1 |  | stack, plan | stack | stack | plan rules (PRs 3-5) |
 | `key-recovery` | Keys get the longest recovery window the cloud allows | CC6.1, A1.2 |  | plan | — | — | plan rules (PRs 3-5) |
 | `no-secrets-in-state` | No secret values in stack configuration, plans or state | CC6.1 | 4.4 | stack, plan | stack, plan | stack, plan | plan policy on every component's plan in CI (PRs 3-5); today only on the test fixtures |
 | `state-protection` | Remote state encrypted, versioned and restricted | CC6.1, A1.2 |  | stack, plan | — | — | stack and plan rules (PRs 3-5) |
 | `bucket-encryption` | Buckets encrypted with a customer-managed key | CC6.1, C1.1 |  | plan | — | — | plan rules for Azure and GCP storage (PRs 4-5) |
 | `workload-identity` | Each workload has its own cloud identity | CC6.1, CC6.3 | 5.2 | — | — | — | plan rules (PRs 3-5) |
-| `namespace-access` | Each namespace has an owner group and its own secrets identity | CC6.2, CC6.3 | 4.1 | — | — | — | plan and runtime rules (PRs 3-6) |
-| `break-glass` | One break-glass group, with an alert when it is used | CC6.2, CC7.2 | 4.1 | — | — | — | plan rules and alerts (PRs 3-6) |
+| `namespace-access` | Each namespace has an owner group and its own secrets identity | CC6.2, CC6.3 | 4.1 | plan | — | — | plan and runtime rules (PRs 3-6) |
+| `break-glass` | One break-glass group, with an alert when it is used | CC6.2, CC7.2 | 4.1 | plan | — | — | plan rules and alerts (PRs 3-6) |
 | `no-public-interfaces` | No public endpoints, addresses or load balancers | CC6.6 | 5.4, 5.6 | plan | — | — | plan and runtime rules (PRs 3-6) |
 | `network-isolation` | A network's default security group or firewall allows nothing | CC6.6 |  | plan | — | — | plan rules for Azure and GCP networks (PRs 4-5) |
 | `network-policy` | Default-deny network policy in every namespace | CC6.6 | 4.3 | — | — | — | plan and runtime rules (PRs 3-6) |
@@ -42,10 +42,11 @@ compliant, and an adopter's auditor judges the mapping.
 | `image-signing` | Images pinned by digest and signed by a trusted key | CC6.8 | 5.1 | stack | stack | stack | runtime rules (PR 6) |
 | `image-scanning` | The adopter's image scanner is named | CC7.1 | 5.1 | stack | stack | stack |  |
 | `vulnerability-management` | The catalog's own images, actions and providers are scanned and kept current | CC7.1 |  | — | — | — | nothing more; Trivy and Dependabot cover it, outside OPA |
-| `supported-kubernetes` | Kubernetes versions stay in standard support | CC7.1 |  | — | — | — | stack rule (PR 3) |
-| `audit-logging` | Control-plane audit logs on | CC7.2 | 2 | stack | stack | stack | plan rules (PRs 3-5) |
-| `audit-log-retention` | Audit logs kept for at least a year | CC7.2 | 2 | stack | stack | stack | plan rules (PRs 3-5) |
-| `audit-log-export` | Audit logs exported outside the cluster's account | CC7.2 | 2 | stack | stack | stack | plan rules (PRs 3-5) |
+| `supported-kubernetes` | Kubernetes versions stay in standard support | CC7.1 |  | stack | — | — | nothing for EKS; AKS and GKE upgrade themselves, and their channels' dates come with them (PRs 4-5) |
+| `managed-nodes` | The platform runs and patches the nodes | CC7.1 | 3 | plan | — | — | plan rules for AKS and GKE (PRs 4-5) |
+| `audit-logging` | Control-plane audit logs on | CC7.2 | 2 | stack, plan | stack | stack | plan rules (PRs 3-5) |
+| `audit-log-retention` | Audit logs kept for at least a year | CC7.2 | 2 | stack, plan | stack | stack | plan rules (PRs 3-5) |
+| `audit-log-export` | Audit logs exported outside the cluster's account | CC7.2 | 2 | stack, plan | stack | stack | plan rules (PRs 3-5) |
 | `network-flow-logs` | All network traffic logged | CC7.2 |  | plan | — | — | plan rules for Azure and GCP networks (PRs 4-5) |
 | `alerting` | Baseline alerts reach a destination the adopter owns | CC7.2 |  | stack | stack | stack | alert rules (PR 6) |
 | `threat-detection` | The adopter's threat detection service is named | CC7.2 |  | stack | stack | stack |  |
@@ -53,7 +54,7 @@ compliant, and an adopter's auditor judges the mapping.
 | `compliance-evidence` | Policy results kept in write-once storage | CC7.1, CC8.1 |  | — | — | — | evidence job and command (PR 6) |
 | `zone-redundancy` | Nodes and NAT survive the loss of a zone | A1.2, CC9.1 |  | stack, plan | stack | stack | plan rules (PRs 3-5) |
 | `address-plan` | Networks have their own address ranges, so regions and clouds can be connected | A1.2 |  | ci | — | — | the Azure and GCP networks' ranges (PRs 4-5) |
-| `deletion-protection` | Clusters and keys can't be deleted by accident | A1.2 |  | stack | stack | stack | plan rules (PRs 3-5) |
+| `deletion-protection` | Clusters and keys can't be deleted by accident | A1.2 |  | stack, plan | stack | stack | plan rules (PRs 3-5) |
 | `workload-quotas` | Each namespace has a quota and limit range | A1.1 |  | — | — | — | runtime rules (PR 6) |
 | `backups` | Protected, replicated backups | A1.2, CC9.1 |  | stack | stack | stack | stack and plan rules (PR 8) |
 | `restore-testing` | Restores are drilled on a schedule | A1.3 |  | — | — | — | stack rule and CI recovery test (PR 8) |
@@ -80,7 +81,7 @@ not listed are entirely the adopter's.
 | CC6.6 | Boundary protection | catalog | `no-public-interfaces`, `network-isolation`, `network-policy` |
 | CC6.7 | Data in transit | shared | `data-in-transit` |
 | CC6.8 | Unauthorized or malicious software | shared | `pod-security`, `image-signing` |
-| CC7.1 | Configuration and vulnerability detection | shared | `image-scanning`, `vulnerability-management`, `supported-kubernetes`, `compliance-evidence` |
+| CC7.1 | Configuration and vulnerability detection | shared | `image-scanning`, `vulnerability-management`, `supported-kubernetes`, `managed-nodes`, `compliance-evidence` |
 | CC7.2 | Monitoring for anomalies | shared | `break-glass`, `audit-logging`, `audit-log-retention`, `audit-log-export`, `network-flow-logs`, `alerting`, `threat-detection` |
 | CC8.1 | Change management | shared | `change-control`, `compliance-evidence` |
 | CC9.1 | Business disruption | shared | `zone-redundancy`, `backups` |

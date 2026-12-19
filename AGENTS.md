@@ -190,6 +190,9 @@ YAML stack-import fragments only.
   `components/terraform/test/cluster-interface/variables.shared.tf`. Change them
   there and in `stacks/catalog/k8s/baseline.yaml`, then run
   `./scripts/check-interface.sh --write`; never edit a component's copy.
+- `kubernetes_version` must be a quoted minor listed in
+  `compliance/k8s-support.yaml` (D5), which the stack rules load as data
+  through `module_paths` in `stacks/mixins/policy.yaml`.
 - Accepted gaps go in `compliance/exceptions.yaml` with control IDs, an owner
   and an expiry within a year; an expired entry fails CI.
 

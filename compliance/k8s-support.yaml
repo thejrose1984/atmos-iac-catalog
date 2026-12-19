@@ -1,0 +1,15 @@
+# Kubernetes minors and when their standard support ends, per cloud (ADR 0001,
+# D5). The stack policy reads it: on SOC 2 stacks, an EKS cluster's
+# kubernetes_version must be listed here and have more than 60 days of standard
+# support left, so no cluster drifts into extended support.
+#
+# AKS Automatic and GKE Autopilot upgrade themselves; their channels' dates are
+# added with their components (PRs 4 and 5).
+#
+# EKS dates: https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html
+# (checked 2026-12-18). Quote both: YAML would read 1.40 as the number 1.4.
+k8s_support:
+  aws:
+    "1.35": "2027-03-27"
+    "1.36": "2027-08-02"
+    "1.37": "2027-12-01"

@@ -9,8 +9,8 @@ name: validate
 #   D7). Offline.
 # - test-engines: each engine on the Atmos version in atmos.yaml's `use` and
 #   on its floor (`require`) (D4, D5): the D17 fixtures
-#   (`atmos terraform test` and `lint`, and the plan policy), then plans of the legacy
-#   components against the pinned Floci emulator. No cloud account or
+#   (`atmos terraform test` and `lint`, and the plan policy), then the
+#   components applied on the pinned Floci emulator. No cloud account or
 #   credentials.
 # - engines-passed: fails unless every test-engines leg passed. The ruleset on
 #   main requires this one name, not the legs', which carry the Atmos version
@@ -86,7 +86,7 @@ jobs:
       - name: atmos catalog test
         run: atmos catalog test
 
-      # Starts Floci, plans each legacy component in ci-use1-floci, stops it.
+      # Starts Floci, applies each component in ci-use1-floci, stops it.
       - name: atmos catalog smoke
         if: success() || failure()
         run: atmos catalog smoke

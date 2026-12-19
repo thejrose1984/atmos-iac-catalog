@@ -1,9 +1,8 @@
 name: upstream-drift
 
 # Scheduled drift detection for the pins Dependabot can't see (`atmos catalog
-# drift`; ADR 0001, D5): tools, Atmos, emulator images and the legacy provider
-# constraint. The legacy components' upstream tags are frozen (D2): the report
-# lists newer ones, but they never count as drift.
+# drift`; ADR 0001, D5): tools, Atmos, emulator images and the
+# provider constraints.
 #
 # Runs weekly (and on demand). When anything is behind, it opens or updates a
 # single tracking issue so drift surfaces as a notification rather than failing
@@ -46,7 +45,7 @@ jobs:
           echo "code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
           {
             echo "report<<DRIFT_EOF"
-            sed -n '/^== Legacy components/,/^Drift:/p' drift.txt
+            sed -n '/^== Tools/,/^Drift:/p' drift.txt
             echo "DRIFT_EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -65,7 +64,7 @@ jobs:
           REPORT: ${{ needs.check-pins.outputs.report }}
         run: |
           title="Upstream drift detected"
-          body=$(printf 'One or more pins are behind latest.\n\n```\n%s\n```\n\nBump the pin (see the last line), then run `atmos catalog lint` and `atmos catalog govcheck`.' "$REPORT")
+          body=$(printf 'One or more pins are behind latest.\n\n```\n%s\n```\n\nBump the pin (see the last line), then run `atmos catalog lint`.' "$REPORT")
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number --jq '.[0].number')
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"

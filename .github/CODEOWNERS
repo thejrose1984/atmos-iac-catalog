@@ -26,10 +26,7 @@
 /.tool-versions                @thejrose1984
 # Emulator digests.
 /stacks/catalog/emulator/      @thejrose1984
-# The legacy version policy and single-account provider Atmos writes into
-# vendored components, and the Floci and test stacks CI runs.
-/stacks/catalog/versions/      @thejrose1984
-/stacks/catalog/providers/     @thejrose1984
+# The Floci and test stacks CI runs.
 /stacks/deploy/aws/floci.yaml  @thejrose1984
 /stacks/deploy/test.yaml       @thejrose1984
 # Workflows, dependabot.yml, the live-deploy list and this file.

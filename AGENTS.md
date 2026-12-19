@@ -12,19 +12,13 @@ An [Atmos](https://atmos.tools) catalog for secure, serverless Kubernetes
 decision (D1-D17) and the implementation plan; read the decision a change
 touches before making it, and don't contradict it without amending the ADR.
 
-The repo is mid-migration (ADR 0001, D2):
-
-- **Catalog-owned components** (`components/terraform/{aws,azure,gcp}/<name>/`,
-  and helmfile components in `components/helmfile/k8s/<name>/`) are committed
-  code, written in this repo against provider resources. This is
-  the target model; the plan builds them one step at a time (`aws/tfstate-backend`,
-  `aws/network` and `aws/eks` exist, `k8s/eks-auto-mode` and the Azure and GCP
-  ones follow).
-- **Legacy components** (`components/terraform/<name>/`: only
-  `vpc-flow-logs-bucket` is left) are Cloud Posse modules vendored just-in-time into
-  git-ignored files. Only `component.yaml` and `README.md` are committed; never
-  commit their `.tf`. Run `atmos catalog vendor [name]` to materialize them.
-  They're frozen (see "Making changes") until replaced or retired.
+Every component is committed code, written in this repo against provider
+resources (ADR 0001, D2): Terraform in `components/terraform/{aws,azure,gcp}/<name>/`
+and helmfile in `components/helmfile/k8s/<name>/`. The plan builds them one step
+at a time (`aws/tfstate-backend`, `aws/network` and `aws/eks` exist,
+`k8s/eks-auto-mode` and the Azure and GCP ones follow). The vendored Cloud
+Posse components the catalog began with are gone; `v0.5.0` is the last release
+with them.
 
 The catalog never applies to a real cloud: CI runs only on the Floci
 emulators and mocked tests (D7). Adopters fork or vendor it (D1); in a fork,
@@ -32,7 +26,7 @@ the catalog never writes to adopter-owned paths (`stacks/deploy/<adopter>/`,
 `compliance/exceptions.d/`, `compliance/cis.d/`,
 `.github/live-deploy-workflows.yaml`).
 
-## Catalog-owned components
+## Components
 
 Rules every new component follows (ADR 0001, D2-D7, D14, D17):
 
@@ -72,15 +66,13 @@ Makefile. The tasks are custom commands in `.atmos.d/commands.yaml`, and CI
 runs the same commands.
 
 ```bash
-atmos catalog vendor [name]   # JIT-vendor legacy components, verify against vendor.lock.yaml
 atmos catalog validate        # stacks, workflows (actionlint), committed HCL fmt on both engines (offline)
 atmos catalog lint            # version-policy + cluster-interface lints, and every `policy` check (offline)
 atmos catalog policy          # OPA tests, workflow rule, stack policy, address plan, exceptions, controls, CIS, matrix
 atmos catalog matrix          # regenerate docs/compliance.md after changing a rule or control
 atmos catalog test            # mocked tests + fixtures: terraform test + lint, plan policy (no cloud)
-atmos catalog smoke           # Floci up, bootstrap aws/tfstate-backend, apply aws/network and aws/eks, plan legacy components, Floci down
-atmos catalog govcheck        # EXECUTE the legacy override merge on both engines (network)
-atmos catalog scan            # Trivy: pinned images and catalog-owned HCL (network)
+atmos catalog smoke           # Floci up, bootstrap aws/tfstate-backend, apply aws/network and aws/eks, Floci down
+atmos catalog scan            # Trivy: pinned images and the components' HCL (network)
 atmos catalog drift           # is any pin behind latest? (network)
 
 ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos <cmd>   # run on OpenTofu instead of terraform
@@ -131,47 +123,17 @@ Terraform `1.17.3` / components `~> 1.17.0`; OpenTofu `1.13.12` / `~> 1.13.0`;
 AWS `~> 6.75`, azurerm `~> 5.16`, google `~> 8.12`.
 
 - **OpenTofu reads `required_version` only from `.tofu` files**, and Terraform
-  ignores `.tofu` files. Catalog-owned components
+  ignores `.tofu` files. Components
   (`components/terraform/{aws,azure,gcp}/*`, committed HCL) keep the only
   `required_providers` block plus Terraform's pin in `versions.tf`, and only
   OpenTofu's pin in `opentofu.tofu`.
-- **Legacy vendored components** keep override files, but nobody copies them:
-  each legacy component's catalog entry inherits the abstract component
-  `legacy-versions` (`stacks/catalog/versions/legacy.yaml`), whose `generate:`
-  section Atmos writes on every terraform command
-  (`components.terraform.auto_generate_files: true`):
-  `catalog-versions_override.tf` (merges per provider, replacing upstream's aws
-  constraint and stale `< 6.0.0` caps; a plain second file would fail `init`)
-  and `opentofu_override.tofu`. `generate:`, not Atmos's
-  `required_version`/`required_providers` keys: those aren't inherited (Atmos
-  1.235.1).
 - **`scripts/check-versions.sh`** (offline, `atmos catalog lint`) checks
   everything against `.tool-versions`; `scripts/test-check-versions.sh` tests
-  the lint. **`scripts/check-override-merge.sh`** (`atmos catalog govcheck`)
-  runs the merge on both engines.
+  the lint.
 
 To move a pin, change `.tool-versions`, the deploy stacks' and commands'
-`dependencies.tools`, `stacks/catalog/versions/legacy.yaml` and every
-catalog-owned `versions.tf`/`opentofu.tofu` together; the lint fails until
-they agree.
-
-## Files Atmos writes into vendored components
-
-Nothing is copied into a vendored component by hand. Abstract components hold
-`generate:` sections and components inherit them (`metadata.inherits`):
-
-- `legacy-versions` (`stacks/catalog/versions/legacy.yaml`): the version
-  policy, inherited by every legacy component's catalog entry.
-- `single-account-provider` (`stacks/catalog/providers/single-account.yaml`):
-  replaces upstream's assume-role `providers.tf` with a plain provider (and
-  declares `account_map_enabled`/`account_map`, which upstream declares
-  there). Inherited in the sandbox and Floci stacks only.
-
-`atmos describe component <c> -s <stack>` shows them under `generate`. Atmos
-overwrites but never deletes; `atmos catalog vendor` restores upstream's files
-from `vendor.lock.yaml`. `component.yaml` `mixins:` aren't
-used: Atmos 1.235.1 silently skips local-file mixins. `stacks/mixins/` is for
-YAML stack-import fragments only.
+`dependencies.tools` and every `versions.tf`/`opentofu.tofu` together; the lint
+fails until they agree.
 
 ## Policy (ADR 0001 D6, D17; `docs/policy-and-tenancy.md`)
 
@@ -196,8 +158,7 @@ YAML stack-import fragments only.
 
 ## Stacks model
 
-- `stacks/catalog/<cloud>/<name>.yaml` (catalog-owned) and
-  `stacks/catalog/<name>/defaults.yaml` (legacy) — reusable per-component config
+- `stacks/catalog/<cloud>/<name>.yaml` — reusable per-component config
   (default vars + `metadata`). **Imported, never deployed directly** (excluded
   as top-level stacks in `atmos.yaml`). `stacks/mixins/` holds the policy and
   compliance mixins every deploy stack imports.
@@ -208,15 +169,10 @@ YAML stack-import fragments only.
   names resolve via `name_pattern: {tenant}-{environment}-{stage}` (e.g.
   `plat-use1-sandbox`).
 
-## Vendoring (legacy components only)
+## Vendoring
 
-`docs/vendoring.md` covers both mechanisms. The legacy AWS components use the
-`atmos vendor pull` + `component.yaml` path: `vendor.lock.yaml` records exactly
-what was pulled, and the files land in a fixed directory. The inline `source`
-provisioner (declared in stack config, auto-vendored) is the other.
-Template-var casing differs between the two (`{{ .version }}` inline vs
-`{{ .Version }}` in `vendor.yaml`/`component.yaml`). Catalog-owned components
-are never vendored here; adopters vendor them from this repo by tag (D1).
+Nothing is vendored here. Adopters vendor components from this repo by tag, or
+fork it (D1; `docs/vendoring.md`), so keep each component self-contained.
 
 ## Bootstrap & dependency order
 
@@ -224,8 +180,7 @@ Deploy order: `aws/tfstate-backend → aws/network → aws/eks`. The catalog
 deploys into accounts the adopter has; it doesn't manage AWS Organizations
 (ADR 0002).
 Cold-starting remote state is a chicken-and-egg: the backend is created with
-**local** state, then migrated into itself (`docs/bootstrap.md`). The
-catalog-owned `aws/tfstate-backend` replaces the legacy one for new stacks.
+**local** state, then migrated into itself (`docs/bootstrap.md`).
 `atmos.yaml` keeps `auto_generate_backend_file: false` (Atmos refuses to
 generate one for a stack without `backend_type`, as in the test stack). The
 sandbox and Floci stacks have a backend, and the smoke
@@ -234,10 +189,6 @@ turns generation on for it with
 needs `ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false`.
 The smoke's second plan after each apply must show no changes; an attribute
 an emulator doesn't keep is an `emulator-gap` exception.
-
-The legacy components' upstream provider assumes a role looked up from Cloud
-Posse's `account-map`, which this catalog doesn't have, so every stack that
-runs one inherits `single-account-provider`.
 
 ## Making changes
 
@@ -249,15 +200,11 @@ runs one inherits `single-account-provider`.
   CHANGELOG from them (`CONTRIBUTING.md`). `feat:` → minor, `fix:` → patch,
   `docs:`/`chore:`/`ci:`/`refactor:` → no release, `feat!:`/`BREAKING CHANGE:` →
   bump. Merging the auto-generated Release PR tags `vX.Y.Z`. Consumers pin to tags.
-- Dependabot (`.github/dependabot.yml`) keeps GitHub Actions and catalog-owned
+- Dependabot (`.github/dependabot.yml`) keeps GitHub Actions and the components'
   providers (`components/terraform/{aws,azure,gcp}/*`) current.
   `upstream-drift` (`atmos catalog drift`) watches what it can't see: the
-  emulator images, every `.tool-versions` pin, the Atmos image and the legacy
-  provider constraint.
-- **Don't bump legacy components' upstream tags** (`component.yaml`
-  `version`). They're frozen until replaced or retired (ADR 0001, D2), except
-  for a security fix or if one stops working on the pinned engines or
-  provider. The drift report lists newer tags as `frozen`, not as drift.
+  emulator images, every `.tool-versions` pin, the Atmos image and the
+  provider constraints.
 
 ## Review guidelines
 
@@ -269,9 +216,9 @@ never approve or request changes.
 - Flag anything that widens a security control (an exception, a trusted
   image, a Rego or Gatekeeper rule, workflow permissions, a public endpoint, a
   secret in Terraform state) unless the PR says why.
-- Catalog-owned components: provider resources only, an input validation per
+- Components: provider resources only, an input validation per
   test `run`, and a test or plan rule for each security setting (see
-  "Catalog-owned components").
+  "Components").
 - Rego: every `deny` has `# METADATA` citing a control and a SOC 2 criterion;
   stack rules list `custom.profiles`; `custom.clouds` claims only clouds the
   rule fully checks. A rule must deny, never raise an evaluation error (such
@@ -281,5 +228,5 @@ never approve or request changes.
 - Workflows: no `pull_request_target`, actions pinned to a full commit SHA,
   the least token permissions, no cloud credentials, nothing that merges or
   approves a PR.
-- Legacy component tags stay frozen; engine and provider pins match
+- Engine and provider pins match
   `.tool-versions` and `docs/versions.md`.

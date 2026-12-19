@@ -9,35 +9,11 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 failures=0
 
-# A minimal tree that passes: pins, the legacy version policy, one legacy and
-# one owned component.
+# A minimal tree that passes: pins and one component.
 base() {
   local t=$1
-  mkdir -p "$t/stacks/catalog/versions" "$t/components/terraform/legacy" "$t/stacks/deploy"
+  mkdir -p "$t/stacks/deploy"
   printf 'terraform 1.17.3\nopentofu 1.13.11\n' >"$t/.tool-versions"
-  cat >"$t/stacks/catalog/versions/legacy.yaml" <<'EOF'
-components:
-  terraform:
-    legacy-versions:
-      metadata:
-        type: abstract
-      generate:
-        catalog-versions_override.tf: |
-          terraform {
-            required_version = "~> 1.17.0"
-            required_providers {
-              aws = {
-                source  = "hashicorp/aws"
-                version = "~> 6.75"
-              }
-            }
-          }
-        opentofu_override.tofu: |
-          terraform {
-            required_version = "~> 1.13.0"
-          }
-EOF
-  echo 'apiVersion: atmos/v1' >"$t/components/terraform/legacy/component.yaml"
   cat >"$t/stacks/deploy/s.yaml" <<'EOF'
 dependencies:
   tools:
@@ -139,14 +115,8 @@ expect fail command-tool-differs  'sed -i.bak "s/opa: \"1.23.3\"/opa: \"1.23.2\"
 expect fail command-tool-unpinned 'sed -i.bak "s/opa: \"1.23.3\"/opa: \"1.23.3\"\n        yq: \"4.0.0\"/" .atmos.d/commands.yaml'
 expect fail matrix-misses-floor   'sed -i.bak "s/, \"1.235.0\"//" .github/workflows/validate.yml'
 expect fail floor-raised-alone    'sed -i.bak "s/>= 1.235.0/>= 1.235.1/" atmos.yaml'
-expect fail overlay-wrong-minor   'sed -i.bak "s/~> 1.17.0/~> 1.14.0/" stacks/catalog/versions/legacy.yaml'
-expect fail overlay-wrong-aws     'sed -i.bak "s/~> 6.75/>= 6.75/" stacks/catalog/versions/legacy.yaml'
-expect fail tofu-overlay-wrong    'sed -i.bak "s/~> 1.13.0/~> 1.12.0/" stacks/catalog/versions/legacy.yaml'
-expect fail tofu-overlay-missing  'sed -i.bak "/opentofu_override.tofu/,\$d" stacks/catalog/versions/legacy.yaml'
-expect fail policy-missing        'rm stacks/catalog/versions/legacy.yaml'
 expect pass test-fixture          'owned . test/fixture "~> 6.75"'
 expect fail test-fixture-no-tofu  'owned . test/fixture "~> 6.75" && rm components/terraform/test/fixture/opentofu.tofu'
-expect fail legacy-no-manifest    'rm components/terraform/legacy/component.yaml'
 expect fail stack-wrong-engine    'sed -i.bak "s/1.13.11/1.12.3/" stacks/deploy/s.yaml'
 expect fail owned-no-versions     'rm components/terraform/aws/network/versions.tf'
 expect fail owned-no-tofu         'rm components/terraform/aws/network/opentofu.tofu'
@@ -157,7 +127,6 @@ expect fail extra-tofu-file       'echo "" > components/terraform/aws/network/ve
 expect fail providers-twice       'printf "terraform {\n  required_providers {}\n}\n" > components/terraform/aws/network/extra.tf'
 expect fail constraint-not-pessimistic 'owned . gcp/network ">= 6.75"'
 expect fail constraint-differs    'owned . azure/network "~> 6.70"'
-expect fail owned-differs-overlay 'sed -i.bak "s/~> 6.75/~> 6.80/" components/terraform/aws/network/versions.tf'
 expect fail lock-file-committed   'touch components/terraform/aws/network/.terraform.lock.hcl && git add -f components/terraform/aws/network/.terraform.lock.hcl'
 
 rm -f components/terraform/*/*/*.bak 2>/dev/null || true

@@ -83,8 +83,7 @@ settings:
 # `atmos terraform plan`/`apply` write a rich plan summary (resource badges,
 # collapsible diff) to $GITHUB_STEP_SUMMARY — no extra action needed. Auto-
 # detected from GITHUB_ACTIONS=true; enabled explicitly here so it's intentional.
-# In this catalog a plan only runs in the opt-in floci-smoke workflow, so that
-# is the job whose Summary tab shows the Atmos plan output.
+# In this catalog that's validate.yml's test-engines job, which runs the smoke.
 # https://atmos.tools/changelog/native-ci-integration
 ci:
   enabled: true
@@ -95,19 +94,10 @@ components:
   terraform:
     base_path: "components/terraform"
 
-    # Write each stack's `generate:` files on every terraform command: the
-    # legacy version policy (stacks/catalog/versions/legacy.yaml), the
-    # single-account provider (stacks/catalog/providers/single-account.yaml)
-    # and the Floci stack's awsutils provider (stacks/deploy/aws/floci.yaml).
-    # Off by default in Atmos.
-    auto_generate_files: true
-
     # Engine selection. Components are engine-agnostic — both Terraform and
     # OpenTofu are pinned in `.tool-versions` and installable by the toolchain
-    # above — but CI currently exercises Terraform only (the OpenTofu leg was
-    # dropped; see the README). This is the default binary Atmos invokes; switch
-    # it per run without editing this file
-    # via the standard env-var override:
+    # above, and CI tests both. This is the default binary Atmos invokes; switch
+    # it per run without editing this file via the standard env-var override:
     #   ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu      atmos <cmd>   # OpenTofu
     #   ATMOS_COMPONENTS_TERRAFORM_COMMAND=terraform atmos <cmd>   # Terraform
     # Consuming projects pick their own engine in their own atmos.yaml.
@@ -120,22 +110,11 @@ components:
     # Remote state (ADR 0001, D2): a stack's `backend_type` and `backend` say
     # where its state goes, and Atmos writes them into each component when
     # this is true. An adopter sets it true in its own atmos.yaml once the
-    # backend is bootstrapped (docs/bootstrap.md). It stays false here: the
-    # catalog's sandbox and test stacks keep local state, and Atmos refuses to
-    # generate a backend for a stack without `backend_type`. Only the Floci
-    # stack has a backend, and `atmos catalog smoke` turns this on for it with
+    # backend is bootstrapped (docs/bootstrap.md). It stays false here: Atmos
+    # refuses to generate a backend for a stack without `backend_type`, such as
+    # the test stack. `atmos catalog smoke` turns it on for the Floci stack with
     # ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=true.
     auto_generate_backend_file: false
-    # backend_type: s3
-    # backend:
-    #   s3:
-    #     bucket:         "<namespace>-<stage>-terraform-state"
-    #     dynamodb_table: "<namespace>-<stage>-terraform-state-lock"
-    #     key:            "terraform.tfstate"
-    #     encrypt:        true
-    #     acl:            "bucket-owner-full-control"
-    #     region:         "us-east-1"
-    #     role_arn:       null   # set for cross-account access (org scale)
 
 stacks:
   base_path: "stacks"

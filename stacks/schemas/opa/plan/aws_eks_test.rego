@@ -109,7 +109,7 @@ test_cluster_wide_access if {
 		passes(also(association(principal, "AmazonEKSClusterAdminPolicy", "cluster")))
 	}
 	one_failure(also(association("arn:aws:iam::123456789012:role/dev", "AmazonEKSViewPolicy", "cluster")), "cluster-wide")
-	passes(also(association("arn:aws:iam::123456789012:role/dev", "AmazonEKSEditPolicy", "namespace")))
+	one_failure(also(association("arn:aws:iam::123456789012:role/dev", "AmazonEKSEditPolicy", "namespace")), "declared namespace")
 	passes(also(association("arn:aws:iam::123456789012:role/node", "AmazonEKSAutoNodePolicy", "cluster")))
 
 	# An unset input is no match for an empty or unknown principal.
@@ -151,5 +151,28 @@ test_log_export if {
 	every change in [{"destination_arn": "arn:aws:logs:us-west-2:1:destination:x"}, {"filter_pattern": "ERROR"}, {"log_group_name": "/other"}] {
 		narrowed := object.union(export, {"change": object.union(export.change, {"after": object.union(export.change.after, change)})})
 		one_failure(plan([cluster({}), group, narrowed], {}), "audit_log_export")
+	}
+}
+
+test_owner_scope if {
+	owner := "arn:aws:iam::123456789012:role/red"
+	config := {"namespaces": {"red": {"owner_group": owner}}}
+	base := association(owner, "AmazonEKSEditPolicy", "namespace")
+	every names in [["red"], ["blue"], ["red", "blue"], ["*"]] {
+		after := object.union(base.change.after, {"access_scope": [{"type": "namespace", "namespaces": names}]})
+		d := plan([rc(base.address, base.type, after)], config)
+		msgs := aws_eks.deny with input as d
+		(count(msgs) == 0) == (names == ["red"])
+	}
+}
+
+test_namespace_secrets if {
+	config := {"name": "c", "namespaces": {"red": {"owner_group": "owner"}}}
+	every path in ["c/red/*", "c/blue/*", "c/*", "*"] {
+		stmt := {"Effect": "Allow", "Action": ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"], "Resource": concat("", ["arn:aws:secretsmanager:us-east-1:123456789012:secret:", path])}
+		p := rc("aws_iam_role_policy.secrets", "aws_iam_role_policy", {"policy": json.marshal({"Statement": [stmt]})})
+		d := plan([object.union(p, {"name": "secrets", "index": "red"})], config)
+		msgs := aws_eks.deny with input as d
+		(count(msgs) == 0) == (path == "c/red/*")
 	}
 }

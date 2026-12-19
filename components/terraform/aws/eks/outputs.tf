@@ -47,3 +47,8 @@ output "audit_log_group_name" {
   description = "CloudWatch log group with the control-plane logs."
   value       = aws_cloudwatch_log_group.cluster.name
 }
+
+output "namespace_secrets_role_arns" {
+  description = "IRSA role for the external-secrets service account in each workload namespace."
+  value       = { for ns, role in aws_iam_role.secrets : ns => role.arn }
+}

@@ -135,7 +135,17 @@ failing the input.
     service account (`serviceAccountRef`). The cluster component gives
     the service account a cloud identity that reads only that
     namespace's secrets: an IRSA role per namespace on AWS, limited to
-    secrets named `<cluster>/<namespace>/*`; a Key Vault per namespace on
+    secrets named `<cluster>/<namespace>/*`. On EKS set each
+    `namespaces.<name>.owner_group` to a different IAM role ARN. Each gets
+    `AmazonEKSEditPolicy` scoped to that namespace. Reserve deploy and
+    break-glass roles for cluster administration. The cluster exports
+    `namespace_secrets_role_arns` keyed by namespace. The future
+    `k8s/namespaces` component must bind each role to the
+    `external-secrets` service account in that namespace, with audience
+    `sts.amazonaws.com`. Use the default Secrets Manager encryption key
+    or arrange the required KMS decrypt permissions separately.
+
+    The equivalent isolation uses a Key Vault per namespace on
     Azure, since Key Vault roles can't be limited to a name prefix (each
     vault needs its own private endpoint and DNS record (ADR D14), and purge
     protection keeps a removed namespace's vault and its name for 90 days

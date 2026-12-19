@@ -91,7 +91,7 @@ components:
       metadata:
         component: test/adopter-roles
       vars:
-        role_names: [ci-deploy, break-glass]
+        role_names: [ci-deploy, break-glass, ci-owner]
 
     # In the network's region. Floci only mocks the cluster (its EKS mock,
     # catalog/emulator/aws.yaml): AWS's API without a Kubernetes API behind it.
@@ -102,5 +102,8 @@ components:
       vars:
         name: acme-ci-use1-floci
         deploy_principal_arn: arn:aws:iam::000000000000:role/ci-deploy
+        namespaces:
+          demo:
+            owner_group: arn:aws:iam::000000000000:role/ci-owner
         break_glass_group: arn:aws:iam::000000000000:role/break-glass
         api_client_cidrs: [10.60.0.0/24]

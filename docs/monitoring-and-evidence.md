@@ -29,6 +29,16 @@ The key-deletion alert comes from the key service's audit events: an
 EventBridge rule on AWS, a log alert on Key Vault's audit logs on Azure,
 and a log-based alert on GCP.
 
+For EKS, set `alert_destination` to a standard SNS topic ARN in the
+cluster region. Enable a CloudTrail trail recording KMS write management
+events and allow `events.amazonaws.com` to publish to the topic. Confirm
+its subscriptions and test delivery. The `<cluster>-kms` rule forwards
+`ScheduleKeyDeletion` and `DisableKey` events for all keys in that account
+and region, including keys created outside EKS. Clusters sharing a topic
+can generate duplicate alerts. Cover other regions separately. Leaving
+the destination empty omits the rule and target on stacks where policy
+allows this.
+
 ## Threat detection and image scanning
 
 - **Threat detection:** GuardDuty Runtime Monitoring (which supports EKS

@@ -244,3 +244,51 @@ exported(c, destination) if {
 	rc.change.after.destination_arn == destination
 	rc.change.after.filter_pattern == ""
 }
+
+# METADATA
+# title: Each EKS namespace grants edit only to its declared owner
+# custom:
+#   controls: [CC6.3, namespace-access]
+#   clouds: [aws]
+deny contains msg if {
+	some rc in kept
+	rc.type == "aws_eks_access_policy_association"
+	scope := block(rc.change.after, "access_scope")
+	scope.type == "namespace"
+	not owned_scope(rc.change.after, scope)
+	msg := sprintf("%s: grant edit to the owner of exactly one declared namespace (D6)", [rc.address])
+}
+
+owned_scope(after, scope) if {
+	[ns] := scope.namespaces
+	regex.match("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", ns)
+	variable("namespaces")[ns].owner_group == after.principal_arn
+	not cluster_wide_allowed(after)
+	endswith(after.policy_arn, "/AmazonEKSEditPolicy")
+}
+
+# METADATA
+# title: EKS secrets roles read only their own namespace prefix
+# custom:
+#   controls: [CC6.3, namespace-access]
+#   clouds: [aws]
+deny contains msg if {
+	some rc in kept
+	rc.type == "aws_iam_role_policy"
+	rc.name == "secrets"
+	input.component == "aws/eks"
+	not isolated_secrets(rc)
+	msg := sprintf("%s: limit Secrets Manager reads to the cluster and namespace prefix (D6)", [rc.address])
+}
+
+isolated_secrets(rc) if {
+	ns := rc.index
+	ns in object.keys(variable("namespaces"))
+	policy := json.unmarshal(rc.change.after.policy)
+	[stmt] := policy.Statement
+	stmt.Effect == "Allow"
+	{a | some a in stmt.Action} == {"secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"}
+	regex.match("^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:", stmt.Resource)
+	split(stmt.Resource, ":")[6] == sprintf("%s/%s/*", [variable("name"), ns])
+	count(split(stmt.Resource, ":")) == 7
+}

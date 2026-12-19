@@ -31,15 +31,32 @@ and a log-based alert on GCP.
 
 For EKS, set `alert_destination` to a standard SNS topic ARN in the
 cluster region. Enable a CloudTrail trail recording KMS write management
-events and allow `events.amazonaws.com` to publish to the topic. If the topic
-uses a customer-managed KMS key, its key policy must also allow
-`events.amazonaws.com` to use `kms:Decrypt` and `kms:GenerateDataKey`.
-Confirm its subscriptions and test delivery. The `<cluster>-kms` rule forwards
+events and allow `events.amazonaws.com` to publish to the topic.
+For an encrypted topic, use a customer-managed KMS key. The AWS-managed
+key `alias/aws/sns` cannot support this EventBridge target because you
+cannot edit its policy to grant EventBridge access. In the customer-managed
+key policy, allow `events.amazonaws.com` to use `kms:Decrypt` and
+`kms:GenerateDataKey`. Confirm subscriptions and test delivery.
+
+The `<cluster>-kms` rule forwards
 `ScheduleKeyDeletion` and `DisableKey` events for all keys in that account
 and region, including keys created outside EKS. Clusters sharing a topic
 can generate duplicate alerts. Cover other regions separately. Leaving
 the destination empty omits the rule and target on stacks where policy
 allows this.
+
+**Protect the alert path.** Disabling the topic key or scheduling its
+deletion can silence the alert about that very change. Configure a
+separate EventBridge rule for both events on the topic key. Route it
+to an independently monitored destination, such as a second SNS topic
+encrypted with a different key. Test both paths independently.
+
+If delivery stops, have the key administrator investigate the change.
+For an unintended deletion still in the waiting period, cancel deletion
+first. Cancellation leaves the key disabled. Re-enable the key once safe.
+If the key is gone, configure a replacement customer-managed key with
+the permissions above. Send a test event through EventBridge, confirm
+receipt and check CloudTrail for key changes missed during the outage.
 
 ## Threat detection and image scanning
 

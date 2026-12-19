@@ -3,7 +3,7 @@ package ci.stacks_test
 import data.ci.stacks
 import rego.v1
 
-wiring := {"schema_type": "opa", "schema_path": "stack/main.rego", "module_paths": ["stack/rules"]}
+wiring := {"schema_type": "opa", "schema_path": "stack/main.rego", "module_paths": ["stack/rules", "../../../compliance/k8s-support.yaml"]}
 
 doc(config) := {"s": {"components": {"terraform": {"c": config}}}}
 
@@ -12,7 +12,7 @@ component(change) := {"vars": {}, "settings": {"validation": {"catalog-policy": 
 test_wired_passes if count(stacks.deny) == 0 with input as doc(component({}))
 
 test_unwired_fails if {
-	every config in [{"vars": {}}, component({"disabled": true}), component({"schema_path": "x.rego"}), component({"schema_type": "jsonschema"}), component({"module_paths": []})] {
+	every config in [{"vars": {}}, component({"disabled": true}), component({"schema_path": "x.rego"}), component({"schema_type": "jsonschema"}), component({"module_paths": []}), component({"module_paths": ["stack/rules"]})] {
 		count(stacks.deny) == 1 with input as doc(config)
 	}
 }

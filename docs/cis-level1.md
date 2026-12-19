@@ -138,7 +138,9 @@ The section numbers are those the three benchmarks share.
   an EKS access entry scoped to the namespace, an Azure RBAC role
   assignment at the namespace's scope, or a RoleBinding to the Google Group
   on GKE. Each cluster also takes one break-glass group (`cluster-admin`),
-  and an alert on the audit log fires whenever it is used. Membership of
+  and an alert on the audit log fires whenever it is used. On EKS the deploy
+  pipeline's role (`deploy_principal_arn`) is the only other principal with
+  cluster-wide access, since it installs the cluster's own components. Membership of
   the groups is the adopter's, and access reviews are an adopter process
   (SOC 2 CC6.2, CC6.3).
 - **Reaching a private API.** The endpoint is always private (ADR D14), so

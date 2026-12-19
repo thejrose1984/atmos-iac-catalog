@@ -10,5 +10,5 @@ settings:
     catalog-policy:
       schema_type: opa
       schema_path: stack/main.rego
-      module_paths: [stack/rules]
+      module_paths: [stack/rules, ../../../compliance/k8s-support.yaml]
       description: Catalog stack policy (ADR 0001, D6)

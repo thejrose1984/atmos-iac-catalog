@@ -376,6 +376,7 @@ run "long_name_refused" {
 run "isolated_namespaces" {
   command = apply
   variables {
+    namespace_secrets_role_names = { "red" = "acme-ci-red-eso", "blue" = "acme-ci-blue-eso" }
     namespaces = {
       red  = { owner_group = "arn:aws:iam::123456789012:role/red" }
       blue = { owner_group = "arn:aws:iam::123456789012:role/blue" }
@@ -396,6 +397,7 @@ run "isolated_namespaces" {
 
   assert {
     condition = length(output.namespace_secrets_role_arns) == 2 && alltrue([for ns, role in aws_iam_role.secrets :
+      role.name == var.namespace_secrets_role_names[ns] &&
       jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals == {
         "oidc.eks.us-east-1.amazonaws.com/id/MOCK:sub" = "system:serviceaccount:${ns}:external-secrets"
         "oidc.eks.us-east-1.amazonaws.com/id/MOCK:aud" = "sts.amazonaws.com"
@@ -416,7 +418,8 @@ run "isolated_namespaces" {
 run "admin_owner_refused" {
   command = plan
   variables {
-    namespaces = { red = { owner_group = "arn:aws:iam::123456789012:role/deploy" } }
+    namespace_secrets_role_names = { "red" = "acme-ci-red-eso" }
+    namespaces                   = { red = { owner_group = "arn:aws:iam::123456789012:role/deploy" } }
   }
   expect_failures = [aws_eks_access_entry.owner["red"]]
 }
@@ -424,7 +427,8 @@ run "admin_owner_refused" {
 run "wildcard_namespace_refused" {
   command = plan
   variables {
-    namespaces = { "red*" = { owner_group = "arn:aws:iam::123456789012:role/red" } }
+    namespace_secrets_role_names = { "red*" = "acme-ci-red-eso" }
+    namespaces                   = { "red*" = { owner_group = "arn:aws:iam::123456789012:role/red" } }
   }
   expect_failures = [aws_eks_access_entry.owner["red*"]]
 }
@@ -440,6 +444,7 @@ run "invalid_topic_refused" {
 run "duplicate_owner_refused" {
   command = plan
   variables {
+    namespace_secrets_role_names = { "red" = "acme-ci-red-eso", "blue" = "acme-ci-blue-eso" }
     namespaces = {
       red  = { owner_group = "arn:aws:iam::123456789012:role/red" }
       blue = { owner_group = "arn:aws:iam::123456789012:role/red" }
@@ -451,7 +456,37 @@ run "duplicate_owner_refused" {
 run "system_namespace_refused" {
   command = plan
   variables {
-    namespaces = { kube-system = { owner_group = "arn:aws:iam::123456789012:role/red" } }
+    namespace_secrets_role_names = { "kube-system" = "acme-ci-kube-system-eso" }
+    namespaces                   = { kube-system = { owner_group = "arn:aws:iam::123456789012:role/red" } }
   }
   expect_failures = [aws_eks_access_entry.owner["kube-system"]]
+}
+
+run "missing_role_name" {
+  command = plan
+  variables {
+    namespaces = { red = { owner_group = "arn:aws:iam::123456789012:role/red" } }
+  }
+  expect_failures = [var.namespace_secrets_role_names]
+}
+
+run "duplicate_role_names" {
+  command = plan
+  variables {
+    namespaces = {
+      red  = { owner_group = "arn:aws:iam::123456789012:role/red" }
+      blue = { owner_group = "arn:aws:iam::123456789012:role/blue" }
+    }
+    namespace_secrets_role_names = { red = "same", blue = "Same" }
+  }
+  expect_failures = [var.namespace_secrets_role_names]
+}
+
+run "long_role_name" {
+  command = plan
+  variables {
+    namespaces                   = { red = { owner_group = "arn:aws:iam::123456789012:role/red" } }
+    namespace_secrets_role_names = { red = format("%065d", 1) }
+  }
+  expect_failures = [var.namespace_secrets_role_names]
 }

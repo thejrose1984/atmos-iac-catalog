@@ -166,13 +166,48 @@ test_owner_scope if {
 	}
 }
 
+namespace_plan(resources) := object.union(base, {"plan": {"prior_state": {"values": {"root_module": {"resources": [
+	{"address": "data.aws_partition.current", "values": {"partition": "aws"}},
+	{"address": "data.aws_region.current", "values": {"region": "us-east-1"}},
+	{"address": "data.aws_caller_identity.current", "values": {"account_id": "123456789012"}},
+]}}}}}) if {
+	base := plan(resources, {"name": "c", "namespaces": {"red": {"owner_group": "owner"}}, "namespace_secrets_role_names": {"red": "red-eso"}})
+}
+
+secret_rc(kind, after) := object.union(rc(sprintf("%s.secrets", [kind]), kind, after), {"name": "secrets", "index": "red"})
+
 test_namespace_secrets if {
-	config := {"name": "c", "namespaces": {"red": {"owner_group": "owner"}}}
-	every path in ["c/red/*", "c/blue/*", "c/*", "*"] {
-		stmt := {"Effect": "Allow", "Action": ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"], "Resource": concat("", ["arn:aws:secretsmanager:us-east-1:123456789012:secret:", path])}
-		p := rc("aws_iam_role_policy.secrets", "aws_iam_role_policy", {"policy": json.marshal({"Statement": [stmt]})})
-		d := plan([object.union(p, {"name": "secrets", "index": "red"})], config)
-		msgs := aws_eks.deny with input as d
-		(count(msgs) == 0) == (path == "c/red/*")
+	arn := "arn:aws:secretsmanager:us-east-1:123456789012:secret:c/red/*"
+	good := {"Effect": "Allow", "Action": ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"], "Resource": arn}
+	every change in [{}, {"Resource": replace(arn, "red", "blue")}, {"Resource": replace(arn, "red/", "")}, {"Resource": "*"}, {"Resource": replace(arn, "us-east-1", "us-west-2")}, {"Resource": replace(arn, "123456789012", "210987654321")}, {"Action": ["secretsmanager:*"]}] {
+		p := secret_rc("aws_iam_role_policy", {"role": "red-eso", "policy": json.marshal({"Statement": [object.union(good, change)]})})
+		msgs := aws_eks.deny with input as namespace_plan([p])
+		(count(msgs) == 0) == (change == {})
 	}
+}
+
+test_namespace_trust if {
+	issuer := "oidc.eks.us-east-1.amazonaws.com/id/TEST"
+	arn := concat("", ["arn:aws:iam::123456789012:oidc-provider/", issuer])
+	c := cluster({"identity": [{"oidc": [{"issuer": concat("", ["https://", issuer])}]}]})
+	provider := rc("aws_iam_openid_connect_provider.cluster", "aws_iam_openid_connect_provider", {"arn": arn})
+	good := {"Effect": "Allow", "Principal": {"Federated": arn}, "Action": "sts:AssumeRoleWithWebIdentity", "Condition": {"StringEquals": {
+		"oidc.eks.us-east-1.amazonaws.com/id/TEST:aud": "sts.amazonaws.com",
+		"oidc.eks.us-east-1.amazonaws.com/id/TEST:sub": "system:serviceaccount:red:external-secrets",
+	}}}
+	doc := json.marshal({"Statement": [good]})
+	every policy in [doc, replace(doc, ":red:", ":blue:"), replace(doc, "sts.amazonaws.com", "*"), replace(doc, "StringEquals", "StringLike"), replace(doc, "provider/oidc", "provider/other"), json.marshal({"Statement": [good, good]})] {
+		role := secret_rc("aws_iam_role", {"name": "red-eso", "assume_role_policy": policy})
+		msgs := aws_eks.deny with input as namespace_plan([c, group, export, provider, role])
+		(count(msgs) == 0) == (policy == doc)
+	}
+}
+
+test_defer_trust_only_for_new_provider if {
+	role := object.union(secret_rc("aws_iam_role", {}), {"change": {"after_unknown": {"assume_role_policy": true}}})
+	provider := object.union(rc("aws_iam_openid_connect_provider.cluster", "aws_iam_openid_connect_provider", {}), {"change": {"after_unknown": {"arn": true}}})
+	passes(namespace_plan([role, provider]))
+	one_failure(namespace_plan([role]), "IRSA trust")
+	existing := object.union(role, {"change": {"actions": ["no-op"]}})
+	one_failure(namespace_plan([existing, provider]), "IRSA trust")
 }

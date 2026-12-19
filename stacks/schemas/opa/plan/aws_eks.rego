@@ -288,7 +288,69 @@ isolated_secrets(rc) if {
 	[stmt] := policy.Statement
 	stmt.Effect == "Allow"
 	{a | some a in stmt.Action} == {"secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"}
-	regex.match("^arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:", stmt.Resource)
-	split(stmt.Resource, ":")[6] == sprintf("%s/%s/*", [variable("name"), ns])
-	count(split(stmt.Resource, ":")) == 7
+	is_array(stmt.Action)
+	rc.change.after.role == variable("namespace_secrets_role_names")[ns]
+	stmt.Resource == sprintf("arn:%s:secretsmanager:%s:%s:secret:%s/%s/*", [
+		current("aws_partition").partition,
+		current("aws_region").region,
+		current("aws_caller_identity").account_id,
+		variable("name"), ns,
+	])
+}
+
+# Compare with the provider's data sources, independently of the policy ARN.
+current(kind) := values if {
+	# Terraform records refreshed data sources in prior_state.
+	[values] := [r.values |
+		some r in input.plan.prior_state.values.root_module.resources
+		r.address == sprintf("data.%s.current", [kind])
+	]
+}
+
+# METADATA
+# title: Only the namespace SecretStore service account may assume its EKS role
+# custom:
+#   controls: [CC6.3, namespace-access]
+#   clouds: [aws]
+deny contains msg if some msg in trust_violations
+
+trust_violations contains msg if {
+	input.component == "aws/eks"
+	some rc in kept
+	rc.type == "aws_iam_role"
+	rc.name == "secrets"
+	not valid_trust(rc)
+	msg := sprintf("%s: restrict IRSA trust to this cluster and namespace's external-secrets service account (D6)", [rc.address])
+}
+
+# The cluster issuer and the OIDC provider ARN are computed at creation.
+# The smoke test evaluates the resolved trust document after apply.
+valid_trust(rc) if {
+	"create" in rc.change.actions
+	rc.change.after_unknown.assume_role_policy == true
+	not rc.change.after.assume_role_policy
+	some provider in kept
+	provider.address == "aws_iam_openid_connect_provider.cluster"
+	provider.change.after_unknown.arn == true
+}
+
+valid_trust(rc) if {
+	ns := rc.index
+	ns in object.keys(variable("namespaces"))
+	rc.change.after.name == variable("namespace_secrets_role_names")[ns]
+	some c in clusters
+	c.address == "aws_eks_cluster.this"
+	issuer := trim_prefix(c.change.after.identity[0].oidc[0].issuer, "https://")
+	arn := sprintf("arn:%s:iam::%s:oidc-provider/%s", [current("aws_partition").partition, current("aws_caller_identity").account_id, issuer])
+	some provider in kept
+	provider.address == "aws_iam_openid_connect_provider.cluster"
+	provider.change.after.arn == arn
+	[stmt] := json.unmarshal(rc.change.after.assume_role_policy).Statement
+	stmt.Effect == "Allow"
+	stmt.Action == "sts:AssumeRoleWithWebIdentity"
+	stmt.Principal == {"Federated": arn}
+	stmt.Condition == {"StringEquals": {
+		sprintf("%s:aud", [issuer]): "sts.amazonaws.com",
+		sprintf("%s:sub", [issuer]): sprintf("system:serviceaccount:%s:external-secrets", [ns]),
+	}}
 }

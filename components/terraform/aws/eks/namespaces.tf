@@ -43,7 +43,7 @@ resource "aws_eks_access_policy_association" "owner" {
 resource "aws_iam_role" "secrets" {
   for_each = var.namespaces
 
-  name = "eso-${substr(sha256(jsonencode([var.name, data.aws_region.current.region, each.key])), 0, 32)}"
+  name = lookup(var.namespace_secrets_role_names, each.key, null)
   tags = var.tags
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

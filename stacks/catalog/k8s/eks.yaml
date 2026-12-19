@@ -24,4 +24,6 @@ components:
         components:
           - name: aws/network
       vars:
+        # Set a distinct account-wide IAM role name per workload namespace.
+        namespace_secrets_role_names: {}
         subnet_ids: !terraform.state aws/network node_subnet_ids

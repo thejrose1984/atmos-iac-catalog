@@ -160,6 +160,9 @@ case "${1:-}" in
       deny "plan policy: $2" '{m | some m in data.plan[_].deny}' "$rego/plan" <<<"$input"
     else
       deny "second plan: $2" data.ci.drift.deny "$rego/ci/drift.rego" <<<"$input"
+      if [[ "$2" == aws/eks ]]; then
+        deny "resolved EKS trust" data.plan.aws_eks.trust_violations "$rego/plan" <<<"$input"
+      fi
     fi
     ;;
   *)

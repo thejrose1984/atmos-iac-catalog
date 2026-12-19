@@ -31,8 +31,10 @@ and a log-based alert on GCP.
 
 For EKS, set `alert_destination` to a standard SNS topic ARN in the
 cluster region. Enable a CloudTrail trail recording KMS write management
-events and allow `events.amazonaws.com` to publish to the topic. Confirm
-its subscriptions and test delivery. The `<cluster>-kms` rule forwards
+events and allow `events.amazonaws.com` to publish to the topic. If the topic
+uses a customer-managed KMS key, its key policy must also allow
+`events.amazonaws.com` to use `kms:Decrypt` and `kms:GenerateDataKey`.
+Confirm its subscriptions and test delivery. The `<cluster>-kms` rule forwards
 `ScheduleKeyDeletion` and `DisableKey` events for all keys in that account
 and region, including keys created outside EKS. Clusters sharing a topic
 can generate duplicate alerts. Cover other regions separately. Leaving

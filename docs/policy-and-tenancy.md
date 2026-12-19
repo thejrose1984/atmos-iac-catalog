@@ -138,7 +138,12 @@ failing the input.
     secrets named `<cluster>/<namespace>/*`. On EKS set each
     `namespaces.<name>.owner_group` to a different IAM role ARN. Each gets
     `AmazonEKSEditPolicy` scoped to that namespace. Reserve deploy and
-    break-glass roles for cluster administration. The cluster exports
+    break-glass roles for cluster administration. In the Atmos stack,
+    set `namespace_secrets_role_names` with the same namespace keys.
+    Use distinct IAM role names of at most 64 characters, unique across
+    the account (including clusters in other regions). For example, set
+    `namespace_secrets_role_names: {red: acme-west-prod-red-eso}`.
+    The cluster exports
     `namespace_secrets_role_arns` keyed by namespace. The future
     `k8s/namespaces` component must bind each role to the
     `external-secrets` service account in that namespace, with audience

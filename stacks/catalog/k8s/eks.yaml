@@ -1,0 +1,27 @@
+# Catalog: aws/eks (ADR 0001, D2, D3, D13, D14, D17). A private EKS Auto Mode
+# cluster in the aws/network of the same stack. Deploy that first. The cluster
+# has no nodes until k8s/eks-auto-mode creates its node pools.
+#
+# A deploy stack imports this and sets:
+#   name:                 the cluster's name, and its resources' prefix
+#   deploy_principal_arn: the IAM role of the pipeline that deploys to it
+#
+# and, where it applies:
+#   break_glass_group:    an IAM role ARN on AWS, not a group name: the role
+#                         people assume in an emergency
+#   api_client_cidrs:     private ranges the pipeline, bastion or VPN come from
+#   audit_log_export:     a CloudWatch Logs destination in another account
+import:
+  - catalog/k8s/baseline
+
+components:
+  terraform:
+    aws/eks:
+      metadata:
+        component: aws/eks
+        inherits: [k8s-cluster/defaults]
+      dependencies:
+        components:
+          - name: aws/network
+      vars:
+        subnet_ids: !terraform.state aws/network node_subnet_ids

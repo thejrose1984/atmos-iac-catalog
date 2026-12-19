@@ -138,6 +138,12 @@ commands:
           - name: aws-network-lint
             type: atmos
             command: terraform lint aws/network -s ci-use1-test
+          - name: aws-eks-test
+            type: atmos
+            command: terraform test aws/eks -s ci-use1-test
+          - name: aws-eks-lint
+            type: atmos
+            command: terraform lint aws/eks -s ci-use1-test
           - name: plan-policy
             type: script
             interpreter: starlark

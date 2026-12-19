@@ -10,8 +10,8 @@ tests only.
 It's mid-migration (ADR 0001, D2). **Catalog-owned components**
 (`components/terraform/<cloud>/<name>/`) are code written in this repo against
 provider resources, with OPA policy for SOC 2 and an optional CIS Level 1
-layer. The first, `aws/tfstate-backend`, is in place; the network, cluster
-and Kubernetes components follow. **Legacy components** (Cloud Posse modules)
+layer. `aws/tfstate-backend` and `aws/network` are in place; the cluster and
+Kubernetes components follow. **Legacy components** (Cloud Posse modules)
 are vendored [just in time](docs/vendoring.md) into git-ignored files, frozen
 at their current tags until they're replaced or retired.
 
@@ -21,9 +21,9 @@ at the latest stable releases and checked in CI — see
 [`docs/versions.md`](docs/versions.md) and
 [ADR 0001](docs/adr/0001-multi-cloud-secure-kubernetes.md).
 
-> **Status: actively developed.** Remote state (`aws/tfstate-backend`) and the
-> policy layer are in place; the AWS network and EKS components are next (ADR
-> 0001's implementation plan). The legacy foundational layer and a
+> **Status: actively developed.** Remote state (`aws/tfstate-backend`), the AWS
+> network (`aws/network`) and the policy layer are in place; the EKS components
+> are next (ADR 0001's implementation plan). The legacy foundational layer and a
 > single-account **[sandbox on-ramp](docs/sandbox.md)** still work. **Pin to the
 > latest tag** ([Releases](https://github.com/thejrose1984/atmos-iac-catalog/releases)
 > · [CHANGELOG](CHANGELOG.md)).
@@ -110,7 +110,7 @@ either by forking this repo or by vendoring them by tag
 ## Next steps
 
 ADR 0001's [implementation plan](docs/adr/0001-multi-cloud-secure-kubernetes.md#implementation-plan-one-pr-each)
-lists them in order. Next: `aws/network`, then the `aws/eks` Auto Mode
+lists them in order. Next: the `aws/eks` Auto Mode
 cluster and its `k8s/eks-auto-mode` settings, then GCP and Azure.
 
 ## Versioning

@@ -132,6 +132,12 @@ commands:
           - name: aws-tfstate-backend-lint
             type: atmos
             command: terraform lint aws/tfstate-backend -s ci-use1-test
+          - name: aws-network-test
+            type: atmos
+            command: terraform test aws/network -s ci-use1-test
+          - name: aws-network-lint
+            type: atmos
+            command: terraform lint aws/network -s ci-use1-test
           - name: plan-policy
             type: script
             interpreter: starlark
@@ -142,7 +148,7 @@ commands:
               ])
 
       - name: smoke
-        description: "Start Floci; bootstrap aws/tfstate-backend (plan policy, apply with local state, move its state into its bucket, a second plan with no changes); plan legacy components with their state in it; stop Floci (no AWS account)"
+        description: "Start Floci; bootstrap aws/tfstate-backend (plan policy, apply with local state, move its state into its bucket, a second plan with no changes); plan, check and apply the other catalog-owned components the same way; plan legacy components; stop Floci (no AWS account)"
         flags:
           - name: components
             description: Comma-separated components to plan
@@ -158,6 +164,8 @@ commands:
             script: |
               stack = "ci-use1-floci"
               backend = "aws/tfstate-backend"
+              # The other catalog-owned components, in deploy order.
+              owned = ["aws/network"]
               names = [n.strip() for n in ctx.flags["components"].split(",") if n.strip()]
               tmp = exec.run(["mktemp", "-d"], output = "capture").stdout.strip()
 
@@ -165,9 +173,20 @@ commands:
               # backend's own first plan and apply have nowhere else to keep state.
               s3 = ["env", "ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=true"]
 
-              def planfile(name):
-                  return ["atmos", "terraform", "generate", "planfile", backend, "-s", stack,
+              def planfile(component, name):
+                  return ["atmos", "terraform", "generate", "planfile", component, "-s", stack,
                           "--format", "json", "--file", tmp + "/" + name + ".json"]
+
+              # Plan, check the plan, apply it, and plan again: no changes (D7).
+              def deploy(component):
+                  apply = ["atmos", "terraform", "apply", component, "-s", stack, "--", "-input=false", "-auto-approve"]
+                  return [
+                      ("plan " + component, s3 + planfile(component, "plan")),
+                      ("plan policy " + component, ["./scripts/policy.sh", "plan", component, tmp + "/plan.json"]),
+                      ("apply " + component, s3 + apply),
+                      ("second plan " + component, s3 + planfile(component, "replan")),
+                      ("second plan has no changes " + component, ["./scripts/policy.sh", "replan", component, tmp + "/replan.json"]),
+                  ]
 
               # The bootstrap (D2, docs/bootstrap.md), then every other component
               # keeps its state in the bucket (D7). Each step needs the one before.
@@ -177,22 +196,23 @@ commands:
                    ["rm", "-rf", "components/terraform/aws/tfstate-backend/backend.tf.json",
                     "components/terraform/aws/tfstate-backend/.terraform",
                     "components/terraform/aws/tfstate-backend/terraform.tfstate.d"]),
-                  ("plan " + backend, planfile("plan")),
+                  ("plan " + backend, planfile(backend, "plan")),
                   ("plan policy " + backend, ["./scripts/policy.sh", "plan", backend, tmp + "/plan.json"]),
                   ("apply " + backend, ["atmos", "terraform", "apply", backend, "-s", stack, "--", "-input=false", "-auto-approve"]),
                   # -reconfigure (atmos.yaml) would drop the local state instead of moving it.
                   ("move state into the bucket " + backend,
                    s3 + ["ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false", "atmos", "terraform", "init", backend, "-s", stack,
                          "--", "-migrate-state", "-force-copy", "-input=false"]),
-                  ("second plan " + backend, s3 + planfile("replan")),
+                  ("second plan " + backend, s3 + planfile(backend, "replan")),
                   ("second plan has no changes " + backend, ["./scripts/policy.sh", "replan", backend, tmp + "/replan.json"]),
               ]
+              steps = bootstrap + [step for c in owned for step in deploy(c)]
               up = exec.run(["atmos", "emulator", "up", "aws", "-s", stack], check = False)
               failed = []
               if up.exit_code != 0:
                   failed.append("emulator up")
               else:
-                  for label, cmd in bootstrap:
+                  for label, cmd in steps:
                       if exec.run(cmd, check = False).exit_code != 0:
                           failed.append(label)
                           break

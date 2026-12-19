@@ -1,0 +1,22 @@
+# Catalog: aws/network (ADR 0001, D2, D11, D14; docs/networking.md). A private
+# network for AWS: node and endpoint subnets in each zone, one NAT gateway per
+# zone, private access to AWS services, and flow logs in an encrypted bucket.
+#
+# A deploy stack imports this and sets:
+#   name:                  the VPC's name, and its resources' prefix
+#   vpc_cidr:              a private /16 to /19 from the adopter's address plan
+#   flow_logs.bucket_name: the flow logs' bucket, globally unique
+#
+# and, where it applies:
+#   flow_logs.break_glass_principals: who may read the logs from outside the VPC
+#   egress.next_hop:       the adopter's transit gateway or firewall, not NAT
+components:
+  terraform:
+    aws/network:
+      metadata:
+        component: aws/network
+      vars:
+        zone_count: 3 # D11: survive the loss of a zone
+        kms_rotation_days: 365 # D17
+        flow_logs:
+          retention_days: 365

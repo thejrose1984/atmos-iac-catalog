@@ -18,7 +18,7 @@ The repo is mid-migration (ADR 0001, D2):
   and helmfile components in `components/helmfile/k8s/<name>/`) are committed
   code, written in this repo against provider resources. This is
   the target model; the plan builds them one step at a time (`aws/tfstate-backend`
-  exists, `aws/network`, `aws/eks`, `k8s/eks-auto-mode` and the Azure and GCP
+  and `aws/network` exist, `aws/eks`, `k8s/eks-auto-mode` and the Azure and GCP
   ones follow).
 - **Legacy components** (`components/terraform/<name>/`: `tfstate-backend`,
   `vpc`, `vpc-flow-logs-bucket`, `organization`, `organizational-unit`,
@@ -79,7 +79,7 @@ atmos catalog lint            # version-policy + cluster-interface lints, and ev
 atmos catalog policy          # OPA tests, workflow rule, stack policy, exceptions, controls, CIS, matrix
 atmos catalog matrix          # regenerate docs/compliance.md after changing a rule or control
 atmos catalog test            # mocked tests + fixtures: terraform test + lint, plan policy (no cloud)
-atmos catalog smoke           # Floci up, bootstrap aws/tfstate-backend, plan legacy components, Floci down
+atmos catalog smoke           # Floci up, bootstrap aws/tfstate-backend, apply aws/network, plan legacy components, Floci down
 atmos catalog govcheck        # EXECUTE the legacy override merge on both engines (network)
 atmos catalog scan            # Trivy: pinned images and catalog-owned HCL (network)
 atmos catalog drift           # is any pin behind latest? (network)

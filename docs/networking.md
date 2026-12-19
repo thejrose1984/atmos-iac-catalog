@@ -40,10 +40,23 @@ endpoint on AWS, a user-defined route on Azure, a route to an internal load
 balancer on GCP. With a next hop set, the private endpoints below still
 carry the cloud services' traffic.
 
+On AWS (`aws/network`), a next hop is one of two things, and either way the
+component creates no NAT gateway, internet gateway or public address:
+
+- `transit_gateway_id`: the component attaches the VPC to it, through the
+  endpoint subnets. If the gateway belongs to another account and doesn't
+  accept attachments automatically, the first apply stops at the routes;
+  accept the attachment and apply again. The return route to this VPC is the
+  adopter's.
+- `vpc_endpoint_ids`: a Network Firewall or Gateway Load Balancer endpoint in
+  this VPC for each zone, by zone name. The endpoints need the VPC to exist, so
+  they're set on a second apply. The firewall's own way out is the adopter's.
+
 ## Private access to cloud services
 
 AWS VPC endpoints (ECR, S3, KMS, CloudWatch Logs, STS), Azure Private
-Endpoints (ACR, Key Vault, Storage) and GCP Private Google Access.
+Endpoints (ACR, Key Vault, Storage) and GCP Private Google Access. On AWS,
+`additional_interface_endpoints` adds others, such as `secretsmanager`.
 
 ## Addressing and subnets
 
@@ -51,6 +64,19 @@ Endpoints (ACR, Key Vault, Storage) and GCP Private Google Access.
   for pods (or use prefix delegation). AKS uses Azure CNI Overlay and GKE
   uses VPC-native secondary ranges, which keep pod addresses out of the
   subnet.
+- `aws/network` takes a private `vpc_cidr` from /16 to /19 and cuts it into
+  eighths, so adding a zone never moves another zone's subnets:
+
+  | Part | Use | In 10.20.0.0/16 |
+  |---|---|---|
+  | eighths 0-5 | node subnets, one per zone | /19 each, from 10.20.0.0/19 |
+  | eighth 6 | free | 10.20.192.0/19 |
+  | eighth 7, its eighths 0-5 | endpoint subnets, one per zone | /22 each, from 10.20.224.0/22 |
+  | eighth 7, its last eighth | NAT subnets, one per zone | /25 each, from 10.20.252.0/25 |
+
+  It uses the region's first `zone_count` zones by name, leaving out the three
+  where EKS can't place a cluster (`use1-az3`, `usw1-az2` and `cac1-az3`; AWS's
+  documentation, checked 2026-12-18).
 - Subnets carry what each cloud's load-balancer integration needs (on AWS,
   the `kubernetes.io/role/internal-elb` tag), so internal load balancers
   span every zone. No subnet carries the `kubernetes.io/role/elb` tag that
@@ -108,7 +134,12 @@ S3 Block Public Access on every bucket, no `allUsers` or
   that write to the bucket (flow logs, CloudTrail), the replication role and
   the break-glass role are exempt; S3 replication calls come from outside
   any VPC. The state bucket gets the policy on a second apply, once
-  `aws/network` exists (ADR D14).
+  `aws/network` exists (ADR D14). On the other buckets the policy covers
+  objects (get, put, delete), not the bucket's settings, which IAM still
+  guards: `aws/network` creates the endpoint itself, so whoever applies it
+  first has none to come through, and a deny on every action would lock them
+  out of the bucket. Athena queries on the flow logs must be started through a
+  VPC endpoint too; the console, from outside, is refused.
 - **Azure:** storage accounts and Key Vaults turn public network access off
   and use private endpoints.
 - **GCP:** GCS is reachable with credentials only, because restricting it

@@ -52,6 +52,7 @@ compliant, and an adopter's auditor judges the mapping.
 | `change-control` | CI has least privilege, pinned actions and no path to a real cloud or a merge | CC8.1 |  | ci | ci | ci |  |
 | `compliance-evidence` | Policy results kept in write-once storage | CC7.1, CC8.1 |  | — | — | — | evidence job and command (PR 6) |
 | `zone-redundancy` | Nodes and NAT survive the loss of a zone | A1.2, CC9.1 |  | stack, plan | stack | stack | plan rules (PRs 3-5) |
+| `address-plan` | Networks have their own address ranges, so regions and clouds can be connected | A1.2 |  | ci | — | — | the Azure and GCP networks' ranges (PRs 4-5) |
 | `deletion-protection` | Clusters and keys can't be deleted by accident | A1.2 |  | stack | stack | stack | plan rules (PRs 3-5) |
 | `workload-quotas` | Each namespace has a quota and limit range | A1.1 |  | — | — | — | runtime rules (PR 6) |
 | `backups` | Protected, replicated backups | A1.2, CC9.1 |  | stack | stack | stack | stack and plan rules (PR 8) |
@@ -68,7 +69,7 @@ not listed are entirely the adopter's.
 | Criterion | Subject | Scope | Controls |
 |---|---|---|---|
 | A1.1 | Capacity | shared | `workload-quotas` |
-| A1.2 | Backup and recovery infrastructure | catalog | `key-recovery`, `state-protection`, `zone-redundancy`, `deletion-protection`, `backups` |
+| A1.2 | Backup and recovery infrastructure | catalog | `key-recovery`, `state-protection`, `zone-redundancy`, `address-plan`, `deletion-protection`, `backups` |
 | A1.3 | Recovery testing | shared | `restore-testing` |
 | C1.1 | Protecting confidential information | shared | `disk-encryption`, `bucket-encryption` |
 | C1.2 | Disposing of confidential information | shared | `data-disposal` |

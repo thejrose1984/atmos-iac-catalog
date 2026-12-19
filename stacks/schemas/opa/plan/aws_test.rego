@@ -241,6 +241,12 @@ test_one_nat_gateway_per_zone if {
 	count(aws.deny) == 0 with input as net([r | some r in net_changes; not r.type in {"aws_nat_gateway", "aws_eip"}])
 }
 
+# A zone unknown at plan time is absent from `after`; it can't go uncounted.
+test_unknown_zone_fails if {
+	blind := array.concat(net_changes, [rc("aws_subnet.x", "aws_subnet", {"map_public_ip_on_launch": false})])
+	one_failure(net(blind), "aws_subnet.x: set availability_zone")
+}
+
 with_policy(statement) := net(array.concat(without(net_changes, "aws_s3_bucket_policy.state"), [bucket_policy(statement)]))
 
 condition(c) := object.union(object.remove(endpoint_statement, ["Condition"]), {"Condition": c})

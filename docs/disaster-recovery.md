@@ -78,8 +78,8 @@ Persistent volumes are backed up with Velero's CSI snapshot data mover
 (the `EnableCSI` feature), which copies volume data into the backup bucket.
 A plain CSI snapshot stays in its own region and wouldn't survive losing
 it. Each cloud's disk CSI driver gets a VolumeSnapshotClass for Velero.
-On EKS Auto Mode, `aws/eks` installs the `snapshot-controller` add-on,
-since Auto Mode has none, and the VolumeSnapshotClass uses the Auto Mode
+On EKS Auto Mode, which has no snapshot controller, the catalog installs
+one once the cluster has nodes (ADR D2), and the VolumeSnapshotClass uses the Auto Mode
 driver, `ebs.csi.eks.amazonaws.com`; snapshot support on AKS Automatic and
 Autopilot is a first-deployment check.
 The node agent still runs, because it hosts the data mover's controllers,

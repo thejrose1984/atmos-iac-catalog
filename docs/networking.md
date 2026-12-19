@@ -61,10 +61,9 @@ Endpoints (ACR, Key Vault, Storage) and GCP Private Google Access. On AWS,
 ## Addressing and subnets
 
 - Each stack sets its network's range, and `atmos catalog lint` fails if a
-  catalog-owned network overlaps any other network in the deploy stacks, in
+  network overlaps any other in the deploy stacks, in
   any region (`stacks/schemas/opa/ci/cidrs.rego`). It can't see networks
-  outside the stacks, such as an office or a peer's. Two legacy `vpc`
-  components may still share a range.
+  outside the stacks, such as an office or a peer's.
 - On AWS, the VPC CNI gives pods VPC addresses, so node subnets are sized
   for pods (or use prefix delegation). AKS uses Azure CNI Overlay and GKE
   uses VPC-native secondary ranges, which keep pod addresses out of the

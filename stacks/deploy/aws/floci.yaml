@@ -5,13 +5,10 @@
 #   atmos terraform plan aws/network -s ci-use1-floci
 #   atmos emulator down aws -s ci-use1-floci
 #
-# Everything emulator-specific is stack configuration, not component code:
-# - the `floci` identity (atmos.yaml, kind aws/emulator) is this stack's
-#   default: Atmos sets Floci's endpoint and test credentials for each command
-#   and writes a providers_override.tf.json with them and the skip flags;
-# - the legacy component inherits `single-account-provider`
-#   (catalog/providers/single-account.yaml), which replaces upstream's
-#   assume-role providers.tf with a plain provider.
+# Everything emulator-specific is stack configuration, not component code. The
+# `floci` identity (atmos.yaml, kind aws/emulator) is this stack's default:
+# Atmos sets Floci's endpoint and test credentials for each command and writes
+# a providers_override.tf.json with them and the skip flags.
 #
 # State (D7): aws/tfstate-backend is applied first, with local state, and
 # every other component keeps its state in that bucket on Floci, with S3
@@ -22,8 +19,6 @@ import:
   - catalog/aws/tfstate-backend
   - catalog/emulator/aws
   - catalog/k8s/eks
-  - catalog/providers/single-account
-  - catalog/vpc-flow-logs-bucket/defaults
 
 vars:
   namespace: acme
@@ -109,7 +104,3 @@ components:
         deploy_principal_arn: arn:aws:iam::000000000000:role/ci-deploy
         break_glass_group: arn:aws:iam::000000000000:role/break-glass
         api_client_cidrs: [10.60.0.0/24]
-
-    vpc-flow-logs-bucket:
-      metadata:
-        inherits: [legacy-versions, single-account-provider]

@@ -3,21 +3,16 @@
 #
 # `.tool-versions` is the source of truth for the engines. This checks that:
 #   1. .tool-versions pins exact Terraform and OpenTofu patches;
-#   2. the legacy version policy (stacks/catalog/versions/legacy.yaml, the
-#      files Atmos generates into legacy components) pins each engine's minor
-#      and AWS at ~> MAJOR.MINOR, with OpenTofu's pin alone in
-#      opentofu_override.tofu;
-#   3. every legacy component has a component.yaml (a pinned, vendored source);
-#   4. every deploy stack's dependencies.tools matches .tool-versions exactly;
-#   5. every catalog-owned component (components/terraform/{aws,azure,gcp}/*,
-#      and the test fixtures in components/terraform/test/*)
-#      follows the D4 convention: versions.tf holds the only
-#      required_providers block and Terraform's required_version at the
-#      pinned minor; opentofu.tofu holds only OpenTofu's required_version at
-#      its pinned minor; no other .tofu file; and each provider has one
-#      catalog-wide constraint of the form ~> MAJOR.MINOR (D5);
-#   6. CI's Atmos images match atmos.yaml's use and floor, pinned by digest;
-#   7. every custom command's dependencies.tools matches .tool-versions.
+#   2. every deploy stack's dependencies.tools matches .tool-versions exactly;
+#   3. every component (components/terraform/{aws,azure,gcp}/*, and the test
+#      fixtures in components/terraform/test/*) follows the D4 convention:
+#      versions.tf holds the only required_providers block and Terraform's
+#      required_version at the pinned minor; opentofu.tofu holds only
+#      OpenTofu's required_version at its pinned minor; no other .tofu file;
+#      and each provider has one catalog-wide constraint of the form
+#      ~> MAJOR.MINOR (D5);
+#   4. CI's Atmos images match atmos.yaml's use and floor, pinned by digest;
+#   5. every custom command's dependencies.tools matches .tool-versions.
 set -euo pipefail
 
 fail=0
@@ -58,52 +53,11 @@ req_version() {
   sed -nE 's/^[[:space:]]*required_version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$1" | head -1
 }
 
-# 2. Legacy version policy: the HCL Atmos generates into legacy components.
-policy=stacks/catalog/versions/legacy.yaml
 tmpd=$(mktemp -d)
 trap 'rm -rf "$tmpd"' EXIT
-# gen_block <yaml> <file name>: the literal block under `<file name>: |`.
-gen_block() {
-  awk -v k="$2:" '
-    !f && $1 == k { f=1; match($0, /^ */); ind=RLENGTH; next }
-    f { match($0, /^ */); if ($0 !~ /^[[:space:]]*$/ && RLENGTH <= ind) exit; print }
-  ' "$1"
-}
-overlay="$policy (catalog-versions_override.tf)"
-tofu_overlay="$policy (opentofu_override.tofu)"
-if [[ -f "$policy" ]]; then
-  gen_block "$policy" catalog-versions_override.tf >"$tmpd/tf"
-  gen_block "$policy" opentofu_override.tofu >"$tmpd/tofu"
-else
-  bad "$policy is missing (the legacy version policy, D4/D5)"
-  : >"$tmpd/tf"; : >"$tmpd/tofu"
-fi
-v=$(req_version "$tmpd/tf")
-[[ "$v" == "~> ${tf_minor}.0" ]] && ok "$overlay requires Terraform $v" \
-  || bad "$overlay must set required_version = \"~> ${tf_minor}.0\" (has '${v}')"
-aws=$(awk '/aws[[:space:]]*=/{f=1} f && /version[[:space:]]*=/{gsub(/.*=[[:space:]]*"|".*/,""); print; exit}' "$tmpd/tf")
-[[ "$aws" =~ ^~\>\ [0-9]+\.[0-9]+$ ]] && ok "$overlay constrains aws to $aws" \
-  || bad "$overlay must constrain aws to '~> MAJOR.MINOR' (has '${aws}')"
-if [[ -s "$tmpd/tofu" ]]; then
-  v=$(req_version "$tmpd/tofu")
-  [[ "$v" == "~> ${tofu_minor}.0" ]] && ok "$tofu_overlay requires OpenTofu $v" \
-    || bad "$tofu_overlay must set required_version = \"~> ${tofu_minor}.0\" (has '${v}')"
-  grep -q 'required_providers' "$tmpd/tofu" \
-    && bad "$tofu_overlay must not declare required_providers (D4)"
-else
-  bad "$tofu_overlay is missing (OpenTofu's pin for legacy components, D4)"
-fi
-
 shopt -s nullglob
 
-# 3. Legacy components: a pinned, vendored source.
-for d in components/terraform/*/; do
-  case "$d" in components/terraform/aws/|components/terraform/azure/|components/terraform/gcp/|components/terraform/test/) continue ;; esac
-  [[ -f "$d/component.yaml" ]] && ok "${d} has component.yaml" \
-    || bad "${d} is missing component.yaml (legacy components are vendored)"
-done
-
-# 4. Deploy stacks declare the pinned engines for the managed toolchain.
+# 2. Deploy stacks declare the pinned engines for the managed toolchain.
 for s in $(find stacks/deploy -name '*.yaml' | sort); do
   grep -q '^dependencies:' "$s" || continue
   for pair in "terraform:$tf" "opentofu:$tofu"; do
@@ -116,7 +70,7 @@ for s in $(find stacks/deploy -name '*.yaml' | sort); do
   done
 done
 
-# 5. Catalog-owned components: the D4 convention and D5 constraints.
+# 3. Components: the D4 convention and D5 constraints.
 # provider|constraint|file, one line per provider seen (bash 3.2 has no
 # associative arrays, and macOS still ships it).
 seen="$tmpd/seen"
@@ -173,12 +127,8 @@ done
 while IFS='|' read -r name ver _; do
   ok "catalog-wide constraint: $name $ver"
 done <"$seen"
-owned_aws=$(awk -F'|' '$1 == "aws" { print $2; exit }' "$seen")
-if [[ -n "$owned_aws" && "$owned_aws" != "$aws" ]]; then
-  bad "catalog-owned aws is '$owned_aws' but $overlay has '$aws'; keep them equal (D5)"
-fi
 
-# 6. Atmos: CI installs it from ghcr.io/cloudposse/atmos images pinned by
+# 4. Atmos: CI installs it from ghcr.io/cloudposse/atmos images pinned by
 #    digest. The setup-atmos action's default is atmos.yaml's `use`;
 #    validate.yml's test-engines matrix runs exactly `use` and the floor in
 #    `require`; every image named anywhere under .github is one of the two,
@@ -225,7 +175,7 @@ else
   done
 fi
 
-# 7. Custom commands (.atmos.d/*.yaml): every dependencies.tools pin equals
+# 5. Custom commands (.atmos.d/*.yaml): every dependencies.tools pin equals
 #    .tool-versions (an Atmos command gets the same CLI as the shell).
 for f in .atmos.d/*.yaml; do
   [[ -f "$f" ]] || continue

@@ -12,34 +12,8 @@
 #   engine with ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu.
 commands:
   - name: catalog
-    description: Catalog tasks (vendor, validate, lint, policy, matrix, test, smoke, govcheck, scan, drift)
+    description: Catalog tasks (validate, lint, policy, matrix, test, smoke, scan, drift)
     commands:
-      - name: vendor
-        description: JIT-vendor legacy components (all, or one) and verify them against vendor.lock.yaml (network)
-        arguments:
-          - name: component
-            description: One component (default all legacy components)
-            required: false
-        steps:
-          - name: vendor
-            type: script
-            interpreter: starlark
-            script: |
-              load("scripts/atmos/report.star", "run_checks")
-              want = ctx.arguments["component"]
-              found = exec.run(["sh", "-c", "ls components/terraform/*/component.yaml"], output = "capture")
-              legacy = [p.split("/")[2] for p in found.stdout.strip().split("\n")]
-              if want and want not in legacy:
-                  fail(want + " is not a legacy component (no components/terraform/" + want + "/component.yaml)")
-              names = [want] if want else legacy
-              # vendor.lock.yaml is the committed receipt: pull restores any
-              # lock-owned file that doesn't match it (such as a providers.tf a
-              # single-account stack overwrote), and verify fails if what's on
-              # disk isn't what the receipt records.
-              run_checks("Vendor legacy components",
-                  [{"name": "vendor pull " + n, "argv": ["atmos", "vendor", "pull", "-c", n]} for n in names] +
-                  [{"name": "vendor verify " + n, "argv": ["atmos", "vendor", "verify", "--component", n]} for n in names])
-
       - name: validate
         description: Validate stacks, workflows (actionlint) and committed HCL formatting on both engines (offline)
         dependencies:
@@ -154,11 +128,7 @@ commands:
               ])
 
       - name: smoke
-        description: "Start Floci; bootstrap aws/tfstate-backend (plan policy, apply with local state, move its state into its bucket, a second plan with no changes); plan, check and apply the other catalog-owned components the same way; plan legacy components; stop Floci (no AWS account)"
-        flags:
-          - name: components
-            description: Comma-separated components to plan
-            default: "vpc-flow-logs-bucket"
+        description: "Start Floci; bootstrap aws/tfstate-backend (plan policy, apply with local state, move its state into its bucket, a second plan with no changes); plan, check and apply the other components the same way; stop Floci (no AWS account)"
         dependencies:
           tools:
             opa: "1.23.3"
@@ -170,10 +140,9 @@ commands:
             script: |
               stack = "ci-use1-floci"
               backend = "aws/tfstate-backend"
-              # The other catalog-owned components, in deploy order, and the
+              # The other components, in deploy order, and the
               # fixture with the roles aws/eks gives access to.
               owned = ["aws/network", "test-adopter-roles", "aws/eks"]
-              names = [n.strip() for n in ctx.flags["components"].split(",") if n.strip()]
               tmp = exec.run(["mktemp", "-d"], output = "capture").stdout.strip()
 
               # Atmos writes a backend only when told to (atmos.yaml); the state
@@ -223,33 +192,10 @@ commands:
                       if exec.run(cmd, check = False).exit_code != 0:
                           failed.append(label)
                           break
-              if up.exit_code == 0 and not failed:
-                  for n in names:
-                      # Each plan writes its own job summary (badges, diff).
-                      for argv in (["atmos", "vendor", "pull", "-c", n],
-                                   s3 + ["atmos", "terraform", "plan", n, "-s", stack, "--", "-input=false"]):
-                          if exec.run(argv, check = False).exit_code != 0:
-                              failed.append(n)
-                              break
               # Always stop the emulator, pass or fail.
               exec.run(["atmos", "emulator", "down", "aws", "-s", stack], check = False)
               if failed:
                   fail("smoke failed: " + ", ".join(failed))
-
-      - name: govcheck
-        description: Execute the legacy override merge on both engines; assert AWS resolves inside the policy (network, no AWS account)
-        dependencies:
-          tools:
-            jq: "1.8.2"
-        steps:
-          - name: govcheck
-            type: script
-            interpreter: starlark
-            script: |
-              load("scripts/atmos/report.star", "run_checks")
-              run_checks("Override merge", [
-                  {"name": "override merge (Terraform and OpenTofu)", "argv": ["./scripts/check-override-merge.sh"]},
-              ])
 
       - name: scan
         description: "Trivy: fixable HIGH/CRITICAL CVEs in pinned images, misconfiguration in catalog-owned HCL (network)"

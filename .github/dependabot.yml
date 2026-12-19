@@ -10,9 +10,8 @@ version: 2
 # grouping never delays them.
 #
 # Not covered here: .tool-versions (every CLI), the Atmos image CI installs
-# (.github/actions/setup-atmos), the Atmos floor and the legacy version policy
-# (stacks/catalog/versions/legacy.yaml). Dependabot has no ecosystem for them,
-# so the upstream-drift workflow watches them (D5).
+# (.github/actions/setup-atmos) and the Atmos floor. Dependabot has no ecosystem
+# for them, so the upstream-drift workflow watches them (D5).
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -30,11 +29,9 @@ updates:
     labels:
       - dependencies
 
-  # Providers in catalog-owned components' versions.tf (D4, D5). Not the
-  # legacy version policy: upstream-drift watches it. One PR raises every
+  # Providers in the components' versions.tf (D4, D5). One PR raises every
   # component together, which the version lint requires (one catalog-wide
-  # constraint per provider); raise stacks/catalog/versions/legacy.yaml in the
-  # same PR for AWS.
+  # constraint per provider).
   - package-ecosystem: terraform
     directories:
       - /components/terraform/aws/*

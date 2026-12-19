@@ -1,11 +1,8 @@
 # Sandbox quickstart — single-account, start here
 
 This is the fastest way to get **real infrastructure** out of this catalog
-without starting from zero. It deploys into **one AWS account** with **no AWS
-Organization, no account-map, and no cross-account role assumption** — just your
-own credentials. It works for a sandbox, a personal account, or a lean
-single-account production setup, and it graduates cleanly to the multi-account
-[org tier](../stacks/deploy/foundation.yaml) later.
+without starting from zero. It deploys into **one AWS account** with just your
+own credentials.
 
 If you have no AWS account at all, you can still exercise the leaf components
 locally against the Floci emulator — see [`floci-local.md`](floci-local.md).
@@ -20,7 +17,7 @@ locally against the Floci emulator — see [`floci-local.md`](floci-local.md).
 
 Stop after Step 1 if all you need is managed remote state.
 
-## How it differs from the org tier
+## The AWS provider
 
 The Cloud Posse components ship a `providers.tf` that **assumes a role** derived
 from the multi-account `account-map` component. A single account has no such role
@@ -30,12 +27,6 @@ to assume. So in the sandbox stack the components inherit
 and Atmos replaces that file, before every command, with a plain provider that
 uses your ambient AWS credentials directly. The Floci stack uses the same
 provider.
-
-> **Trade-off:** you give up the multi-account guardrails (cross-account roles,
-> account-map) for a zero-Organization on-ramp. When you need them, graduate to
-> [`stacks/deploy/foundation.yaml`](../stacks/deploy/foundation.yaml) and the
-> [bootstrap procedure](bootstrap.md). The catalog config you wrote carries over;
-> only the provider wiring changes.
 
 ## Prerequisites
 
@@ -105,11 +96,8 @@ component vpc -s plat-use1-sandbox` lists them under `generate`). Credentials
 are whatever your shell already has: the stack's identity is `ambient`, which
 leaves the environment alone.
 
-## Graduating to multi-account
+## More than one account
 
-When you outgrow a single account, move to the org tier:
-`tfstate-backend → organization → organizational-unit → account → account-map`,
-in the org-tier stacks, whose components don't inherit
-`single-account-provider`, so upstream's `providers.tf` assume-role chain takes
-over (run `atmos catalog vendor` first to restore it). See [`bootstrap.md`](bootstrap.md) and the
-[Foundational layer](../README.md#foundational-layer-start-here).
+Deploy a stack per account, each with that account's credentials and its own
+state backend. The catalog doesn't create accounts or manage AWS Organizations
+([ADR 0002](adr/0002-retire-organization-tier.md)).

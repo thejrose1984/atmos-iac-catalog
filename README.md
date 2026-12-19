@@ -23,8 +23,8 @@ at the latest stable releases and checked in CI — see
 
 > **Status: actively developed.** Remote state (`aws/tfstate-backend`), the AWS
 > network (`aws/network`) and the policy layer are in place; the EKS components
-> are next (ADR 0001's implementation plan). The legacy foundational layer and a
-> single-account **[sandbox on-ramp](docs/sandbox.md)** still work. **Pin to the
+> are next (ADR 0001's implementation plan). The legacy
+> single-account **[sandbox on-ramp](docs/sandbox.md)** still works. **Pin to the
 > latest tag** ([Releases](https://github.com/thejrose1984/atmos-iac-catalog/releases)
 > · [CHANGELOG](CHANGELOG.md)).
 
@@ -38,13 +38,9 @@ at the latest stable releases and checked in CI — see
 │   └── terraform/
 │       ├── aws/tfstate-backend/     # catalog-owned (ADR D2): S3 remote state, native locking, customer-managed KMS key
 │                                    # legacy components below: only component.yaml committed, code vendored at runtime
-│       ├── tfstate-backend/         # legacy Tier 0: remote state (S3+DynamoDB) @ v2.1.1
-│       ├── organization/            # Tier 1: AWS Organization @ v0.2.0
-│       ├── organizational-unit/     # Tier 1: an OU @ v0.1.0
-│       ├── account/                 # Tier 1: a member account @ v2.1.0
-│       ├── account-map/             # Tier 1: account/role lookup @ v1.537.2
-│       ├── vpc/                     # Tier 3 workload @ v2.3.0
-│       ├── vpc-flow-logs-bucket/    # Tier 3 workload @ v1.537.0
+│       ├── tfstate-backend/         # legacy remote state (S3+DynamoDB) @ v2.1.1
+│       ├── vpc/                     # legacy network @ v2.3.0
+│       ├── vpc-flow-logs-bucket/    # legacy flow logs bucket @ v1.537.0
 │       └── test/                    # D17 test fixtures (committed): write-only, plain-secret; cluster-interface (D3, the shared cluster inputs)
 ├── stacks/
 │   ├── catalog/                     # Curated config (default vars) per component
@@ -57,8 +53,6 @@ at the latest stable releases and checked in CI — see
 │   ├── schemas/opa/{stack,plan,ci}/ # the OPA policy (Rego) and its tests
 │   └── deploy/                      # Deployable stacks (validated in CI)
 │       ├── sandbox.yaml             # single-account on-ramp (start here)
-│       ├── foundation.yaml          # Tier 0 + Tier 1 multi-account foundation
-│       ├── example.yaml             # org-coupled vpc workload reference
 │       ├── aws/floci.yaml           # CI: bootstrap aws/tfstate-backend on Floci, then plan the legacy components (ci-use1-floci)
 │       └── test.yaml                # CI: the offline test fixtures (ci-use1-test)
 ├── compliance/                      # controls.yaml (SOC 2 control catalog), exceptions.yaml (accepted gaps, each expiring), cis/schema.json (CIS mapping format)
@@ -76,25 +70,14 @@ at the latest stable releases and checked in CI — see
 > `components/terraform/<name>/` holds only the `component.yaml` manifest in
 > git; the code is vendored at runtime.
 
-## Foundational layer (start here)
+## Start with remote state
 
-A catalog for starting projects *at any scale* is only as good as its bootstrap
-layer. It is **layered**: a lean single-account project takes only Tier 0; a
-multi-account org opts into Tiers 1–2 on top.
+Every other component keeps its state in the backend, so it comes first:
+`aws/tfstate-backend`, then `aws/network`, then `aws/eks`.
+[`docs/bootstrap.md`](docs/bootstrap.md) has the cold-start procedure.
 
-| Tier | Components | Needed by |
-|---|---|---|
-| **0 — Remote state** | `aws/tfstate-backend` ✅ (legacy: `tfstate-backend`) | **everyone** — the state backend all else depends on |
-| 1 — Org / accounts | `organization` ✅, `organizational-unit` ✅, `account` ✅, `account-map` ✅, `account-settings` ⬜ | multi-account orgs only |
-| 2 — Access | `aws-teams`, `aws-team-roles`, `iam-role` | cross-account role-based access |
-| 3 — Workloads | `vpc` ✅, `vpc-flow-logs-bucket` ✅, … | actual infrastructure (see the [sandbox quickstart](docs/sandbox.md)) |
-
-Deploy in dependency order:
-`tfstate-backend → organization → organizational-unit → account → account-map`.
-In the next-gen single-resource model the Org and OUs are separate components
-(`organization`, `organizational-unit`) — scaffold those to complete a full org.
-Lean single-account projects skip Tier 1 entirely. See
-[`docs/bootstrap.md`](docs/bootstrap.md) for the cold-start procedure.
+The catalog deploys into accounts you already have. It doesn't manage AWS
+Organizations ([ADR 0002](docs/adr/0002-retire-organization-tier.md)).
 
 ## How vendoring works here (legacy components)
 

@@ -14,3 +14,4 @@ Statuses: **Proposed** → **Accepted** | **Rejected**, then **Superseded**.
 | ADR | Title | Status |
 |---|---|---|
 | [0001](0001-multi-cloud-secure-kubernetes.md) | Multi-cloud secure Kubernetes on catalog-owned IaC, Atmos-driven, with OPA-enforced SOC 2 and optional CIS Level 1 | Accepted |
+| [0002](0002-retire-organization-tier.md) | Retire the AWS Organization components | Accepted |

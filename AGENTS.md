@@ -21,8 +21,7 @@ The repo is mid-migration (ADR 0001, D2):
   `aws/network` and `aws/eks` exist, `k8s/eks-auto-mode` and the Azure and GCP
   ones follow).
 - **Legacy components** (`components/terraform/<name>/`: `tfstate-backend`,
-  `vpc`, `vpc-flow-logs-bucket`, `organization`, `organizational-unit`,
-  `account`, `account-map`) are Cloud Posse modules vendored just-in-time into
+  `vpc`, `vpc-flow-logs-bucket`) are Cloud Posse modules vendored just-in-time into
   git-ignored files. Only `component.yaml` and `README.md` are committed; never
   commit their `.tf`. Run `atmos catalog vendor [name]` to materialize them.
   They're frozen (see "Making changes") until replaced or retired.
@@ -169,9 +168,8 @@ Nothing is copied into a vendored component by hand. Abstract components hold
   there). Inherited in the sandbox and Floci stacks only.
 
 `atmos describe component <c> -s <stack>` shows them under `generate`. Atmos
-overwrites but never deletes, so after a single-account stack, run
-`atmos catalog vendor` (which restores upstream's files from
-`vendor.lock.yaml`) before an org-tier stack. `component.yaml` `mixins:` aren't
+overwrites but never deletes; `atmos catalog vendor` restores upstream's files
+from `vendor.lock.yaml`. `component.yaml` `mixins:` aren't
 used: Atmos 1.235.1 silently skips local-file mixins. `stacks/mixins/` is for
 YAML stack-import fragments only.
 
@@ -208,7 +206,7 @@ YAML stack-import fragments only.
   `aws/floci.yaml` (`ci-use1-floci`) and `test.yaml` (`ci-use1-test`, the
   offline fixtures under `components/terraform/test/`) are CI's stacks. Stack
   names resolve via `name_pattern: {tenant}-{environment}-{stage}` (e.g.
-  `core-use1-sandbox`).
+  `plat-use1-sandbox`).
 
 ## Vendoring (legacy components only)
 
@@ -222,12 +220,9 @@ are never vendored here; adopters vendor them from this repo by tag (D1).
 
 ## Bootstrap & dependency order
 
-Components are layered (`README.md` "Foundational layer"): Tier 0
-the state backend (`aws/tfstate-backend` for new stacks) is needed by
-everyone; Tier 1 legacy org components
-(`organization`, `organizational-unit`, `account`, `account-map`) are opt-in for
-multi-account orgs. Deploy order:
-`tfstate-backend → organization → organizational-unit → account → account-map`.
+Deploy order: `aws/tfstate-backend → aws/network → aws/eks`. The catalog
+deploys into accounts the adopter has; it doesn't manage AWS Organizations
+(ADR 0002).
 Cold-starting remote state is a chicken-and-egg: the backend is created with
 **local** state, then migrated into itself (`docs/bootstrap.md`). The
 catalog-owned `aws/tfstate-backend` replaces the legacy one for new stacks.
@@ -240,11 +235,9 @@ needs `ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false`.
 The smoke's second plan after each apply must show no changes; an attribute
 an emulator doesn't keep is an `emulator-gap` exception.
 
-Note the Cloud Posse reference-architecture coupling: most legacy components' provider
-assumes a role derived from `account-map` remote state, and some read other
-components via remote state. This is why Floci can only plan the leaf S3/EC2
-components, not the Organizations-based ones (Floci doesn't emulate AWS
-Organizations).
+The legacy components' upstream provider assumes a role looked up from Cloud
+Posse's `account-map`, which this catalog doesn't have, so every stack that
+runs one inherits `single-account-provider`.
 
 ## Making changes
 

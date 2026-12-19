@@ -53,8 +53,8 @@ configuration:
    `providers_override.tf.json` with them and the skip flags. No other stack
    can point at an emulator: the global default identity is `ambient`.
 3. **The provider.** The vendored Cloud Posse components ship a `providers.tf`
-   that **assumes a role derived from the `account-map` component's remote
-   state**, a chain that needs real AWS Organizations and an S3 state backend.
+   that assumes a role looked up from Cloud Posse's `account-map` component,
+   which this catalog doesn't have.
    The components here inherit `single-account-provider`
    ([`stacks/catalog/providers/single-account.yaml`](../stacks/catalog/providers/single-account.yaml)),
    so Atmos overwrites that file with a plain provider before each command.
@@ -67,12 +67,9 @@ configuration:
 State is local: `auto_generate_backend_file` is `false` in
 [`atmos.yaml`](../atmos.yaml), so no S3 backend is needed to `plan`. After a
 plan here, `atmos catalog vendor` restores upstream's `providers.tf` (from
-`vendor.lock.yaml`) before you use the component in an org-tier stack.
+`vendor.lock.yaml`).
 
 ## Scope & limits
-
-Floci does **not** emulate AWS Organizations or Account Management, so the
-org/account-vending components cannot be planned against it:
 
 | Component | Backing service | Floci-plannable |
 |---|---|---|
@@ -82,7 +79,6 @@ org/account-vending components cannot be planned against it:
 | `vpc-flow-logs-bucket` | S3 | ✅ |
 | `tfstate-backend` | S3 + DynamoDB | ✅ |
 | `vpc` | EC2/VPC | ✅ with flow logs off in the Floci stack (they read the bucket through remote state) |
-| `organization`, `organizational-unit`, `account`, `account-map` | AWS Organizations | ❌ unsupported by Floci |
 
 ## CI
 

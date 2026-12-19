@@ -10,7 +10,7 @@ tests only.
 It's mid-migration (ADR 0001, D2). **Catalog-owned components**
 (`components/terraform/<cloud>/<name>/`) are code written in this repo against
 provider resources, with OPA policy for SOC 2 and an optional CIS Level 1
-layer. `aws/tfstate-backend` and `aws/network` are in place; the cluster and
+layer. `aws/tfstate-backend`, `aws/network` and `aws/eks` are in place; the
 Kubernetes components follow. **Legacy components** (Cloud Posse modules)
 are vendored [just in time](docs/vendoring.md) into git-ignored files, frozen
 at their current tags until they're replaced or retired.
@@ -22,9 +22,8 @@ at the latest stable releases and checked in CI — see
 [ADR 0001](docs/adr/0001-multi-cloud-secure-kubernetes.md).
 
 > **Status: actively developed.** Remote state (`aws/tfstate-backend`), the AWS
-> network (`aws/network`) and the policy layer are in place; the EKS components
-> are next (ADR 0001's implementation plan). The legacy
-> single-account **[sandbox on-ramp](docs/sandbox.md)** still works. **Pin to the
+> network (`aws/network`), the EKS cluster (`aws/eks`, without nodes yet) and the
+> policy layer are in place. **Start with the [sandbox](docs/sandbox.md)**. **Pin to the
 > latest tag** ([Releases](https://github.com/thejrose1984/atmos-iac-catalog/releases)
 > · [CHANGELOG](CHANGELOG.md)).
 
@@ -37,9 +36,9 @@ at the latest stable releases and checked in CI — see
 ├── components/
 │   └── terraform/
 │       ├── aws/tfstate-backend/     # catalog-owned (ADR D2): S3 remote state, native locking, customer-managed KMS key
-│                                    # legacy components below: only component.yaml committed, code vendored at runtime
-│       ├── tfstate-backend/         # legacy remote state (S3+DynamoDB) @ v2.1.1
-│       ├── vpc/                     # legacy network @ v2.3.0
+│       ├── aws/network/             # private VPC: NAT per zone, endpoints, flow logs (D11)
+│       ├── aws/eks/                 # private EKS Auto Mode cluster
+│                                    # legacy component below: only component.yaml committed, code vendored at runtime
 │       ├── vpc-flow-logs-bucket/    # legacy flow logs bucket @ v1.537.0
 │       └── test/                    # D17 test fixtures (committed): write-only, plain-secret; cluster-interface (D3, the shared cluster inputs)
 ├── stacks/
@@ -52,15 +51,15 @@ at the latest stable releases and checked in CI — see
 │   ├── mixins/                      # YAML Atmos mixins (stack imports): policy, compliance/{soc2,cis-level1}
 │   ├── schemas/opa/{stack,plan,ci}/ # the OPA policy (Rego) and its tests
 │   └── deploy/                      # Deployable stacks (validated in CI)
-│       ├── sandbox.yaml             # single-account on-ramp (start here)
-│       ├── aws/floci.yaml           # CI: bootstrap aws/tfstate-backend on Floci, then plan the legacy components (ci-use1-floci)
+│       ├── sandbox.yaml             # start here: remote state and a network in one account
+│       ├── aws/floci.yaml           # CI: bootstrap aws/tfstate-backend on Floci, then apply the other AWS components (ci-use1-floci)
 │       └── test.yaml                # CI: the offline test fixtures (ci-use1-test)
 ├── compliance/                      # controls.yaml (SOC 2 control catalog), exceptions.yaml (accepted gaps, each expiring), cis/schema.json (CIS mapping format)
 ├── scripts/                         # version lint, workflow rule, scans, override-merge and drift checks (run by atmos catalog)
 ├── vendor.lock.yaml                 # receipt of every vendored file (atmos vendor verify)
 ├── .tool-versions                   # every CLI pinned: terraform 1.17.3, opentofu 1.13.12, tflint, opa, trivy, …
 ├── examples/consumer/vendor.yaml    # How a downstream repo vendors from this catalog
-├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, soc2-vpc.md, floci-local.md, disaster-recovery.md, cis-level1.md, networking.md, monitoring-and-evidence.md, supply-chain.md, policy-and-tenancy.md, compliance.md (generated), ci-emulators.md
+├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, floci-local.md, disaster-recovery.md, cis-level1.md, networking.md, monitoring-and-evidence.md, supply-chain.md, policy-and-tenancy.md, compliance.md (generated), ci-emulators.md
 ├── .github/actions/setup-atmos/     # atmos from the official image, pinned by digest
 └── .github/workflows/              # validate, scan, governance, upstream-drift, floci-smoke, release-please, ai
 ```
@@ -122,8 +121,7 @@ atmos catalog scan       # Trivy: pinned images and catalog-owned HCL
 atmos catalog drift      # report whether any pin is behind latest
 
 # Single-account plan against your own AWS account (see docs/sandbox.md):
-atmos catalog vendor vpc-flow-logs-bucket
-atmos terraform plan vpc-flow-logs-bucket -s plat-use1-sandbox
+atmos terraform plan aws/network -s plat-use1-sandbox
 
 # Pick the engine per command:
 ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos catalog test

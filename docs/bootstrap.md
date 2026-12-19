@@ -88,6 +88,10 @@ ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false \
 atmos terraform plan aws/tfstate-backend -s <stack>   # must show no changes
 ```
 
+Check that `components/terraform/aws/tfstate-backend/backend.tf.json` exists and
+names your bucket. If it doesn't, Atmos isn't writing the backend (step 1), and
+the state never left your machine: fix that and run this step again.
+
 Then delete the local copy, `components/terraform/aws/tfstate-backend/terraform.tfstate.d/`,
 so nobody applies from it later. From here on, every component, this one
 included, keeps its state in the bucket.
@@ -102,14 +106,3 @@ default, the state key.
 The bucket has `force_destroy = false` and the key a 30-day deletion window.
 Destroy the backend last of all, once no component has state in it
 ([`disaster-recovery.md`](disaster-recovery.md)).
-
-## Legacy `tfstate-backend`
-
-The vendored Cloud Posse `tfstate-backend` (S3 and a DynamoDB lock table) is
-legacy (ADR 0001, D2). Its bootstrap is the same, with its own names: apply it
-with `ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=false` and
-`access_roles_enabled: false`, set the stack's s3 backend to its bucket and
-table, then run Step 3 against `tfstate-backend`. At organization scale,
-re-apply it with `access_roles_enabled: true` once the account roles exist.
-See Cloud Posse's
-[tfstate-backend component](https://docs.cloudposse.com/components/library/aws/tfstate-backend/).

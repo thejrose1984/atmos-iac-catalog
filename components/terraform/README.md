@@ -10,9 +10,9 @@ Terraform / OpenTofu **root modules** live here. There are two kinds
 | Code comes from | this repo, written against provider resources | Cloud Posse, pulled by `atmos catalog vendor` into this git-ignored directory |
 | Version pins | `versions.tf` and `opentofu.tofu` (D4) | override files Atmos generates from `stacks/catalog/versions/legacy.yaml` (D5) |
 
-New components are catalog-owned. Legacy components (`vpc`,
-`vpc-flow-logs-bucket`, `tfstate-backend`) stay as they are until they're
-removed; [ADR 0002](../../docs/adr/0002-retire-organization-tier.md) retired the
+New components are catalog-owned. The last legacy component is
+`vpc-flow-logs-bucket`, which the next PR removes. `aws/network` and
+`aws/tfstate-backend` replaced the others, and [ADR 0002](../../docs/adr/0002-retire-organization-tier.md) retired the
 AWS Organization ones.
 
 `test/<name>/` holds the catalog's test fixtures: committed HCL that follows

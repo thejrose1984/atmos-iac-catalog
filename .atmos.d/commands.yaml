@@ -158,7 +158,7 @@ commands:
         flags:
           - name: components
             description: Comma-separated components to plan
-            default: "vpc-flow-logs-bucket,tfstate-backend,vpc"
+            default: "vpc-flow-logs-bucket"
         dependencies:
           tools:
             opa: "1.23.3"

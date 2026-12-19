@@ -80,7 +80,7 @@ the problems that led to requirement 2.
   2026-12-10) is pre-1.0 and uses only `azapi`. Its plan is a generic `body`
   object, which makes plan-time policy brittle.
 - **Hidden gaps.** The CIS "default security group denies all" control isn't
-  handled by the vendored VPC (`docs/soc2-vpc.md`, gap 1).
+  handled by the vendored VPC.
 - **Our own vendoring bug.** `account-map` fails `validate` on every engine and
   provider version, because `included_paths: "**/*.tf"` drops the
   `account-info.tftmpl` template its outputs read. This bug is ours, not
@@ -813,8 +813,10 @@ catalog is pre-1.0 with `bump-minor-pre-major`, so release-please bumps the
 minor version.
 
 New deployments use the catalog-owned components. The vendored `vpc` /
-`vpc-flow-logs-bucket` / `tfstate-backend` stay as legacy (D2), but they move
-from AWS provider `~> 5.0` to `~> 6.75`. Each of the three was applied on
+`vpc-flow-logs-bucket` / `tfstate-backend` stayed as legacy (D2) until
+`aws/network` and `aws/tfstate-backend` replaced them, and were then removed
+(amended 2026-12-18; `v0.5.0` is the last release with them). Before that they
+moved from AWS provider `~> 5.0` to `~> 6.75`. Each of the three was applied on
 Floci with the 5.x provider and planned again on 6.75, on both engines, and
 every plan was empty
 ([evidence](0001-evidence.md#legacy-components-from-aws-provider-5x-to-675-2026-12-17)).
@@ -822,9 +824,9 @@ The organization components need AWS Organizations, which Floci doesn't
 emulate, so for them only `init` and `validate` have been run on 6.75; any
 change an adopter's plan shows there goes in the release notes with the steps
 to take.
-Moving a live VPC onto `aws/network` is a state migration with `import`
-blocks, not an in-place upgrade. The migration guide documents it, and nothing
-forces it.
+Moving a live VPC onto `aws/network` would be a state migration with `import`
+blocks, not an in-place upgrade. `docs/sandbox.md` says to stay on the old tag
+or build the new network beside it.
 
 **Releases can't be changed after they are published.** Adopters take the
 catalog by tag (D1), and a Git tag can be moved. The repository turns on

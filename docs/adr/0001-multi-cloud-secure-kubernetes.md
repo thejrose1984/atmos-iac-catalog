@@ -337,8 +337,9 @@ Rules:
   upstream's releases would mean adopting its newest design decisions in code
   this ADR replaces. `upstream-drift` lists newer tags without counting them
   as drift, so nothing alerts on an upstream security fix in them. New
-  components never depend on them. ADR 0002 decides whether the Organization
-  tier is rewritten or retired.
+  components never depend on them. [ADR 0002](0002-retire-organization-tier.md)
+  retires the Organization tier (`organization`, `organizational-unit`,
+  `account`, `account-map`).
 - **Gatekeeper is not Terraform.** It's installed by an Atmos helmfile
   component from the upstream Helm chart (D6).
 - **Remote state is provided but optional.** Each `<cloud>/tfstate-backend`
@@ -1763,8 +1764,8 @@ bucket and the evidence buckets.
   networks and three clusters.
 - **Provider and cloud changes are now our work.** New EKS, AKS or GKE
   features, deprecations and provider majors all need us to act.
-- **Two models coexist** (owned and legacy vendored) until ADR 0002 resolves
-  the Organization tier.
+- **Two models coexist** (owned and legacy vendored) until the last legacy
+  component is removed.
 - **One constraint library, two delivery paths.** Gatekeeper on EKS and GKE
   and Azure Policy on AKS (D6) must both be built and tested, and GKE gives
   up Policy Controller's dashboard. AKS still reports in the Azure portal.
@@ -2064,9 +2065,8 @@ Each question says when it must be settled: before a PR in the
 implementation plan, or deferred to a later ADR. This ADR can be accepted
 once every "before PR" question is decided or explicitly deferred.
 
-- **Organization tier (ADR 0002):** *Deferred to ADR 0002.* Rewrite
-  `organization`, `organizational-unit`, `account` and `account-map` as owned
-  components, or retire them and leave account structure to adopters?
+- **Organization tier:** *Decided in [ADR 0002](0002-retire-organization-tier.md)
+  (2026-12-18).* Retired; account structure is left to adopters.
 - **Foundation tiers on Azure and GCP:** *Deferred to a later ADR.* A follow-up
   ADR, or an adopter concern?
 - **Azure backup recovery:** *Deferred; tracking only.* Write the Azure

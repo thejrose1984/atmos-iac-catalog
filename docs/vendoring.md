@@ -39,9 +39,8 @@ on in `atmos.yaml`, Atmos writes them before every `atmos terraform` command:
 | `single-account-provider` ([`stacks/catalog/providers/single-account.yaml`](../stacks/catalog/providers/single-account.yaml)) | `providers.tf` (replaces upstream's assume-role provider) | the legacy components in the sandbox and Floci stacks |
 
 `atmos describe component <name> -s <stack>` shows what a stack writes, under
-`generate`. Atmos overwrites but never deletes, so after a single-account stack
-replaced `providers.tf`, `atmos catalog vendor` restores upstream's from the
-lock before an org-tier stack uses it.
+`generate`. Atmos overwrites but never deletes; `atmos catalog vendor` restores
+upstream's `providers.tf` from the lock.
 
 Why not Atmos's `mixins:` in `component.yaml`, which pulls files in at vendor
 time: Atmos 1.235.1 silently skips local-file mixins, and a mixin would put the

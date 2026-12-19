@@ -327,19 +327,12 @@ Rules:
   don't run the OPA policies.
 - **Naming and tags come from Atmos.** Components take `name` and `tags`
   inputs. There's no `null-label`, and no naming logic in HCL.
-- **Existing vendored components** (`organization`, `organizational-unit`,
-  `account`, `account-map`, and the current `vpc` / `vpc-flow-logs-bucket` /
-  `tfstate-backend`) become **legacy**. They keep override-file version pins, which
-  Atmos writes from stack configuration (`stacks/catalog/versions/legacy.yaml`), with AWS raised to the latest stable major (D5); whether
-  existing deployments plan cleanly on it is checked in PR 1 (D8). Their
-  upstream tags are frozen: a tag changes only for a security fix, or if the
-  component stops working on the pinned engines or provider. Following
-  upstream's releases would mean adopting its newest design decisions in code
-  this ADR replaces. `upstream-drift` lists newer tags without counting them
-  as drift, so nothing alerts on an upstream security fix in them. New
-  components never depend on them. [ADR 0002](0002-retire-organization-tier.md)
-  retires the Organization tier (`organization`, `organizational-unit`,
-  `account`, `account-map`).
+- **The vendored components are gone** (amended 2026-12-18). `vpc`,
+  `vpc-flow-logs-bucket` and `tfstate-backend` stayed, frozen at their upstream
+  tags, until `aws/network` and `aws/tfstate-backend` replaced them.
+  [ADR 0002](0002-retire-organization-tier.md) retired the Organization tier
+  (`organization`, `organizational-unit`, `account`, `account-map`) with no
+  replacement. `v0.5.0` is the last release with any of them.
 - **Gatekeeper is not Terraform.** It's installed by an Atmos helmfile
   component from the upstream Helm chart (D6).
 - **Remote state is provided but optional.** Each `<cloud>/tfstate-backend`
@@ -426,7 +419,6 @@ Target layout:
 components/terraform/{aws,azure,gcp}/<component>/   # catalog-owned HCL
   versions.tf  opentofu.tofu                        # providers + engine pins (D4)
   tests/*.tftest.hcl                                # mocked-provider tests (D7)
-components/terraform/<legacy>/component.yaml        # vendored, legacy (D2)
 components/helmfile/k8s/{gatekeeper,velero,namespaces,external-secrets,eks-auto-mode,gateway,ratify,evidence}/  # D2, D6, D12-D16
 stacks/catalog/{aws,azure,gcp}/<component>.yaml
 stacks/catalog/k8s/{baseline,eks,aks,gke,gatekeeper,velero}.yaml
@@ -480,14 +472,10 @@ resolve under `stacks/`.
   stable minor and its ceiling at the next major: `aws ~> 6.75`,
   `azurerm ~> 5.16`, `google`/`google-beta ~> 8.12`. Pre-releases are never
   used.
-- In catalog-owned components, the constraint is written directly in
-  `versions.tf`. Legacy vendored components keep the override-file mechanism:
-  `catalog-versions_override.tf` carries the provider constraint, with stale
-  upstream caps overridden, and an `opentofu_override.tofu` adds OpenTofu's
-  pin. They must still initialize and validate on both engines.
+- The constraint is written directly in each component's `versions.tf`.
 - Dependabot (D10) raises floors in catalog-owned components. The existing
-  `upstream-drift` workflow covers what Dependabot can't see: the engine pins
-  in `.tool-versions`, and the legacy override files.
+  `upstream-drift` workflow covers what Dependabot can't see, such as the
+  engine pins in `.tool-versions`.
   - Floors are raised routinely.
   - A new major is adopted in its own PR once the D7 checks pass on it.
   - Trailing behind is allowed only through an exceptions entry with an
@@ -721,15 +709,10 @@ own pipelines, in their fork or their own repo (D1).
 Atmos-managed, so a local run is the CI run:
 
 - each task is an `atmos catalog <task>` custom command
-  (`.atmos.d/commands.yaml`: vendor, validate, lint, policy, test, smoke,
-  govcheck, scan, drift), with no Makefile; each command declares the CLIs
+  (`.atmos.d/commands.yaml`: validate, lint, policy, matrix, test, smoke,
+  scan, drift), with no Makefile; each command declares the CLIs
   it calls in `dependencies.tools`, at the `.tool-versions` versions (the
   lint checks), and Atmos installs them;
-- files the catalog used to copy into vendored components (the legacy
-  version policy, the single-account and emulator providers) are abstract
-  components with `generate:` sections that a component inherits, and Atmos
-  writes them on every terraform command; `vendor.lock.yaml` is the
-  committed receipt `atmos vendor verify` checks;
 - an emulator stack's default identity is the emulator one
   (`kind: aws/emulator`), so endpoints and test credentials come from Atmos,
   never from workflow environment variables; the global default identity is
@@ -763,8 +746,7 @@ locking, under both engines
 - **Both engines** (`engine: [terraform, opentofu]`) on every
   engine-dependent job, both legs required.
 - **Every PR, per engine:** `fmt -check`, `init`, `validate` and mocked
-  `test` for every catalog-owned component, `init` + `validate` for legacy
-  vendored ones, `tflint`, `atmos validate stacks`, the stack policy (layer 1), `opa test`,
+  `test` for every component, `tflint`, `atmos validate stacks`, the stack policy (layer 1), `opa test`,
   and the shared-interface lint (D3).
 - **Every PR, once:** `gator verify` on the Gatekeeper constraint library
   (layer 3), with allowed and denied manifests for every constraint and
@@ -894,11 +876,9 @@ Rules:
 
 - The `opentofu` ecosystem is not configured. Providers are declared only in
   `versions.tf` (D4), which the `terraform` ecosystem already covers.
-- The `terraform` ecosystem is enabled only for catalog-owned components, not
-  the legacy version policy (`stacks/catalog/versions/legacy.yaml`). The `CLAUDE.md` note that it is deliberately disabled is
-  replaced.
-- The tool pins (`.tool-versions`, every CLI, D5), the Atmos floor, the
-  legacy overrides and the emulator images stay with `upstream-drift` (D5),
+- The `terraform` ecosystem is enabled for every component.
+- The tool pins (`.tool-versions`, every CLI, D5), the Atmos floor
+  and the emulator images stay with `upstream-drift` (D5),
   since Dependabot has no ecosystem for them: the emulators are Atmos
   emulator components, pinned by digest in `stacks/catalog/emulator/` (D7).
   Its issues get the same human-approved bump PRs.
@@ -1766,8 +1746,6 @@ bucket and the evidence buckets.
   networks and three clusters.
 - **Provider and cloud changes are now our work.** New EKS, AKS or GKE
   features, deprecations and provider majors all need us to act.
-- **Two models coexist** (owned and legacy vendored) until the last legacy
-  component is removed.
 - **One constraint library, two delivery paths.** Gatekeeper on EKS and GKE
   and Azure Policy on AKS (D6) must both be built and tested, and GKE gives
   up Policy Controller's dashboard. AKS still reports in the Azure portal.

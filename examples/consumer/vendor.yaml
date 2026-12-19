@@ -1,28 +1,31 @@
-# EXAMPLE — this file belongs in a CONSUMING Atmos repo, NOT in this catalog.
+# EXAMPLE: this file belongs in a CONSUMING Atmos repo, not in this catalog.
 #
-# Under the JIT model this catalog ships curated *config* (stack-catalog YAML),
-# not terraform code. Consumers vendor the catalog manifests and let Atmos
-# just-in-time vendor the upstream terraform at their own plan/apply.
-#
-# Place this at the root of a downstream project and run `atmos vendor pull`.
+# Copy it to the root of your repo and run `atmos vendor pull`. It pulls each
+# component's code and its catalog entry (the secure defaults) at a release
+# tag. See docs/vendoring.md.
 # https://atmos.tools/core-concepts/vendor/
 
 apiVersion: atmos/v1
 kind: AtmosVendorConfig
 metadata:
   name: atmos-iac-catalog-consumer
-  description: Vendor curated stack-catalog config from the atmos-iac-catalog
+  description: Vendor components from the atmos-iac-catalog
 
 spec:
   sources:
-    # The flagship Tier 0 foundation — works at any scale. Add more components
-    # (account-map, organization, ...) as additional sources the same way.
-    - component: "tfstate-backend"
-      # Pulls the curated YAML defaults (which carry the pinned source and
-      # inherit the version policy), not committed terraform code.
-      source: "github.com/thejrose1984/atmos-iac-catalog.git//stacks/catalog/tfstate-backend?ref={{ .Version }}"
-      version: "v0.4.0"   # pin to the latest catalog tag (see the repo's Releases)
-      targets:
-        - "stacks/catalog/tfstate-backend"
-      included_paths:
-        - "**/*.yaml"
+    - component: aws/tfstate-backend
+      source: "github.com/thejrose1984/atmos-iac-catalog.git//components/terraform/aws/tfstate-backend?ref={{ .Version }}"
+      version: v0.6.0 # the first release with it; pin to the latest tag
+      targets: [components/terraform/aws/tfstate-backend]
+      included_paths: ["**/*.tf", "**/*.tofu"]
+    - component: aws/network
+      source: "github.com/thejrose1984/atmos-iac-catalog.git//components/terraform/aws/network?ref={{ .Version }}"
+      version: v0.6.0
+      targets: [components/terraform/aws/network]
+      included_paths: ["**/*.tf", "**/*.tofu"]
+    # The catalog entries of both.
+    - component: aws-catalog-entries
+      source: "github.com/thejrose1984/atmos-iac-catalog.git//stacks/catalog/aws?ref={{ .Version }}"
+      version: v0.6.0
+      targets: [stacks/catalog/aws]
+      included_paths: ["**/*.yaml"]

@@ -5,8 +5,6 @@ import rego.v1
 
 network(cidr) := {"metadata": {"component": "aws/network"}, "vars": {"vpc_cidr": cidr}}
 
-legacy(cidr) := {"metadata": {"component": "vpc"}, "vars": {"ipv4_primary_cidr_block": cidr}}
-
 stacks(configs) := {stack: {"components": {"terraform": {"net": config}}} | some stack, config in configs}
 
 one_failure(d, text) if {
@@ -25,17 +23,6 @@ test_overlap_is_reported_once if {
 test_two_networks_in_one_stack if {
 	one_failure({"s": {"components": {"terraform": {"a": network("10.20.0.0/16"), "b": network("10.20.0.0/17")}}}}, "s a (10.20.0.0/16) overlaps s b")
 }
-
-# Whichever sorts first, the message starts from the catalog-owned one.
-test_owned_against_legacy if {
-	one_failure(stacks({"a": legacy("10.20.0.0/16"), "b": network("10.20.0.0/16")}), "b net (10.20.0.0/16) overlaps a net")
-	one_failure(stacks({"a": network("10.20.0.0/16"), "b": legacy("10.20.0.0/16")}), "a net (10.20.0.0/16) overlaps b net")
-}
-
-test_legacy_may_share if count(cidrs.deny) == 0 with input as stacks({"a": legacy("10.20.0.0/16"), "b": legacy("10.20.0.0/16")})
-
-# A legacy network with no readable range isn't this check's to fail.
-test_legacy_without_a_range if count(cidrs.deny) == 0 with input as stacks({"a": legacy(null), "b": network("10.20.0.0/16")})
 
 test_unreadable_range_fails if {
 	every cidr in [null, "", "10.20.0.0", "!terraform.output x", 7] {

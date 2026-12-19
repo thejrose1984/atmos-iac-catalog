@@ -47,7 +47,7 @@ contradicts D7 needs a new ADR.
   repository's default token permissions.
 
 Literal dummy credentials that emulators expect (for example
-`AWS_ACCESS_KEY_ID: test`, as `floci-smoke` sets today) are allowed. They are
+`AWS_ACCESS_KEY_ID: test`, as the `floci` identity in `atmos.yaml` sets) are allowed. They are
 plain values, not secret or variable reads, and they're useless against a real
 cloud. The rule has its own `opa test` fixtures, and the exceptions file can't
 waive it.
@@ -65,11 +65,7 @@ to every workflow, the listed ones included.
 today) point providers at the emulator. The stack's default identity is the
 emulator one (`kind: aws/emulator` in `atmos.yaml`): Atmos sets the endpoint
 and test credentials for each command and writes a
-`providers_override.tf.json` with them, which both engines read. Legacy
-components there inherit `single-account-provider`, so Atmos replaces
-upstream's assume-role `providers.tf` too, and a provider that ignores the
-endpoint variable (awsutils) gets a generated provider block with its
-endpoints. Components contain no emulator branches, and nothing is copied or
+`providers_override.tf.json` with them, which both engines read. Components contain no emulator branches, and nothing is copied or
 deleted by hand. `atmos catalog smoke` runs the emulator and the plans.
 
 **CI state lives in the emulator.** Each emulator job first applies
@@ -105,8 +101,7 @@ never in the stacks adopters deploy or in components:
   are required checks.
 - **Every PR, per engine:**
   - `fmt -check`, `init -backend=false`, `validate` and `test`
-    (mocked providers) for every catalog-owned component;
-  - the same `init` + `validate` for each legacy vendored component;
+    (mocked providers) for every component;
   - `tflint` with the AWS, Azure and Google rulesets;
   - `atmos validate stacks`, the stack policy (layer 1, `atmos catalog policy`), `opa test` on all Rego, and the
     shared-interface lint (ADR D3).
@@ -173,7 +168,7 @@ never in the stacks adopters deploy or in components:
     system image fails the job until the list is updated. Checked on all
     three emulators on 2026-12-15
     ([evidence](adr/0001-evidence.md#no-internet-access-for-emulator-clusters-2026-12-15)).
-  - Each cloud's leg starts non-blocking, like today's `floci-smoke`, and
+  - Each cloud's leg starts non-blocking, and
     becomes required once it is stable on both engines. Emulators are the only
     integration signal, so every leg is expected to become required.
 - **CD is the release gate.** On the release-please Release PR, the full

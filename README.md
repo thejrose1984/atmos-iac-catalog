@@ -7,13 +7,11 @@ decisions and the plan that builds it. The catalog holds no live state and
 never applies to a real cloud: CI runs on the Floci emulators and mocked
 tests only.
 
-It's mid-migration (ADR 0001, D2). **Catalog-owned components**
-(`components/terraform/<cloud>/<name>/`) are code written in this repo against
-provider resources, with OPA policy for SOC 2 and an optional CIS Level 1
-layer. `aws/tfstate-backend`, `aws/network` and `aws/eks` are in place; the
-Kubernetes components follow. **Legacy components** (Cloud Posse modules)
-are vendored [just in time](docs/vendoring.md) into git-ignored files, frozen
-at their current tags until they're replaced or retired.
+Components (`components/terraform/<cloud>/<name>/`) are code written in this
+repo against provider resources, with OPA policy for SOC 2 and an optional CIS
+Level 1 layer. `aws/tfstate-backend`, `aws/network` and `aws/eks` are in place;
+the Kubernetes components follow. The vendored Cloud Posse components of earlier
+releases are gone; `v0.5.0` is the last with them.
 
 Components are **version-governed** and tested on **both Terraform and
 OpenTofu**: Terraform 1.17, OpenTofu 1.13 and AWS provider `~> 6.75`, pinned
@@ -32,20 +30,16 @@ at the latest stable releases and checked in CI — see
 ```
 .
 ├── atmos.yaml                       # Atmos config for developing/validating THIS catalog
-├── .atmos.d/commands.yaml           # `atmos catalog <task>`: vendor, validate, lint, policy, matrix, test, smoke, govcheck, scan, drift
+├── .atmos.d/commands.yaml           # `atmos catalog <task>`: validate, lint, policy, matrix, test, smoke, scan, drift
 ├── components/
 │   └── terraform/
-│       ├── aws/tfstate-backend/     # catalog-owned (ADR D2): S3 remote state, native locking, customer-managed KMS key
+│       ├── aws/tfstate-backend/     # S3 remote state, native locking, customer-managed KMS key
 │       ├── aws/network/             # private VPC: NAT per zone, endpoints, flow logs (D11)
 │       ├── aws/eks/                 # private EKS Auto Mode cluster
-│                                    # legacy component below: only component.yaml committed, code vendored at runtime
-│       ├── vpc-flow-logs-bucket/    # legacy flow logs bucket @ v1.537.0
 │       └── test/                    # D17 test fixtures (committed): write-only, plain-secret; cluster-interface (D3, the shared cluster inputs)
 ├── stacks/
 │   ├── catalog/                     # Curated config (default vars) per component
-│   │   ├── aws/                     # catalog-owned AWS components' entries
-│   │   ├── versions/legacy.yaml     # legacy version policy Atmos writes in: Terraform ~> 1.17, OpenTofu ~> 1.13, AWS ~> 6.75
-│   │   ├── providers/               # single-account provider (no role assumption) Atmos writes in
+│   │   ├── aws/                     # the AWS components' entries
 │   │   ├── k8s/baseline.yaml        # shared cluster defaults (D3)
 │   │   └── emulator/                # Floci emulators (atmos emulator), images pinned by digest
 │   ├── mixins/                      # YAML Atmos mixins (stack imports): policy, compliance/{soc2,cis-level1}
@@ -55,19 +49,16 @@ at the latest stable releases and checked in CI — see
 │       ├── aws/floci.yaml           # CI: bootstrap aws/tfstate-backend on Floci, then apply the other AWS components (ci-use1-floci)
 │       └── test.yaml                # CI: the offline test fixtures (ci-use1-test)
 ├── compliance/                      # controls.yaml (SOC 2 control catalog), exceptions.yaml (accepted gaps, each expiring), cis/schema.json (CIS mapping format)
-├── scripts/                         # version lint, workflow rule, scans, override-merge and drift checks (run by atmos catalog)
-├── vendor.lock.yaml                 # receipt of every vendored file (atmos vendor verify)
+├── scripts/                         # version lint, workflow rule, scans and drift checks (run by atmos catalog)
 ├── .tool-versions                   # every CLI pinned: terraform 1.17.3, opentofu 1.13.12, tflint, opa, trivy, …
-├── examples/consumer/vendor.yaml    # How a downstream repo vendors from this catalog
+├── examples/consumer/vendor.yaml    # how your repo vendors components from this catalog
 ├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, floci-local.md, disaster-recovery.md, cis-level1.md, networking.md, monitoring-and-evidence.md, supply-chain.md, policy-and-tenancy.md, compliance.md (generated), ci-emulators.md
 ├── .github/actions/setup-atmos/     # atmos from the official image, pinned by digest
-└── .github/workflows/              # validate, scan, governance, upstream-drift, floci-smoke, release-please, ai
+└── .github/workflows/              # validate, scan, upstream-drift, release-please, ai
 ```
 
-> A catalog-owned component's entry is `stacks/catalog/<cloud>/<name>.yaml`. A
-> legacy component's is `stacks/catalog/<name>/`, and its
-> `components/terraform/<name>/` holds only the `component.yaml` manifest in
-> git; the code is vendored at runtime.
+> A component's entry is `stacks/catalog/<cloud>/<name>.yaml`; the clusters' are in
+> `stacks/catalog/k8s/`.
 
 ## Start with remote state
 
@@ -78,16 +69,11 @@ Every other component keeps its state in the backend, so it comes first:
 The catalog deploys into accounts you already have. It doesn't manage AWS
 Organizations ([ADR 0002](docs/adr/0002-retire-organization-tier.md)).
 
-## How vendoring works here (legacy components)
+## Using the components
 
-Each legacy component ships a pinned `component.yaml` (source repo + version).
-`atmos catalog vendor` runs `atmos vendor pull` to fetch the upstream Terraform
-into a git-ignored directory and checks it against `vendor.lock.yaml`; on every
-terraform command Atmos writes the version policy in as override files —
-nothing vendored is committed. Adopters take the catalog-owned components
-either by forking this repo or by vendoring them by tag
-(`components/terraform/<cloud>/<name>?ref=vX.Y.Z`; ADR 0001, D1). See [`docs/vendoring.md`](docs/vendoring.md) and
-[`docs/versions.md`](docs/versions.md).
+Fork this repo, or vendor components by tag into your own
+(`components/terraform/<cloud>/<name>?ref=vX.Y.Z`; ADR 0001, D1). See
+[`docs/vendoring.md`](docs/vendoring.md).
 
 ## Next steps
 
@@ -111,13 +97,11 @@ Everything runs through Atmos, which installs every tool it needs at the
 version pinned in `.tool-versions`. `atmos catalog --help` lists the tasks:
 
 ```bash
-atmos catalog vendor     # JIT-vendor every legacy component, verify against vendor.lock.yaml
 atmos catalog validate   # stacks, workflows (actionlint), committed HCL formatting, offline
 atmos catalog lint       # version-policy and interface lints, OPA policy and its tests, offline
 atmos catalog test       # mocked component tests and fixtures on both engines, plan policy, offline
-atmos catalog smoke      # start Floci, bootstrap aws/tfstate-backend, plan the legacy components, stop it
-atmos catalog govcheck   # EXECUTE the override merge on both engines
-atmos catalog scan       # Trivy: pinned images and catalog-owned HCL
+atmos catalog smoke      # start Floci, bootstrap aws/tfstate-backend, apply the other components, stop it
+atmos catalog scan       # Trivy: pinned images and the components' HCL
 atmos catalog drift      # report whether any pin is behind latest
 
 # Single-account plan against your own AWS account (see docs/sandbox.md):
@@ -129,9 +113,9 @@ ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos catalog test
 
 CI runs the same commands, and each writes its results to the GitHub job
 summary: `validate` (validate, lint, and test + smoke on both engines and on
-Atmos's `use` and floor) on every PR, `governance` (the override merge),
+Atmos's `use` and floor) on every PR,
 `scan`, and the weekly `upstream-drift` check.
 
 ## License
 
-[Apache-2.0](LICENSE). Vendored upstream components keep their own licenses.
+[Apache-2.0](LICENSE).

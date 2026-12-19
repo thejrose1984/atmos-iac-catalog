@@ -3,7 +3,7 @@
 # engines: the "executed, not grepped" companion to check-versions.sh.
 #
 # It vendors a real legacy component and runs `atmos terraform validate` (init
-# + validate) in the sandbox stack under each pinned engine. Atmos writes the
+# + validate) in the offline test stack under each pinned engine. Atmos writes the
 # version policy's override files (stacks/catalog/versions/legacy.yaml:
 # catalog-versions_override.tf, read by both engines, and
 # opentofu_override.tofu, read only by OpenTofu) and the single-account
@@ -13,7 +13,7 @@
 # never would.
 #
 # Needs network (vendor pull + provider registries) but NO AWS account: the
-# sandbox stack's single-account provider needs no role, and init and validate
+# test stack's single-account provider needs no role, and init and validate
 # make no AWS calls. Run via `atmos catalog govcheck` or in CI.
 #
 # Usage: check-override-merge.sh [component] [stack] [engines...]
@@ -21,7 +21,7 @@
 set -euo pipefail
 
 COMPONENT="${1:-vpc-flow-logs-bucket}"
-STACK="${2:-plat-use1-sandbox}"
+STACK="${2:-ci-use1-test}"
 shift $(( $# > 2 ? 2 : $# ))
 ENGINES=("${@:-terraform}")
 [[ $# -gt 0 ]] || ENGINES=(terraform tofu)

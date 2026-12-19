@@ -18,8 +18,7 @@ Nothing is copied into a component by hand.
 ## Quick start
 
 ```bash
-atmos catalog smoke                                   # up, bootstrap aws/tfstate-backend, apply aws/network and aws/eks, plan vpc-flow-logs-bucket, tfstate-backend, vpc, down
-atmos catalog smoke --components vpc-flow-logs-bucket # just one
+atmos catalog smoke                                   # up, bootstrap aws/tfstate-backend, apply aws/network and aws/eks, plan vpc-flow-logs-bucket, down
 ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu atmos catalog smoke   # on OpenTofu
 
 # Or step by step:
@@ -31,8 +30,7 @@ atmos terraform apply aws/tfstate-backend -s ci-use1-floci
 export ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=true
 ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false \
   atmos terraform init aws/tfstate-backend -s ci-use1-floci -- -migrate-state -force-copy
-atmos catalog vendor vpc
-atmos terraform plan vpc -s ci-use1-floci
+atmos terraform plan aws/network -s ci-use1-floci
 atmos emulator down aws -s ci-use1-floci
 ```
 
@@ -58,8 +56,6 @@ configuration:
    The components here inherit `single-account-provider`
    ([`stacks/catalog/providers/single-account.yaml`](../stacks/catalog/providers/single-account.yaml)),
    so Atmos overwrites that file with a plain provider before each command.
-   `tfstate-backend` also gets a generated `awsutils` provider pointed at
-   Floci: its STS and IAM calls would otherwise go to real AWS.
 4. **The version policy.** As in every stack, the legacy components inherit
    `legacy-versions` (docs/versions.md).
 5. `atmos terraform plan <component> -s ci-use1-floci`.
@@ -77,8 +73,6 @@ plan here, `atmos catalog vendor` restores upstream's `providers.tf` (from
 | `aws/network` | EC2/VPC, S3, KMS | ✅ applied, then a second plan; the same key rotation gap. Runs in us-west-2, because one of Floci's three us-east-1 zones is one EKS can't use |
 | `aws/eks` | EKS, IAM, KMS, CloudWatch Logs | ✅ applied, then a second plan; the same key rotation gap. Floci's EKS mock answers AWS's API with no Kubernetes behind it, so it needs no Docker socket |
 | `vpc-flow-logs-bucket` | S3 | ✅ |
-| `tfstate-backend` | S3 + DynamoDB | ✅ |
-| `vpc` | EC2/VPC | ✅ with flow logs off in the Floci stack (they read the bucket through remote state) |
 
 ## CI
 

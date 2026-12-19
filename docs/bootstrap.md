@@ -102,14 +102,3 @@ default, the state key.
 The bucket has `force_destroy = false` and the key a 30-day deletion window.
 Destroy the backend last of all, once no component has state in it
 ([`disaster-recovery.md`](disaster-recovery.md)).
-
-## Legacy `tfstate-backend`
-
-The vendored Cloud Posse `tfstate-backend` (S3 and a DynamoDB lock table) is
-legacy (ADR 0001, D2). Its bootstrap is the same, with its own names: apply it
-with `ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=false` and
-`access_roles_enabled: false`, set the stack's s3 backend to its bucket and
-table, then run Step 3 against `tfstate-backend`. At organization scale,
-re-apply it with `access_roles_enabled: true` once the account roles exist.
-See Cloud Posse's
-[tfstate-backend component](https://docs.cloudposse.com/components/library/aws/tfstate-backend/).

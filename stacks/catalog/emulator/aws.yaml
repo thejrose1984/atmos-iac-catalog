@@ -9,7 +9,7 @@
 #   catalog runs (D16); upstream-drift reports newer releases, and each bump
 #   is its own PR that runs the full checks.
 # - The port is bound to 127.0.0.1 only, at Floci's usual 4566, which the
-#   Floci stack's awsutils provider (stacks/deploy/aws/floci.yaml) points at.
+#   Floci stack's s3 backend (stacks/deploy/aws/floci.yaml) points at.
 # - No Docker socket. Mounting /var/run/docker.sock would let Floci start the
 #   containers some services run (EKS clusters as k3s, Lambda runtimes), but
 #   anyone who got code execution in this third-party image would then have

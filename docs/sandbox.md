@@ -1,103 +1,62 @@
-# Sandbox quickstart — single-account, start here
+# Sandbox quickstart: one AWS account, start here
 
-This is the fastest way to get **real infrastructure** out of this catalog
-without starting from zero. It deploys into **one AWS account** with just your
-own credentials.
-
-If you have no AWS account at all, you can still exercise the leaf components
-locally against the Floci emulator — see [`floci-local.md`](floci-local.md).
-
-## What you get
+This deploys remote state and a private network into **one AWS account** with
+your own credentials. With no AWS account, you can run the same components on
+the Floci emulator instead: see [`floci-local.md`](floci-local.md).
 
 | Step | Component | What it is |
 |---|---|---|
-| 1 | `tfstate-backend` | Encrypted, versioned S3 bucket + DynamoDB lock table for Terraform state |
-| 2 | `vpc-flow-logs-bucket` | Encrypted, versioned S3 bucket that stores VPC Flow Logs |
-| 3 | `vpc` | A VPC with private subnets, NAT egress, and flow logs enabled |
+| 1 | `aws/tfstate-backend` | Encrypted, versioned S3 bucket for Terraform state, with native locking |
+| 2 | `aws/network` | A private VPC across three zones: node and endpoint subnets, a NAT gateway per zone, endpoints for AWS services, and flow logs in an encrypted bucket ([`networking.md`](networking.md)) |
 
-Stop after Step 1 if all you need is managed remote state.
+Stop after step 1 if managed state is all you need. The cluster, `aws/eks`,
+joins the sandbox once `k8s/eks-auto-mode` gives it nodes.
 
-## The AWS provider
-
-The Cloud Posse components ship a `providers.tf` that **assumes a role** derived
-from the multi-account `account-map` component. A single account has no such role
-to assume. So in the sandbox stack the components inherit
-`single-account-provider`
-([`stacks/catalog/providers/single-account.yaml`](../stacks/catalog/providers/single-account.yaml)),
-and Atmos replaces that file, before every command, with a plain provider that
-uses your ambient AWS credentials directly. The Floci stack uses the same
-provider.
+> [!NOTE]
+> The network costs money while it exists, mainly for the three NAT gateways
+> and the interface endpoints.
 
 ## Prerequisites
 
-- An AWS account and credentials with admin rights, exported the standard way
-  (`AWS_PROFILE`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, or SSO).
-- `atmos` >= 1.235.0 (the pinned `terraform` engine from
-  [`../.tool-versions`](../.tool-versions) is auto-installed on first run).
-- Set your region: `export AWS_REGION=us-east-1` (or match the stack's `region`).
+- An AWS account, and credentials in your shell for a role that can create
+  S3 buckets, KMS keys and VPCs (`AWS_PROFILE`, SSO or similar). The stack's
+  identity is `ambient`, so Atmos uses them as they are.
+- `atmos` >= 1.235.0. It installs the pinned engine on first run.
 
-The deploy stack is [`stacks/deploy/sandbox.yaml`](../stacks/deploy/sandbox.yaml),
-which resolves to the stack **`plat-use1-sandbox`** via the
-`{tenant}-{environment}-{stage}` name pattern.
+## Step 0: make the stack yours
 
-## Step 1 — Create the state backend (local state, then migrate)
+Copy [`stacks/deploy/sandbox.yaml`](../stacks/deploy/sandbox.yaml) and replace:
 
-Remote state is a chicken-and-egg: the backend can't store its own state until
-it exists. So apply it first with **local** state, then migrate it into itself.
+- `acme-…` in the bucket and resource names; bucket names are globally unique,
+- the account ID `123456789012` in the key alias,
+- `state_access_principals`: the role you deploy with. The bucket refuses
+  everyone else, you included if you leave it out,
+- `vpc_cidr`, if `10.20.0.0/16` overlaps another network you'll connect.
 
-```bash
-atmos catalog vendor tfstate-backend
-atmos terraform plan  tfstate-backend -s plat-use1-sandbox   # review
-atmos terraform apply tfstate-backend -s plat-use1-sandbox
-```
+Its name is `plat-use1-sandbox`, from `{tenant}-{environment}-{stage}`.
 
-Then enable the S3 backend in [`atmos.yaml`](../atmos.yaml) (set
-`auto_generate_backend_file: true` and fill in the `backend.s3` block with the
-bucket/table just created) and migrate:
+## Step 1: the state backend
 
-```bash
-atmos terraform init tfstate-backend -s plat-use1-sandbox -- -migrate-state
-```
+The bucket can't hold its own state until it exists, so it's applied with
+local state first. Follow steps 2 and 3 of [`bootstrap.md`](bootstrap.md) with
+`-s plat-use1-sandbox`; the stack already has the backend settings.
 
-From here every component — including this one — uses remote state. Full detail:
-[`bootstrap.md`](bootstrap.md). **A lean project can stop here.**
-
-## Step 2 — Flow-logs bucket
+## Step 2: the network
 
 ```bash
-atmos catalog vendor vpc-flow-logs-bucket
-atmos terraform plan  vpc-flow-logs-bucket -s plat-use1-sandbox
-atmos terraform apply vpc-flow-logs-bucket -s plat-use1-sandbox
+atmos terraform plan  aws/network -s plat-use1-sandbox
+atmos terraform apply aws/network -s plat-use1-sandbox
 ```
-
-A leaf component (no inbound remote state), so it applies immediately once the
-backend exists.
-
-## Step 3 — VPC
-
-Apply **last**: the VPC reads the flow-logs bucket via `terraform_remote_state`,
-so it needs the S3 backend enabled (Step 1 migrated) and Step 2 applied.
-
-```bash
-atmos catalog vendor vpc
-atmos terraform plan  vpc -s plat-use1-sandbox
-atmos terraform apply vpc -s plat-use1-sandbox
-```
-
-Network sizing (CIDR, AZs) lives in
-[`stacks/deploy/sandbox.yaml`](../stacks/deploy/sandbox.yaml) — adjust there.
-
-## What Atmos writes into the component
-
-The catalog never applies on your behalf; you run the `plan` and `apply`.
-Before each command Atmos writes the version policy's override files and the
-single-account `providers.tf` into the vendored component (`atmos describe
-component vpc -s plat-use1-sandbox` lists them under `generate`). Credentials
-are whatever your shell already has: the stack's identity is `ambient`, which
-leaves the environment alone.
 
 ## More than one account
 
 Deploy a stack per account, each with that account's credentials and its own
 state backend. The catalog doesn't create accounts or manage AWS Organizations
 ([ADR 0002](adr/0002-retire-organization-tier.md)).
+
+## Coming from the legacy components
+
+`vpc` and `tfstate-backend`, up to `v0.5.0`, were vendored Cloud Posse
+components. There's no in-place upgrade: pointing an existing deployment at
+the new components would create a second network and bucket. Stay on the tag
+you use, or build the new network beside the old one and move workloads over.

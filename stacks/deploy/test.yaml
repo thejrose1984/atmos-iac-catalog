@@ -8,6 +8,8 @@ import:
   - catalog/aws/network
   - catalog/aws/tfstate-backend
   - catalog/k8s/eks
+  - catalog/providers/single-account
+  - catalog/vpc-flow-logs-bucket/defaults
 
 vars:
   namespace: acme
@@ -72,3 +74,9 @@ components:
         name: acme-ci-use1-test
         subnet_ids: [subnet-0a, subnet-0b, subnet-0c]
         deploy_principal_arn: arn:aws:iam::123456789012:role/ci-deploy
+
+    # The last legacy component: `atmos catalog govcheck` runs init and validate
+    # on it (D5).
+    vpc-flow-logs-bucket:
+      metadata:
+        inherits: [legacy-versions, single-account-provider]

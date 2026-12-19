@@ -20,8 +20,8 @@ The repo is mid-migration (ADR 0001, D2):
   the target model; the plan builds them one step at a time (`aws/tfstate-backend`,
   `aws/network` and `aws/eks` exist, `k8s/eks-auto-mode` and the Azure and GCP
   ones follow).
-- **Legacy components** (`components/terraform/<name>/`: `tfstate-backend`,
-  `vpc`, `vpc-flow-logs-bucket`) are Cloud Posse modules vendored just-in-time into
+- **Legacy components** (`components/terraform/<name>/`: only
+  `vpc-flow-logs-bucket` is left) are Cloud Posse modules vendored just-in-time into
   git-ignored files. Only `component.yaml` and `README.md` are committed; never
   commit their `.tf`. Run `atmos catalog vendor [name]` to materialize them.
   They're frozen (see "Making changes") until replaced or retired.
@@ -227,8 +227,8 @@ Cold-starting remote state is a chicken-and-egg: the backend is created with
 **local** state, then migrated into itself (`docs/bootstrap.md`). The
 catalog-owned `aws/tfstate-backend` replaces the legacy one for new stacks.
 `atmos.yaml` keeps `auto_generate_backend_file: false` (Atmos refuses to
-generate one for a stack without `backend_type`, and the sandbox and test
-stacks keep local state); only the Floci stack has a backend, and the smoke
+generate one for a stack without `backend_type`, as in the test stack). The
+sandbox and Floci stacks have a backend, and the smoke
 turns generation on for it with
 `ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=true`. The state move
 needs `ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false`.

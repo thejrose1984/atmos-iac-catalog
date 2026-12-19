@@ -12,7 +12,7 @@ on:
     inputs:
       components:
         description: "Comma-separated components to plan against Floci"
-        default: "vpc-flow-logs-bucket,tfstate-backend,vpc"
+        default: "vpc-flow-logs-bucket"
       engine:
         description: "Engine"
         type: choice
@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 20
     env:
       # workflow_dispatch supplies these; on a labeled PR they fall back here.
-      COMPONENTS: ${{ github.event.inputs.components || 'vpc-flow-logs-bucket,tfstate-backend,vpc' }}
+      COMPONENTS: ${{ github.event.inputs.components || 'vpc-flow-logs-bucket' }}
       ATMOS_COMPONENTS_TERRAFORM_COMMAND: ${{ github.event.inputs.engine || 'terraform' }}
       # The Atmos toolchain checks some tools' release attestations with
       # `gh attestation verify`, which needs a token (read-only here).

@@ -65,6 +65,7 @@ POLICY_CHECKS = [
     {"name": "OPA policy tests", "argv": ["opa", "test", "stacks/schemas/opa"]},
     {"name": "workflow rule (check-workflows.sh)", "argv": ["./scripts/check-workflows.sh"]},
     {"name": "stack policy", "argv": ["./scripts/policy.sh", "stacks"]},
+    {"name": "address plan (no overlapping networks)", "argv": ["./scripts/policy.sh", "cidrs"]},
     {"name": "stack policy tests", "argv": ["./scripts/test-policy.sh"]},
     {"name": "exceptions files", "argv": ["./scripts/policy.sh", "exceptions"]},
     {"name": "control catalog", "argv": ["./scripts/policy.sh", "controls"]},

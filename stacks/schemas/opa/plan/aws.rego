@@ -368,6 +368,19 @@ nat_gateways contains rc if {
 	rc.type == "aws_nat_gateway"
 }
 
+# METADATA
+# title: The plan says which zone each subnet is in
+# custom:
+#   controls: [A1.2, zone-redundancy]
+#   clouds: [aws]
+deny contains msg if {
+	count(nat_gateways) > 0
+	some rc in kept
+	rc.type == "aws_subnet"
+	not is_string(object.get(rc.change.after, "availability_zone", null))
+	msg := sprintf("%s: set availability_zone to a value known at plan time, so the NAT gateways can be checked against the zones (D11)", [rc.address])
+}
+
 subnet_zones contains rc.change.after.availability_zone if {
 	some rc in kept
 	rc.type == "aws_subnet"

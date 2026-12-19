@@ -76,7 +76,7 @@ runs the same commands.
 atmos catalog vendor [name]   # JIT-vendor legacy components, verify against vendor.lock.yaml
 atmos catalog validate        # stacks, workflows (actionlint), committed HCL fmt on both engines (offline)
 atmos catalog lint            # version-policy + cluster-interface lints, and every `policy` check (offline)
-atmos catalog policy          # OPA tests, workflow rule, stack policy, exceptions, controls, CIS, matrix
+atmos catalog policy          # OPA tests, workflow rule, stack policy, address plan, exceptions, controls, CIS, matrix
 atmos catalog matrix          # regenerate docs/compliance.md after changing a rule or control
 atmos catalog test            # mocked tests + fixtures: terraform test + lint, plan policy (no cloud)
 atmos catalog smoke           # Floci up, bootstrap aws/tfstate-backend, apply aws/network, plan legacy components, Floci down

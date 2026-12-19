@@ -81,7 +81,7 @@ commands:
               ] + POLICY_CHECKS)
 
       - name: policy
-        description: "OPA policy: rule tests, workflows, every stack, exceptions, controls, CIS mappings, compliance matrix (offline)"
+        description: "OPA policy: rule tests, workflows, every stack, address plan, exceptions, controls, CIS mappings, compliance matrix (offline)"
         dependencies:
           tools:
             opa: "1.23.3"

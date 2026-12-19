@@ -3,6 +3,7 @@
 # Offline. Exits non-zero on any violation.
 #
 #   policy.sh stacks       the stack policy on every deployable component
+#   policy.sh cidrs        no network in the deploy stacks overlaps another (D11)
 #   policy.sh exceptions   compliance/exceptions.yaml and exceptions.d/*.yaml
 #   policy.sh controls     compliance/controls.yaml and the rules citing it
 #   policy.sh cis          adopters' CIS mappings, and the stacks that need one
@@ -108,6 +109,10 @@ case "${1:-}" in
     config=$(stacks)
     deny "stack policy" data.ci.stacks.deny "$rego/ci/stacks.rego" "$rego/stack" <<<"$config"
     ;;
+  cidrs)
+    config=$(stacks)
+    deny "address plan" data.ci.cidrs.deny "$rego/ci/cidrs.rego" <<<"$config"
+    ;;
   exceptions)
     files=$(exception_files | while read -r f; do jq -n --arg p "$f" --rawfile c "$f" '{path: $p, content: $c}' || exit 1; done | jq -s .)
     jq -n --arg t "$(date -u +%F)" --argjson f "$files" --argjson c "$(to_json compliance/controls.yaml)" \
@@ -158,7 +163,7 @@ case "${1:-}" in
     fi
     ;;
   *)
-    sed -n '2,16p' "$0" >&2
+    sed -n '2,17p' "$0" >&2
     exit 2
     ;;
 esac

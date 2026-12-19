@@ -196,6 +196,11 @@ controls:
     criteria: [A1.2, CC9.1]
     decisions: [D11, D12]
     planned: plan rules (PRs 3-5)
+  - id: address-plan
+    title: Networks have their own address ranges, so regions and clouds can be connected
+    criteria: [A1.2]
+    decisions: [D11]
+    planned: the Azure and GCP networks' ranges (PRs 4-5)
   - id: deletion-protection
     title: Clusters and keys can't be deleted by accident
     criteria: [A1.2]

@@ -7,6 +7,7 @@ import:
   - mixins/policy
   - catalog/aws/network
   - catalog/aws/tfstate-backend
+  - catalog/k8s/eks
 
 vars:
   namespace: acme
@@ -63,3 +64,11 @@ components:
         vpc_cidr: 10.40.0.0/16
         flow_logs:
           bucket_name: acme-ci-use1-test-flow-logs
+
+    # D2, D3, D13, D14, D17: the EKS cluster's mocked tests. Nothing is
+    # deployed here, so the subnets are plain values, not aws/network's state.
+    aws/eks:
+      vars:
+        name: acme-ci-use1-test
+        subnet_ids: [subnet-0a, subnet-0b, subnet-0c]
+        deploy_principal_arn: arn:aws:iam::123456789012:role/ci-deploy

@@ -1,3 +1,5 @@
+# tflint-ignore-file: terraform_unused_declarations
+#
 # The inputs every cluster component shares (ADR 0001, D3). This is the source:
 # aws/eks, azure/aks and gcp/gke each carry an exact copy, so the names, types
 # and defaults can't drift apart. Change it here, then run
@@ -6,6 +8,10 @@
 # stacks/catalog/k8s/baseline.yaml sets the same defaults in stack
 # configuration, where the policy reads them; `atmos catalog test` checks that
 # the two agree.
+#
+# The tflint line above, which must come first: a component may not use every
+# shared input itself. Others are for the policy, or for the components that
+# run in the cluster.
 
 variable "kubernetes_version" {
   description = "Kubernetes minor version, such as \"1.x\". Pinned on EKS; the starting version on AKS and GKE, which upgrade themselves (D5)."

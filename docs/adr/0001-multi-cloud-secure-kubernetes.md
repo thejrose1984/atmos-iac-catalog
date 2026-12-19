@@ -271,9 +271,13 @@ policy guide, checked 2026-12-16). A `k8s/eks-auto-mode` helmfile component crea
 them from stack config, and `aws/eks` exposes the outputs they need. The
 exact objects are confirmed against AWS's documentation in PR 3. Auto Mode
 also has no CSI snapshot controller (AWS's Auto Mode storage guide, checked
-2026-12-15), which Velero's data mover needs (D12): `aws/eks` installs the
-`snapshot-controller` EKS add-on, which supports Auto Mode, and
-`k8s/eks-auto-mode` creates a VolumeSnapshotClass for the Auto Mode
+2026-12-15), which Velero's data mover needs (D12). It is installed after
+`k8s/eks-auto-mode` has created the node pools, not by `aws/eks` (amended
+2026-12-18, PR 3c): the controller is a Deployment, and the cluster has no
+nodes until then, so an EKS add-on would have nowhere to run and the apply
+would wait for it until it timed out. PR 3d decides how: the
+`snapshot-controller` EKS add-on, which supports Auto Mode, or its chart.
+`k8s/eks-auto-mode` also creates a VolumeSnapshotClass for the Auto Mode
 driver, `ebs.csi.eks.amazonaws.com`.
 
 **AKS Automatic is the one resource not written with typed resources.**
@@ -1985,7 +1989,7 @@ bucket and the evidence buckets.
    passed on Floci under both engines, and both engines support it. Also the
    Kubernetes version rule and `compliance/k8s-support.yaml` (D5), the D13
    and D17 cluster settings and plan rules for EKS, and the D15 inputs, export and
-   plan rules. Also the `snapshot-controller` add-on and the Auto Mode
+   plan rules. Also, in 3d, the snapshot controller and the Auto Mode
    VolumeSnapshotClass (D2), the optional `egress.next_hop` (D11), and the
    per-namespace secrets identities (D6), the key deletion windows, the
    key-deletion alert and cluster deletion

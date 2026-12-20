@@ -372,3 +372,121 @@ run "long_name_refused" {
 
   expect_failures = [var.name]
 }
+
+run "isolated_namespaces" {
+  command = apply
+  variables {
+    namespace_secrets_role_names = { "red" = "acme-ci-red-eso", "blue" = "acme-ci-blue-eso" }
+    namespaces = {
+      red  = { owner_group = "arn:aws:iam::123456789012:role/red" }
+      blue = { owner_group = "arn:aws:iam::123456789012:role/blue" }
+    }
+    alert_destination = "arn:aws:sns:us-east-1:123456789012:on-call"
+  }
+
+  assert {
+    condition = alltrue([for ns, config in var.namespaces :
+      aws_eks_access_entry.owner[ns].principal_arn == config.owner_group &&
+      aws_eks_access_policy_association.owner[ns].principal_arn == config.owner_group &&
+      aws_eks_access_policy_association.owner[ns].access_scope[0].type == "namespace" &&
+      toset(aws_eks_access_policy_association.owner[ns].access_scope[0].namespaces) == toset([ns]) &&
+      endswith(aws_eks_access_policy_association.owner[ns].policy_arn, "/AmazonEKSEditPolicy")
+    ])
+    error_message = "Owners must have edit rights only in their own namespace."
+  }
+
+  assert {
+    condition = length(output.namespace_secrets_role_arns) == 2 && alltrue([for ns, role in aws_iam_role.secrets :
+      role.name == var.namespace_secrets_role_names[ns] &&
+      jsondecode(role.assume_role_policy).Statement[0].Condition.StringEquals == {
+        "oidc.eks.us-east-1.amazonaws.com/id/MOCK:sub" = "system:serviceaccount:${ns}:external-secrets"
+        "oidc.eks.us-east-1.amazonaws.com/id/MOCK:aud" = "sts.amazonaws.com"
+      } &&
+      jsondecode(role.assume_role_policy).Statement[0].Principal.Federated == aws_iam_openid_connect_provider.cluster.arn &&
+      aws_iam_role_policy.secrets[ns].role == role.name &&
+      jsondecode(aws_iam_role_policy.secrets[ns].policy).Statement[0].Resource == "arn:aws:secretsmanager:us-east-1:123456789012:secret:acme-ci/${ns}/*"
+    ])
+    error_message = "Each secrets role must bind one service account to one secret prefix."
+  }
+
+  assert {
+    condition     = toset(jsondecode(aws_cloudwatch_event_rule.key_recovery[0].event_pattern).detail.eventName) == toset(["DisableKey", "ScheduleKeyDeletion"]) && aws_cloudwatch_event_target.key_recovery[0].arn == var.alert_destination && aws_cloudwatch_event_target.key_recovery[0].rule == aws_cloudwatch_event_rule.key_recovery[0].name
+    error_message = "Both KMS events must reach the configured topic."
+  }
+}
+
+run "admin_owner_refused" {
+  command = plan
+  variables {
+    namespace_secrets_role_names = { "red" = "acme-ci-red-eso" }
+    namespaces                   = { red = { owner_group = "arn:aws:iam::123456789012:role/deploy" } }
+  }
+  expect_failures = [aws_eks_access_entry.owner["red"]]
+}
+
+run "wildcard_namespace_refused" {
+  command = plan
+  variables {
+    namespace_secrets_role_names = { "red*" = "acme-ci-red-eso" }
+    namespaces                   = { "red*" = { owner_group = "arn:aws:iam::123456789012:role/red" } }
+  }
+  expect_failures = [aws_eks_access_entry.owner["red*"]]
+}
+
+run "invalid_topic_refused" {
+  command = plan
+  variables {
+    alert_destination = "email"
+  }
+  expect_failures = [aws_cloudwatch_event_target.key_recovery[0]]
+}
+
+run "duplicate_owner_refused" {
+  command = plan
+  variables {
+    namespace_secrets_role_names = { "red" = "acme-ci-red-eso", "blue" = "acme-ci-blue-eso" }
+    namespaces = {
+      red  = { owner_group = "arn:aws:iam::123456789012:role/red" }
+      blue = { owner_group = "arn:aws:iam::123456789012:role/red" }
+    }
+  }
+  expect_failures = [aws_eks_access_entry.owner]
+}
+
+run "system_namespace_refused" {
+  command = plan
+  variables {
+    namespace_secrets_role_names = { "kube-system" = "acme-ci-kube-system-eso" }
+    namespaces                   = { kube-system = { owner_group = "arn:aws:iam::123456789012:role/red" } }
+  }
+  expect_failures = [aws_eks_access_entry.owner["kube-system"]]
+}
+
+run "missing_role_name" {
+  command = plan
+  variables {
+    namespaces = { red = { owner_group = "arn:aws:iam::123456789012:role/red" } }
+  }
+  expect_failures = [var.namespace_secrets_role_names]
+}
+
+run "duplicate_role_names" {
+  command = plan
+  variables {
+    namespaces = {
+      red  = { owner_group = "arn:aws:iam::123456789012:role/red" }
+      blue = { owner_group = "arn:aws:iam::123456789012:role/blue" }
+    }
+    namespace_secrets_role_names = { red = "same", blue = "Same" }
+  }
+  expect_failures = [var.namespace_secrets_role_names]
+}
+
+run "long_role_name" {
+  command = plan
+  variables {
+    namespaces                   = { red = { owner_group = "arn:aws:iam::123456789012:role/red" } }
+    namespace_secrets_role_names = { red = format("%065d", 1) }
+  }
+  expect_failures = [var.namespace_secrets_role_names]
+}

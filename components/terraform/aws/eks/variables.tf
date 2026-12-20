@@ -64,3 +64,25 @@ variable "api_client_cidrs" {
     error_message = "Each api_client_cidrs entry must be a range inside 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16."
   }
 }
+
+variable "namespace_secrets_role_names" {
+  description = "Account-wide IAM role names supplied by Atmos, keyed by workload namespace."
+  type        = map(string)
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = keys(var.namespace_secrets_role_names) == keys(var.namespaces)
+    error_message = "Supply exactly one secrets role name for each namespace."
+  }
+
+  validation {
+    condition     = alltrue([for name in var.namespace_secrets_role_names : can(regex("^[A-Za-z0-9+=,.@_-]{1,64}$", name))])
+    error_message = "Use valid IAM role names of 1 to 64 characters."
+  }
+
+  validation {
+    condition     = length(distinct([for name in var.namespace_secrets_role_names : try(lower(name), "")])) == length(var.namespace_secrets_role_names)
+    error_message = "IAM role names must be distinct ignoring case."
+  }
+}

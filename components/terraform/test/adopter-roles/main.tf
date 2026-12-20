@@ -1,5 +1,5 @@
 # Test fixture: the IAM roles an adopter already has before it deploys aws/eks,
-# for its pipeline and for break-glass. AWS and Floci both refuse an access
+# for its pipeline, break-glass and namespace owners. AWS and Floci both refuse an access
 # entry for a role that doesn't exist. Applied by `atmos catalog smoke` only.
 
 data "aws_caller_identity" "current" {}

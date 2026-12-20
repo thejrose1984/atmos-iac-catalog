@@ -142,7 +142,7 @@ commands:
               backend = "aws/tfstate-backend"
               # The other components, in deploy order, and the
               # fixture with the roles aws/eks gives access to.
-              owned = ["aws/network", "test-adopter-roles", "aws/eks"]
+              owned = ["aws/network", "test-adopter-roles"]
               tmp = exec.run(["mktemp", "-d"], output = "capture").stdout.strip()
 
               # Atmos writes a backend only when told to (atmos.yaml); the state
@@ -153,13 +153,22 @@ commands:
                   return ["atmos", "terraform", "generate", "planfile", component, "-s", stack,
                           "--format", "json", "--file", tmp + "/" + name + ".json"]
 
-              # Plan, check the plan, apply it, and plan again: no changes (D7).
-              def deploy(component):
-                  apply = ["atmos", "terraform", "apply", component, "-s", stack, "--", "-input=false", "-auto-approve"]
+              # Keep the binary in the private smoke directory. Only show reads
+              # it for policy, and only a successful check reaches apply.
+              def checked_apply(component, prefix, name, args):
+                  binary = tmp + "/" + name + ".tfplan"
+                  document = tmp + "/" + name + ".json"
+                  scope = [component, "-s", stack]
                   return [
-                      ("plan " + component, s3 + planfile(component, "plan")),
-                      ("plan policy " + component, ["./scripts/policy.sh", "plan", component, tmp + "/plan.json"]),
-                      ("apply " + component, s3 + apply),
+                      ("plan " + name, prefix + ["atmos", "terraform", "plan"] + scope + ["-out=" + binary, "--", "-input=false"] + args),
+                      ("export " + name, prefix + ["bash", "-c", 'exec atmos terraform show "$1" -s "$2" -- -json "$3" > "$4"',
+                                                  "show", component, stack, binary, document]),
+                      ("check " + name, ["./scripts/policy.sh", "plan", component, document]),
+                      ("apply " + name, prefix + ["atmos", "terraform", "apply"] + scope + ["--planfile", binary, "--", "-input=false"]),
+                  ]
+
+              def deploy(component):
+                  return checked_apply(component, s3, component.replace("/", "-"), []) + [
                       ("second plan " + component, s3 + planfile(component, "replan")),
                       ("second plan has no changes " + component, ["./scripts/policy.sh", "replan", component, tmp + "/replan.json"]),
                   ]
@@ -172,9 +181,7 @@ commands:
                    ["rm", "-rf", "components/terraform/aws/tfstate-backend/backend.tf.json",
                     "components/terraform/aws/tfstate-backend/.terraform",
                     "components/terraform/aws/tfstate-backend/terraform.tfstate.d"]),
-                  ("plan " + backend, planfile(backend, "plan")),
-                  ("plan policy " + backend, ["./scripts/policy.sh", "plan", backend, tmp + "/plan.json"]),
-                  ("apply " + backend, ["atmos", "terraform", "apply", backend, "-s", stack, "--", "-input=false", "-auto-approve"]),
+              ] + checked_apply(backend, [], "backend", []) + [
                   # -reconfigure (atmos.yaml) would drop the local state instead of moving it.
                   ("move state into the bucket " + backend,
                    s3 + ["ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false", "atmos", "terraform", "init", backend, "-s", stack,
@@ -182,7 +189,11 @@ commands:
                   ("second plan " + backend, s3 + planfile(backend, "replan")),
                   ("second plan has no changes " + backend, ["./scripts/policy.sh", "replan", backend, tmp + "/replan.json"]),
               ]
-              steps = bootstrap + [step for c in owned for step in deploy(c)]
+              before_eks = bootstrap + [step for c in owned for step in deploy(c)]
+              # Only on empty Floci state. Resolve the issuer before planning
+              # any namespace role, then check the full untargeted plan.
+              oidc = "-target=aws_iam_openid_connect_provider.cluster"
+              steps = before_eks + checked_apply("aws/eks", s3, "issuer", [oidc]) + deploy("aws/eks")
               up = exec.run(["atmos", "emulator", "up", "aws", "-s", stack], check = False)
               failed = []
               if up.exit_code != 0:
@@ -194,6 +205,7 @@ commands:
                           break
               # Always stop the emulator, pass or fail.
               exec.run(["atmos", "emulator", "down", "aws", "-s", stack], check = False)
+              exec.run(["rm", "-rf", "--", tmp])
               if failed:
                   fail("smoke failed: " + ", ".join(failed))
 

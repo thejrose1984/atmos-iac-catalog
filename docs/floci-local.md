@@ -69,6 +69,9 @@ the emulator.
 both engines and on Atmos's `use` and floor. Each plan writes its summary
 (resource badges, the diff, a reproduce command) to the job summary.
 
+For each apply, the smoke test saves a binary plan, checks its JSON
+with the plan policy and applies that same binary.
+
 On empty Floci state only, the smoke test first plans, checks and applies
 the EKS OIDC provider and its dependencies with `-target`. It then runs
 the full untargeted EKS plan and policy check before creating namespace

@@ -33,6 +33,8 @@ done
 # Exercise Atmos, Helmfile and the local chart together in the pinned toolchain.
 if [[ ${1:-} == --render ]]; then
   rendered=$(atmos helmfile template "$component" -s ci-use1-test)
-  diff -u <(jq -cS '.[]' <<<"$objects" | sort) \
-    <(grep '^{' <<<"$rendered" | jq -cS . | sort)
+  # Check both pipelines before diff so a parser error after valid objects fails lint.
+  expected=$(jq -cS '.[]' <<<"$objects" | sort)
+  actual=$(grep '^{' <<<"$rendered" | jq -cS . | sort)
+  diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual")
 fi

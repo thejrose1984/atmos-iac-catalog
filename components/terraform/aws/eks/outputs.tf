@@ -52,3 +52,8 @@ output "namespace_secrets_role_arns" {
   description = "IRSA role for the external-secrets service account in each workload namespace."
   value       = { for ns, role in aws_iam_role.secrets : ns => role.arn }
 }
+
+output "namespace_trust_templates" {
+  description = "IRSA trust documents for first-plan validation, before EKS assigns the issuer and IAM assigns the provider ARN."
+  value       = local.secrets_trust
+}

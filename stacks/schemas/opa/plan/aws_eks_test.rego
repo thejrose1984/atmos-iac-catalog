@@ -203,11 +203,40 @@ test_namespace_trust if {
 	}
 }
 
-test_defer_trust_only_for_new_provider if {
-	role := object.union(secret_rc("aws_iam_role", {}), {"change": {"after_unknown": {"assume_role_policy": true}}})
+first_trust := json.marshal({"Statement": [{
+	"Effect": "Allow",
+	"Principal": {"Federated": "__OIDC_ARN__"},
+	"Action": "sts:AssumeRoleWithWebIdentity",
+	"Condition": {"StringEquals": {
+		"__ISSUER__:aud": "sts.amazonaws.com",
+		"__ISSUER__:sub": "system:serviceaccount:red:external-secrets",
+	}},
+}]})
+
+first_plan := d if {
+	role := object.union(secret_rc("aws_iam_role", {"name": "red-eso"}), {"change": {"after_unknown": {"assume_role_policy": true}}})
 	provider := object.union(rc("aws_iam_openid_connect_provider.cluster", "aws_iam_openid_connect_provider", {}), {"change": {"after_unknown": {"arn": true}}})
-	passes(namespace_plan([role, provider]))
-	one_failure(namespace_plan([role]), "IRSA trust")
+	refs := ["local.secrets_trust", "each.key", "aws_iam_openid_connect_provider.cluster.arn", "local.issuer"]
+	d := object.union(namespace_plan([role, provider]), {"plan": {"configuration": {"root_module": {"resources": [{
+		"address": "aws_iam_role.secrets",
+		"expressions": {"assume_role_policy": {"references": refs}},
+	}]}}}})
+}
+
+test_first_plan_requires_bound_template if {
+	one_failure(first_plan, "IRSA trust")
+	every doc in [first_trust, replace(first_trust, ":red:", ":*:"), replace(first_trust, ":red:", ":blue:"), replace(first_trust, "sts.amazonaws.com", "*"), replace(first_trust, "StringEquals", "StringLike"), replace(first_trust, "__OIDC_ARN__", "*")] {
+		d := object.union(first_plan, {"plan": {"planned_values": {"outputs": {"namespace_trust_templates": {"value": {"red": doc}}}}}})
+		msgs := aws_eks.deny with input as d
+		(count(msgs) == 0) == (doc == first_trust)
+	}
+}
+
+test_first_plan_refuses_unrelated_unknowns if {
+	d := object.union(first_plan, {"plan": {"planned_values": {"outputs": {"namespace_trust_templates": {"value": {"red": first_trust}}}}}})
+	[role, provider] := d.plan.resource_changes
+	one_failure(object.union(d, {"plan": {"resource_changes": [role]}}), "IRSA trust")
 	existing := object.union(role, {"change": {"actions": ["no-op"]}})
-	one_failure(namespace_plan([existing, provider]), "IRSA trust")
+	one_failure(object.union(d, {"plan": {"resource_changes": [existing, provider]}}), "IRSA trust")
+	one_failure(object.union(d, {"plan": {"configuration": {"root_module": {"resources": []}}}}), "IRSA trust")
 }

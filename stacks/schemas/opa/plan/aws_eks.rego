@@ -323,29 +323,45 @@ trust_violations contains msg if {
 	msg := sprintf("%s: restrict IRSA trust to this cluster and namespace's external-secrets service account (D6)", [rc.address])
 }
 
-# The cluster issuer and the OIDC provider ARN are computed at creation.
-# The smoke test evaluates the resolved trust document after apply.
-valid_trust(rc) if {
-	"create" in rc.change.actions
-	rc.change.after_unknown.assume_role_policy == true
-	not rc.change.after.assume_role_policy
-	some provider in kept
-	provider.address == "aws_iam_openid_connect_provider.cluster"
-	provider.change.after_unknown.arn == true
-}
-
 valid_trust(rc) if {
 	ns := rc.index
 	ns in object.keys(variable("namespaces"))
 	rc.change.after.name == variable("namespace_secrets_role_names")[ns]
+	some provider in kept
+	provider.address == "aws_iam_openid_connect_provider.cluster"
+	valid_document(rc, provider)
+}
+
+# On creation, check the template used by this role. An unknown policy
+# by itself never establishes a safe subject or audience.
+valid_document(rc, provider) if {
+	"create" in rc.change.actions
+	rc.change.after_unknown.assume_role_policy == true
+	not rc.change.after.assume_role_policy
+	"create" in provider.change.actions
+	provider.change.after_unknown.arn == true
+	some role in input.plan.configuration.root_module.resources
+	role.address == "aws_iam_role.secrets"
+	refs := role.expressions.assume_role_policy.references
+	"local.secrets_trust" in refs
+	"each.key" in refs
+	"aws_iam_openid_connect_provider.cluster.arn" in refs
+	"local.issuer" in refs
+	template := input.plan.planned_values.outputs.namespace_trust_templates.value[rc.index]
+	exact_trust(template, rc.index, "__ISSUER__", "__OIDC_ARN__")
+}
+
+valid_document(rc, provider) if {
 	some c in clusters
 	c.address == "aws_eks_cluster.this"
 	issuer := trim_prefix(c.change.after.identity[0].oidc[0].issuer, "https://")
 	arn := sprintf("arn:%s:iam::%s:oidc-provider/%s", [current("aws_partition").partition, current("aws_caller_identity").account_id, issuer])
-	some provider in kept
-	provider.address == "aws_iam_openid_connect_provider.cluster"
 	provider.change.after.arn == arn
-	[stmt] := json.unmarshal(rc.change.after.assume_role_policy).Statement
+	exact_trust(rc.change.after.assume_role_policy, rc.index, issuer, arn)
+}
+
+exact_trust(document, ns, issuer, arn) if {
+	[stmt] := json.unmarshal(document).Statement
 	stmt.Effect == "Allow"
 	stmt.Action == "sts:AssumeRoleWithWebIdentity"
 	stmt.Principal == {"Federated": arn}

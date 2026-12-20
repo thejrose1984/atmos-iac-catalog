@@ -55,8 +55,12 @@ If delivery stops, have the key administrator investigate the change.
 For an unintended deletion still in the waiting period, cancel deletion
 first. Cancellation leaves the key disabled. Re-enable the key once safe.
 If the key is gone, configure a replacement customer-managed key with
-the permissions above. Send a test event through EventBridge, confirm
-receipt and check CloudTrail for key changes missed during the outage.
+the permissions above. Set the SNS topic's `KmsMasterKeyId` to the new
+key ARN and update the independent EventBridge rule to match the new
+key ID or ARN. Verify that both paths work again. Send a test event
+through EventBridge and confirm receipt. Test the independent rule
+against sample events for both operations on the replacement key.
+Check CloudTrail for key changes missed during the outage.
 
 ## Threat detection and image scanning
 

@@ -142,7 +142,7 @@ commands:
               backend = "aws/tfstate-backend"
               # The other components, in deploy order, and the
               # fixture with the roles aws/eks gives access to.
-              owned = ["aws/network", "test-adopter-roles", "aws/eks"]
+              owned = ["aws/network", "test-adopter-roles"]
               tmp = exec.run(["mktemp", "-d"], output = "capture").stdout.strip()
 
               # Atmos writes a backend only when told to (atmos.yaml); the state
@@ -182,7 +182,16 @@ commands:
                   ("second plan " + backend, s3 + planfile(backend, "replan")),
                   ("second plan has no changes " + backend, ["./scripts/policy.sh", "replan", backend, tmp + "/replan.json"]),
               ]
-              steps = bootstrap + [step for c in owned for step in deploy(c)]
+              before_eks = bootstrap + [step for c in owned for step in deploy(c)]
+              # Only on empty Floci state. Resolve the issuer before planning
+              # any namespace role, then check the full untargeted plan.
+              oidc = "-target=aws_iam_openid_connect_provider.cluster"
+              steps = before_eks + [
+                  ("plan EKS issuer", s3 + ["TF_CLI_ARGS_plan=" + oidc] + planfile("aws/eks", "issuer")),
+                  ("check EKS issuer", ["./scripts/policy.sh", "plan", "aws/eks", tmp + "/issuer.json"]),
+                  ("bootstrap EKS issuer", s3 + ["atmos", "terraform", "apply", "aws/eks", "-s", stack,
+                                                  "--", "-input=false", "-auto-approve", oidc]),
+              ] + deploy("aws/eks")
               up = exec.run(["atmos", "emulator", "up", "aws", "-s", stack], check = False)
               failed = []
               if up.exit_code != 0:

@@ -68,3 +68,8 @@ the emulator.
 `validate.yml`'s `test-engines` job runs `atmos catalog smoke` on every PR, on
 both engines and on Atmos's `use` and floor. Each plan writes its summary
 (resource badges, the diff, a reproduce command) to the job summary.
+
+On empty Floci state only, the smoke test first plans, checks and applies
+the EKS OIDC provider and its dependencies with `-target`. It then runs
+the full untargeted EKS plan and policy check before creating namespace
+roles. This lets the policy inspect the actual IAM trust document.

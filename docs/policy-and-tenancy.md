@@ -150,13 +150,17 @@ failing the input.
     `sts.amazonaws.com`. Use the default Secrets Manager encryption key
     or arrange the required KMS decrypt permissions separately.
 
-    Run `scripts/policy.sh plan aws/eks PLAN.json` before applying.
-    On first creation, EKS has yet to assign the issuer. The plan rule
-    checks the role's `namespace_trust_templates` entry, including the
-    exact service account and audience. Only the issuer and provider ARN
-    are placeholders. After applying, generate a fresh plan and run
-    `scripts/policy.sh replan aws/eks PLAN.json` to verify the resolved
-    trust against the cluster issuer and provider ARN and check drift.
+    On a new cluster, first deploy with empty `namespaces` and
+    `namespace_secrets_role_names` maps so EKS and IAM assign the issuer
+    and OIDC provider ARN. Then set both maps and generate a fresh full
+    plan. Never clear the maps on an existing deployment to bootstrap it.
+    That would remove existing grants and roles.
+
+    For each stage, run `scripts/policy.sh plan aws/eks PLAN.json` on
+    the saved plan's JSON and apply only the checked plan. The rule
+    rejects unknown trust documents because a template cannot prove
+    which subject and audience IAM will receive. After applying, check
+    drift with `scripts/policy.sh replan aws/eks PLAN.json` on a new plan.
 
     The equivalent isolation uses a Key Vault per namespace on
     Azure, since Key Vault roles can't be limited to a name prefix (each

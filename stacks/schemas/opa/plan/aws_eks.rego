@@ -320,7 +320,7 @@ trust_violations contains msg if {
 	rc.type == "aws_iam_role"
 	rc.name == "secrets"
 	not valid_trust(rc)
-	msg := sprintf("%s: restrict IRSA trust to this cluster and namespace's external-secrets service account (D6)", [rc.address])
+	msg := sprintf("%s: restrict IRSA trust to this cluster and namespace's external-secrets service account (D6). If trust is unknown, bootstrap the cluster and OIDC provider first", [rc.address])
 }
 
 valid_trust(rc) if {
@@ -329,29 +329,10 @@ valid_trust(rc) if {
 	rc.change.after.name == variable("namespace_secrets_role_names")[ns]
 	some provider in kept
 	provider.address == "aws_iam_openid_connect_provider.cluster"
-	valid_document(rc, provider)
-}
 
-# On creation, check the template used by this role. An unknown policy
-# by itself never establishes a safe subject or audience.
-valid_document(rc, provider) if {
-	"create" in rc.change.actions
-	rc.change.after_unknown.assume_role_policy == true
-	not rc.change.after.assume_role_policy
-	"create" in provider.change.actions
-	provider.change.after_unknown.arn == true
-	some role in input.plan.configuration.root_module.resources
-	role.address == "aws_iam_role.secrets"
-	refs := role.expressions.assume_role_policy.references
-	"local.secrets_trust" in refs
-	"each.key" in refs
-	"aws_iam_openid_connect_provider.cluster.arn" in refs
-	"local.issuer" in refs
-	template := input.plan.planned_values.outputs.namespace_trust_templates.value[rc.index]
-	exact_trust(template, rc.index, "__ISSUER__", "__OIDC_ARN__")
-}
-
-valid_document(rc, provider) if {
+	# Plan JSON exposes references but cannot show transformations of an
+	# unknown value. Require the final policy before creating the role.
+	not rc.change.after_unknown.assume_role_policy == true
 	some c in clusters
 	c.address == "aws_eks_cluster.this"
 	issuer := trim_prefix(c.change.after.identity[0].oidc[0].issuer, "https://")

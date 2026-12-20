@@ -39,36 +39,26 @@ resource "aws_eks_access_policy_association" "owner" {
   depends_on = [aws_eks_access_entry.owner]
 }
 
-# EKS assigns the issuer at creation. Expose the exact templates to OPA
-# before either provider identifier is known (D6).
-locals {
-  secrets_trust = {
-    for ns in keys(var.namespaces) : ns => jsonencode({
-      Version = "2012-10-17"
-      Statement = [{
-        Effect    = "Allow"
-        Principal = { Federated = "__OIDC_ARN__" }
-        Action    = "sts:AssumeRoleWithWebIdentity"
-        Condition = {
-          StringEquals = {
-            "__ISSUER__:aud" = "sts.amazonaws.com"
-            "__ISSUER__:sub" = "system:serviceaccount:${ns}:external-secrets"
-          }
-        }
-      }]
-    })
-  }
-}
-
+# Only the SecretStore service account in this namespace can assume the role.
 resource "aws_iam_role" "secrets" {
   for_each = var.namespaces
 
   name = lookup(var.namespace_secrets_role_names, each.key, null)
   tags = var.tags
-  assume_role_policy = replace(
-    replace(local.secrets_trust[each.key], "__OIDC_ARN__", aws_iam_openid_connect_provider.cluster.arn),
-    "__ISSUER__", local.issuer
-  )
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Federated = aws_iam_openid_connect_provider.cluster.arn }
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = {
+          "${local.issuer}:aud" = "sts.amazonaws.com"
+          "${local.issuer}:sub" = "system:serviceaccount:${each.key}:external-secrets"
+        }
+      }
+    }]
+  })
 }
 
 resource "aws_iam_role_policy" "secrets" {

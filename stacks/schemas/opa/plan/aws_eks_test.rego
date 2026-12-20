@@ -196,7 +196,7 @@ test_namespace_trust if {
 		"oidc.eks.us-east-1.amazonaws.com/id/TEST:sub": "system:serviceaccount:red:external-secrets",
 	}}}
 	doc := json.marshal({"Statement": [good]})
-	every policy in [doc, replace(doc, ":red:", ":blue:"), replace(doc, "sts.amazonaws.com", "*"), replace(doc, "StringEquals", "StringLike"), replace(doc, "provider/oidc", "provider/other"), json.marshal({"Statement": [good, good]})] {
+	every policy in [doc, replace(doc, ":red:", ":*:"), replace(doc, ":red:", ":blue:"), replace(doc, "sts.amazonaws.com", "*"), replace(doc, "StringEquals", "StringLike"), replace(doc, "provider/oidc", "provider/other"), json.marshal({"Statement": [good, good]})] {
 		role := secret_rc("aws_iam_role", {"name": "red-eso", "assume_role_policy": policy})
 		msgs := aws_eks.deny with input as namespace_plan([c, group, export, provider, role])
 		(count(msgs) == 0) == (policy == doc)
@@ -223,20 +223,10 @@ first_plan := d if {
 	}]}}}})
 }
 
-test_first_plan_requires_bound_template if {
-	one_failure(first_plan, "IRSA trust")
-	every doc in [first_trust, replace(first_trust, ":red:", ":*:"), replace(first_trust, ":red:", ":blue:"), replace(first_trust, "sts.amazonaws.com", "*"), replace(first_trust, "StringEquals", "StringLike"), replace(first_trust, "__OIDC_ARN__", "*")] {
-		d := object.union(first_plan, {"plan": {"planned_values": {"outputs": {"namespace_trust_templates": {"value": {"red": doc}}}}}})
-		msgs := aws_eks.deny with input as d
-		(count(msgs) == 0) == (doc == first_trust)
-	}
-}
-
-test_first_plan_refuses_unrelated_unknowns if {
+# A wrapper can change the subject without changing the template or
+# references in the plan. Neither proves what IAM will receive.
+test_unknown_trust_refused_even_with_valid_template if {
 	d := object.union(first_plan, {"plan": {"planned_values": {"outputs": {"namespace_trust_templates": {"value": {"red": first_trust}}}}}})
-	[role, provider] := d.plan.resource_changes
-	one_failure(object.union(d, {"plan": {"resource_changes": [role]}}), "IRSA trust")
-	existing := object.union(role, {"change": {"actions": ["no-op"]}})
-	one_failure(object.union(d, {"plan": {"resource_changes": [existing, provider]}}), "IRSA trust")
-	one_failure(object.union(d, {"plan": {"configuration": {"root_module": {"resources": []}}}}), "IRSA trust")
+	one_failure(d, "IRSA trust")
+	one_failure(first_plan, "IRSA trust")
 }

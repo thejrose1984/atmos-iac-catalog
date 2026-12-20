@@ -1,0 +1,6 @@
+releases:
+  - name: eks-auto-mode
+    namespace: kube-system
+    chart: ./chart
+    values:
+      - values.yaml.gotmpl

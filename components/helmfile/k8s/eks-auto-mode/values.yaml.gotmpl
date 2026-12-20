@@ -1,0 +1,2 @@
+{{- $inputs := pick .Values "node_role_name" "subnet_ids" "cluster_security_group_id" "disk_kms_key_arn" -}}
+objects: {{ exec "jq" (list "-ce" "-f" "objects.jq") (toJson $inputs) | trim }}

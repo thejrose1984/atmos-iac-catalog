@@ -91,6 +91,10 @@ ci:
     enabled: true
 
 components:
+  helmfile:
+    base_path: "components/helmfile"
+    command: helmfile
+    use_eks: false # Use the caller’s kubeconfig, including for offline rendering.
   terraform:
     base_path: "components/terraform"
 

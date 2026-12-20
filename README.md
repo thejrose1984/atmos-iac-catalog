@@ -10,7 +10,7 @@ tests only.
 Components (`components/terraform/<cloud>/<name>/`) are code written in this
 repo against provider resources, with OPA policy for SOC 2 and an optional CIS
 Level 1 layer. `aws/tfstate-backend`, `aws/network` and `aws/eks` are in place;
-the Kubernetes components follow. The vendored Cloud Posse components of earlier
+[`k8s/eks-auto-mode`](components/helmfile/k8s/eks-auto-mode/) configures its nodes. The vendored Cloud Posse components of earlier
 releases are gone; `v0.5.0` is the last with them.
 
 Components are **version-governed** and tested on **both Terraform and
@@ -20,7 +20,7 @@ at the latest stable releases and checked in CI — see
 [ADR 0001](docs/adr/0001-multi-cloud-secure-kubernetes.md).
 
 > **Status: actively developed.** Remote state (`aws/tfstate-backend`), the AWS
-> network (`aws/network`), the EKS cluster (`aws/eks`, without nodes yet) and the
+> network (`aws/network`), the EKS cluster (`aws/eks` and its Auto Mode pools) and the
 > policy layer are in place. **Start with the [sandbox](docs/sandbox.md)**. **Pin to the
 > latest tag** ([Releases](https://github.com/thejrose1984/atmos-iac-catalog/releases)
 > · [CHANGELOG](CHANGELOG.md)).
@@ -78,8 +78,8 @@ Fork this repo, or vendor components by tag into your own
 ## Next steps
 
 ADR 0001's [implementation plan](docs/adr/0001-multi-cloud-secure-kubernetes.md#implementation-plan-one-pr-each)
-lists them in order. Next: `aws/eks`'s per-namespace access and secrets
-identities, its `k8s/eks-auto-mode` settings, then GCP and Azure.
+lists them in order. Next are EKS storage and snapshots, isolated emulator
+tests, then GCP and Azure.
 
 ## Versioning
 

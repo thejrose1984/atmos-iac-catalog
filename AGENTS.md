@@ -15,8 +15,8 @@ touches before making it, and don't contradict it without amending the ADR.
 Every component is committed code, written in this repo against provider
 resources (ADR 0001, D2): Terraform in `components/terraform/{aws,azure,gcp}/<name>/`
 and helmfile in `components/helmfile/k8s/<name>/`. The plan builds them one step
-at a time (`aws/tfstate-backend`, `aws/network` and `aws/eks` exist,
-`k8s/eks-auto-mode` and the Azure and GCP ones follow). The vendored Cloud
+at a time (`aws/tfstate-backend`, `aws/network`, `aws/eks` and
+`k8s/eks-auto-mode` exist, with Azure and GCP to follow). The vendored Cloud
 Posse components the catalog began with are gone; `v0.5.0` is the last release
 with them.
 

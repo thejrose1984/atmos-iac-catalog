@@ -1,0 +1,4 @@
+{{- range (required "Missing Auto Mode objects" .Values.objects) }}
+---
+{{ toJson . }}
+{{- end }}

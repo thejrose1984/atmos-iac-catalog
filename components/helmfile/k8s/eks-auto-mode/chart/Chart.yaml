@@ -1,0 +1,4 @@
+apiVersion: v2
+name: eks-auto-mode
+version: 0.1.0
+description: EKS Auto Mode compute and network policy

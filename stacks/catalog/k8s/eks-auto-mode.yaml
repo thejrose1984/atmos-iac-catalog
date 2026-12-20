@@ -1,0 +1,14 @@
+components:
+  helmfile:
+    k8s/eks-auto-mode:
+      metadata:
+        component: k8s/eks-auto-mode
+      dependencies:
+        components:
+          - name: aws/eks
+            kind: terraform
+      vars:
+        node_role_name: !terraform.state aws/eks node_role_name
+        subnet_ids: !terraform.state aws/eks subnet_ids
+        cluster_security_group_id: !terraform.state aws/eks cluster_security_group_id
+        disk_kms_key_arn: !terraform.state aws/eks disk_kms_key_arn

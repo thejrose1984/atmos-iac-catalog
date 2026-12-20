@@ -1970,8 +1970,10 @@ bucket and the evidence buckets.
    passed on Floci under both engines, and both engines support it. Also the
    Kubernetes version rule and `compliance/k8s-support.yaml` (D5), the D13
    and D17 cluster settings and plan rules for EKS, and the D15 inputs, export and
-   plan rules. Also, in 3d, the snapshot controller and the Auto Mode
-   VolumeSnapshotClass (D2) and optional `egress.next_hop` (D11).
+   plan rules. Step 3d splits into compute and network policy (3d.1),
+   the StorageClass, snapshot controller and Auto Mode VolumeSnapshotClass
+   (3d.2, D2), and isolated emulator tests (3d.3, D7). Optional
+   `egress.next_hop` shipped in `aws/network` (3b, D11).
    The IAM roles for namespace secrets (D6), key deletion windows,
    key-deletion alert and cluster deletion protection (D17) belong to 3c.
 4. **GCP:** `gcp/tfstate-backend`, `gcp/network` and an Autopilot `gcp/gke`

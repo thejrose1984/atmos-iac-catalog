@@ -41,6 +41,8 @@ commands:
           tools:
             opa: "1.23.3"
             jq: "1.8.2"
+            helm: "4.3.3"
+            helmfile: "1.9.0"
         steps:
           - name: lint
             type: script
@@ -52,6 +54,7 @@ commands:
                   {"name": "version policy tests", "argv": ["./scripts/test-check-versions.sh"]},
                   {"name": "cluster interface (check-interface.sh)", "argv": ["./scripts/check-interface.sh"]},
                   {"name": "cluster interface tests", "argv": ["./scripts/test-check-interface.sh"]},
+                  {"name": "EKS Auto Mode manifests", "argv": ["./scripts/test-eks-auto-mode.sh", "--render"]},
               ] + POLICY_CHECKS)
 
       - name: policy

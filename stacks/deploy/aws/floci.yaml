@@ -19,6 +19,7 @@ import:
   - catalog/aws/tfstate-backend
   - catalog/emulator/aws
   - catalog/k8s/eks
+  - catalog/k8s/eks-auto-mode
 
 vars:
   namespace: acme

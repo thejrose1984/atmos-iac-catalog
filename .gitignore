@@ -45,6 +45,8 @@ vendor/
 /components/terraform/*/*/providers_override.tf.json
 /components/terraform/*/*/*.junit.xml
 
+/components/helmfile/*/*/*.helmfile.vars.yaml
+
 # Editors / OS
 .idea/
 .vscode/

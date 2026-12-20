@@ -103,7 +103,7 @@ components:
         name: acme-ci-use1-floci
         deploy_principal_arn: arn:aws:iam::000000000000:role/ci-deploy
         namespace_secrets_role_names:
-          demo: acme-ci-usw2-floci-demo-eso
+          demo: acme-ci-use1-floci-demo-eso
         namespaces:
           demo:
             owner_group: arn:aws:iam::000000000000:role/ci-owner

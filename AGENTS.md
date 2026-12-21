@@ -15,8 +15,8 @@ touches before making it, and don't contradict it without amending the ADR.
 Every component is committed code, written in this repo against provider
 resources (ADR 0001, D2): Terraform in `components/terraform/{aws,azure,gcp}/<name>/`
 and helmfile in `components/helmfile/k8s/<name>/`. The plan builds them one step
-at a time (`aws/tfstate-backend`, `aws/network`, `aws/eks` and
-`k8s/eks-auto-mode` exist, with Azure and GCP to follow). The vendored Cloud
+at a time. The AWS components include the Auto Mode pools, storage and
+snapshot controller, with Azure and GCP to follow. The vendored Cloud
 Posse components the catalog began with are gone; `v0.5.0` is the last release
 with them.
 
@@ -176,7 +176,10 @@ fork it (D1; `docs/vendoring.md`), so keep each component self-contained.
 
 ## Bootstrap & dependency order
 
-Deploy order: `aws/tfstate-backend → aws/network → aws/eks`. The catalog
+Deploy `aws/tfstate-backend → aws/network → aws/eks`, then the Auto Mode
+pools and StorageClass, `aws/eks-snapshot-controller` and finally the
+snapshot class. See `components/helmfile/k8s/eks-auto-mode/README.md`.
+The Floci smoke stops at `aws/eks`. The catalog
 deploys into accounts the adopter has; it doesn't manage AWS Organizations
 (ADR 0002).
 Cold-starting remote state is a chicken-and-egg: the backend is created with

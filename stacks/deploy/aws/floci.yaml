@@ -20,6 +20,7 @@ import:
   - catalog/emulator/aws
   - catalog/k8s/eks
   - catalog/k8s/eks-auto-mode
+  - catalog/aws/eks-snapshot-controller
 
 vars:
   namespace: acme
@@ -110,3 +111,10 @@ components:
             owner_group: arn:aws:iam::000000000000:role/ci-owner
         break_glass_group: arn:aws:iam::000000000000:role/break-glass
         api_client_cidrs: [10.60.0.0/24]
+
+    # Same region as the cluster. The mock has no Kubernetes scheduler,
+    # so the add-on is covered by mocked tests, outside the Floci apply.
+    aws/eks-snapshot-controller:
+      providers:
+        aws:
+          region: us-west-2

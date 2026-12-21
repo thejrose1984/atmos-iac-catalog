@@ -1,0 +1,12 @@
+# Install after the Auto Mode pools are ready and before their snapshot
+# class. The cluster and this add-on must use the same AWS region.
+components:
+  terraform:
+    aws/eks-snapshot-controller:
+      metadata:
+        component: aws/eks-snapshot-controller
+      dependencies:
+        components:
+          - name: aws/eks
+      vars:
+        cluster_name: !terraform.state aws/eks cluster_name

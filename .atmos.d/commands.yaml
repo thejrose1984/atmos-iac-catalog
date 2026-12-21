@@ -121,6 +121,12 @@ commands:
           - name: aws-eks-lint
             type: atmos
             command: terraform lint aws/eks -s ci-use1-test
+          - name: aws-eks-snapshot-controller-test
+            type: atmos
+            command: terraform test aws/eks-snapshot-controller -s ci-use1-test
+          - name: aws-eks-snapshot-controller-lint
+            type: atmos
+            command: terraform lint aws/eks-snapshot-controller -s ci-use1-test
           - name: plan-policy
             type: script
             interpreter: starlark

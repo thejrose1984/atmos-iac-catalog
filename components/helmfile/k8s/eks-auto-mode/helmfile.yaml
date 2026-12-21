@@ -4,3 +4,19 @@ releases:
     chart: ./chart
     values:
       - values.yaml.gotmpl
+  # Install only after the managed snapshot controller registers the CRDs.
+  - name: eks-snapshot-class
+    namespace: kube-system
+    chart: ./chart
+    needs:
+      - kube-system/eks-auto-mode
+    values:
+      - objects:
+          - apiVersion: snapshot.storage.k8s.io/v1
+            kind: VolumeSnapshotClass
+            metadata:
+              name: catalog-ebs
+              labels:
+                velero.io/csi-volumesnapshot-class: "true"
+            driver: ebs.csi.eks.amazonaws.com
+            deletionPolicy: Delete

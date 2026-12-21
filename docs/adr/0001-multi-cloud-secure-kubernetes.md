@@ -275,10 +275,13 @@ also has no CSI snapshot controller (AWS's Auto Mode storage guide, checked
 `k8s/eks-auto-mode` has created the node pools, not by `aws/eks` (amended
 2026-12-18, PR 3c): the controller is a Deployment, and the cluster has no
 nodes until then, so an EKS add-on would have nowhere to run and the apply
-would wait for it until it timed out. PR 3d decides how: the
-`snapshot-controller` EKS add-on, which supports Auto Mode, or its chart.
-`k8s/eks-auto-mode` also creates a VolumeSnapshotClass for the Auto Mode
-driver, `ebs.csi.eks.amazonaws.com`.
+would wait for it until it timed out. Step 3d.2 uses the
+[managed EKS add-on](https://docs.aws.amazon.com/eks/latest/userguide/csi-snapshot-controller.html)
+in `aws/eks-snapshot-controller` so EKS also installs the snapshot CRDs.
+The first `k8s/eks-auto-mode` release creates the encrypted default
+StorageClass with the pools. Once the CRDs exist, a second release
+creates the VolumeSnapshotClass for `ebs.csi.eks.amazonaws.com`.
+See the [deployment order](../../components/helmfile/k8s/eks-auto-mode/README.md).
 
 **AKS Automatic is the one resource not written with typed resources.**
 azurerm 5.16.0 can't create it (no Automatic SKU, and a required system node

@@ -9,6 +9,7 @@ import:
   - catalog/aws/tfstate-backend
   - catalog/k8s/eks
   - catalog/k8s/eks-auto-mode
+  - catalog/aws/eks-snapshot-controller
 
 vars:
   namespace: acme
@@ -73,6 +74,10 @@ components:
         name: acme-ci-use1-test
         subnet_ids: [subnet-0a, subnet-0b, subnet-0c]
         deploy_principal_arn: arn:aws:iam::123456789012:role/ci-deploy
+
+    aws/eks-snapshot-controller:
+      vars:
+        cluster_name: acme-ci-use1-test
 
   # Offline Helmfile rendering requires no AWS state.
   helmfile:

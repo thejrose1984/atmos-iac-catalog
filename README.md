@@ -9,9 +9,10 @@ tests only.
 
 Components (`components/terraform/<cloud>/<name>/`) are code written in this
 repo against provider resources, with OPA policy for SOC 2 and an optional CIS
-Level 1 layer. `aws/tfstate-backend`, `aws/network` and `aws/eks` are in place;
-[`k8s/eks-auto-mode`](components/helmfile/k8s/eks-auto-mode/) configures its nodes. The vendored Cloud Posse components of earlier
-releases are gone; `v0.5.0` is the last with them.
+Level 1 layer. After `aws/tfstate-backend`, `aws/network` and `aws/eks`,
+[install the Auto Mode pools, storage and snapshot controller](components/helmfile/k8s/eks-auto-mode/).
+The vendored Cloud Posse components of earlier releases are gone.
+`v0.5.0` is the last with them.
 
 Components are **version-governed** and tested on **both Terraform and
 OpenTofu**: Terraform 1.17, OpenTofu 1.13 and AWS provider `~> 6.75`, pinned
@@ -32,10 +33,12 @@ at the latest stable releases and checked in CI — see
 ├── atmos.yaml                       # Atmos config for developing/validating THIS catalog
 ├── .atmos.d/commands.yaml           # `atmos catalog <task>`: validate, lint, policy, matrix, test, smoke, scan, drift
 ├── components/
+│   ├── helmfile/k8s/eks-auto-mode/  # compute, network policy and storage
 │   └── terraform/
 │       ├── aws/tfstate-backend/     # S3 remote state, native locking, customer-managed KMS key
 │       ├── aws/network/             # private VPC: NAT per zone, endpoints, flow logs (D11)
 │       ├── aws/eks/                 # private EKS Auto Mode cluster
+│       ├── aws/eks-snapshot-controller/ # managed EKS add-on after the pools
 │       └── test/                    # D17 test fixtures (committed): write-only, plain-secret; cluster-interface (D3, the shared cluster inputs)
 ├── stacks/
 │   ├── catalog/                     # Curated config (default vars) per component
@@ -78,8 +81,8 @@ Fork this repo, or vendor components by tag into your own
 ## Next steps
 
 ADR 0001's [implementation plan](docs/adr/0001-multi-cloud-secure-kubernetes.md#implementation-plan-one-pr-each)
-lists them in order. Next are EKS storage and snapshots, isolated emulator
-tests, then GCP and Azure.
+lists them in order. Isolated emulator tests come next, followed by GCP
+and Azure.
 
 ## Versioning
 

@@ -49,5 +49,20 @@ check(.node_role_name | matches("^[A-Za-z0-9+=,.@_-]{1,64}$"); "Missing or inval
       }
     },
     pool("catalog-system"; true),
-    pool("catalog-general"; false)
+    pool("catalog-general"; false),
+    {
+      apiVersion: "storage.k8s.io/v1",
+      kind: "StorageClass",
+      metadata: {
+        name: "catalog-gp3",
+        annotations: {"storageclass.kubernetes.io/is-default-class": "true"}
+      },
+      provisioner: "ebs.csi.eks.amazonaws.com",
+      volumeBindingMode: "WaitForFirstConsumer",
+      allowVolumeExpansion: true,
+      allowedTopologies: [{
+        matchLabelExpressions: [{key: "eks.amazonaws.com/compute-type", values: ["auto"]}]
+      }],
+      parameters: {type: "gp3", encrypted: "true", kmsKeyId: .disk_kms_key_arn}
+    }
   ]

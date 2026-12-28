@@ -8,6 +8,7 @@
 #   policy.sh controls     compliance/controls.yaml and the rules citing it
 #   policy.sh cis          adopters' CIS mappings, and the stacks that need one
 #   policy.sh matrix       print docs/compliance.md; --write or --check it
+#   policy.sh eks-storage STACK < rendered.yaml   check Auto Mode disk keys
 #   policy.sh plan COMPONENT PLAN.json
 #                          the plan policy on one plan (`<engine> show -json`)
 #   policy.sh replan COMPONENT PLAN.json
@@ -149,6 +150,16 @@ case "${1:-}" in
     else
       matrix
     fi
+    ;;
+  eks-storage)
+    [[ $# -eq 2 ]] || { echo "usage: $0 eks-storage STACK < rendered.yaml" >&2; exit 2; }
+    # The local chart emits one JSON object per document. Parse everything
+    # except Helm's comments, separators and blank lines, failing on errors.
+    objects=$(sed -E '/^(#|---[[:space:]]*$|[[:space:]]*$)/d' | jq -cs .)
+    key=$(atmos describe component k8s/eks-auto-mode -s "$2" --format json | jq -er '.vars.disk_kms_key_arn')
+    jq -n --arg key "$key" --argjson objects "$objects" \
+      '{component:"k8s/eks-auto-mode", disk_kms_key_arn:$key, manifests:$objects}' |
+      deny "EKS disk encryption" data.plan.eks_storage.deny "$rego/plan/eks_storage.rego"
     ;;
   plan | replan)
     [[ $# -eq 3 ]] || { echo "usage: $0 $1 COMPONENT PLAN.json" >&2; exit 2; }

@@ -8,6 +8,30 @@ the release gate. This note keeps the reasoning and the per-emulator
 detail. It can change as the components are built, but a change that
 contradicts D7 needs a new ADR.
 
+## Floci image findings
+
+For a failed image scan, check the exact digest, affected package and fixed
+version in the Trivy output. Prefer a patched stable release. If the latest
+stable image still ships the vulnerable package, follow this review process
+(ADR D6, D10).
+
+1. Check the vendor advisory and CISA's
+   [KEV catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog).
+   A CRITICAL finding or evidence of active exploitation requires explicit
+   security approval recorded in the PR before accepting the risk. Escalate
+   an existing exception immediately if either condition changes.
+2. For each newly confirmed HIGH CVE, use a separate `kind: vulnerability`
+   entry in [the catalog exceptions](../compliance/exceptions.yaml). List
+   only affected image tags. Record the owner, `vulnerability-management`
+   control, exposure, mitigations, tracking issue and removal condition.
+   Set expiry within 30 days. Never renew automatically. Any extension
+   needs a fresh scan and a reviewed PR.
+3. The weekly `upstream-drift` job tracks stable releases. In the first
+   patched release PR, bump the tag and digest, remove the old tag from
+   the exception and delete the entry when no tags remain. Run
+   `atmos catalog scan` and `atmos catalog policy`. A new tag gets no
+   suppression from the old entry.
+
 ## Detail
 
 **Enforced by policy, not convention.** A Rego rule in

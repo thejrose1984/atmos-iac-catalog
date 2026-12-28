@@ -228,6 +228,11 @@ never approve or request changes.
   as a function with several outputs).
 - `compliance/exceptions.yaml`: a reason, an owner, an expiry within a year,
   the fields its kind requires, and no broader than the gap.
+  For new Floci findings, check the
+  [image review process](docs/ci-emulators.md#floci-image-findings).
+  Flag grouped CVEs, terms over 30 days, automatic renewals and exceptions
+  left behind by a patched image bump. CRITICAL or actively exploited
+  findings require explicit security approval in the PR.
 - Workflows: no `pull_request_target`, actions pinned to a full commit SHA,
   the least token permissions, no cloud credentials, nothing that merges or
   approves a PR.

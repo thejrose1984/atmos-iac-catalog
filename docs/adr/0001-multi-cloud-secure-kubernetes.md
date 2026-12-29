@@ -904,17 +904,18 @@ On `main` it opens an issue, so a fix that needs more than a version bump
 isn't silently missed. Accepted findings go in `compliance/exceptions.yaml`
 with an owner and an expiry, the same as other gaps.
 
-**Human approval, no auto-merge.** Dependabot opens PRs automatically, and
+**Review and manual merging.** Dependabot opens PRs automatically, and
 nothing merges automatically:
 
-- Branch protection on `main` is two repository rulesets. The first
+- Branch protection on `main` uses three repository rulesets. The first
   requires the D7 checks and the AI review check (below), blocks force
   pushes and deletion, and nothing bypasses it. It names `engines-passed`,
   which fails unless every `test-engines` leg passed, rather than the legs:
   their names carry the Atmos version, so an Atmos bump would rename a
   required check that then never reports. The second requires **one approving review** for every PR,
   Dependabot's included, and code-owner review, and allows only squash
-  merges. Repository auto-merge
+  merges. The third restricts updates to authorized bypass actors.
+  A review vote alone cannot authorize an update. Repository auto-merge
   stays disabled, and no workflow merges PRs (the D7 workflow rule
   enforces this).
 - **These settings need a public repository or a paid plan.** GitHub Free
@@ -973,12 +974,10 @@ nothing merges automatically:
   credential. The rulesets keep the token from pushing to `main`. A fork
   creates its own App.
 
-**One maintainer: a logged bypass and a required AI review.** The catalog
-has one maintainer, and GitHub doesn't count an author's approval of their
-own PR, so the maintainer's own PRs could never be approved. The
-review ruleset therefore lets the repository owner bypass it for pull
-requests only. The checks ruleset still applies, and GitHub records every
-bypass. To make up for the missing second person:
+**One maintainer, a logged bypass and a required AI review.** The sole
+code owner cannot approve their own PRs. The review ruleset lets the
+repository owner bypass it for pull requests only. The checks ruleset
+still applies, and GitHub records every bypass.
 
 - **Every PR gets an AI code review as a required check.** The maintainer
   fixes or answers each finding before merging. The job skips Dependabot
@@ -988,7 +987,7 @@ bypass. To make up for the missing second person:
   fork's come from outside). On the paths `CODEOWNERS` names, the
   review also asks whether the change widens a control and whether the PR
   says why.
-- **The AI reviews; it doesn't approve.** The maintainer configures and
+- **The required AI check only comments.** The maintainer configures and
   starts it, so it isn't separation of duties, and it reads text the PR's
   author wrote, so a PR could steer an approval. It is recorded as a
   compensating control, not as a second reviewer.
@@ -1019,16 +1018,24 @@ bypass. To make up for the missing second person:
   The token isn't a cloud credential, so the no-live-accounts rule is
   unaffected. Another reviewer, such as a GitHub App, can replace it under
   the same rules.
-- **CodeRabbit is an optional second AI reviewer.** Its GitHub App, free for
-  public repositories, also reviews Dependabot and fork PRs, which
-  `review-pr` skips. It is set to comment only: `.coderabbit.yaml` turns
-  off approvals and every code-writing feature that has a setting. The one
-  without is `@coderabbitai local commit`, with which someone who already has
-  write access commits a change it proposed. It isn't a required check,
-  since it is rate-limited and nothing bypasses the checks ruleset, and it
-  doesn't replace `review-pr` or the maintainer's approval. The trade-off is
-  access: the App holds write access to code and workflows, which that file
-  can't narrow. The rulesets keep it from pushing to `main`, but a branch it
+- **CodeRabbit can submit a formal review.** Its GitHub App also reviews
+  Dependabot and fork PRs, which `review-pr` skips. The repository enables
+  [auto-approvals](https://docs.coderabbit.ai/pr-reviews/automatic-approvals)
+  for all eligible authors. CodeRabbit requests changes for blocking
+  findings and can approve after reviewing the latest commit, resolving
+  required threads and passing its required pre-merge checks. Authors
+  cannot use the top-level `approve` or `resolve` commands on their own PRs.
+  A request for changes can block merging even though CodeRabbit's status
+  check is optional. Its approval can count toward the review total.
+  It provides no independent human review and grants no code ownership,
+  merge authority or bypass of required checks. The maintainer still
+  reviews changes before merging. Forks requiring a human vote should
+  disable automatic approvals or enforce human code ownership.
+  CodeRabbit is rate-limited, so only `review-pr` remains a required AI check.
+  `.coderabbit.yaml` disables every configurable code-writing feature.
+  Someone with write access can still use `@coderabbitai local commit`
+  to commit a proposed change. The App retains write access to code and
+  workflows. The rulesets keep it from pushing to `main`, but a branch it
   pushed could run a changed workflow with the repository's secrets. So it is
   installed on this repository only, and uninstalling it is the way to
   revoke that access. A fork doesn't need it.

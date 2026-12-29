@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 #
-# CodeRabbit: an optional second AI reviewer (ADR 0001, D10). It comments,
-# doesn't approve, isn't a required check, and every code-writing feature that
-# has a setting is off. One has none: someone with write access can still reply
+# CodeRabbit is a second AI reviewer (ADR 0001, D10). Its review can count
+# toward GitHub's approval total. Configurable code-writing features stay
+# off. One has no setting: someone with write access can still reply
 # `@coderabbitai local commit` to commit a change it proposed in a comment.
 # `review-pr` in .github/workflows/ai.yml stays the required AI review.
 #
@@ -14,11 +14,12 @@ early_access: false
 
 reviews:
   profile: chill
-  # Never a formal approval or a "changes requested".
+  # Request changes for blocking findings. Let the review decide approval.
   auto_approvals:
-    enabled: false
+    enabled: true
+    approve_on_skipped_review: false
     allow_author_approval: false
-  # Advisory: a failed or rate-limited review never blocks a merge.
+  # The commit status stays optional. A request for changes can block merging.
   fail_commit_status: false
   auto_review:
     enabled: true

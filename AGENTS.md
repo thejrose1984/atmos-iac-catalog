@@ -213,8 +213,9 @@ an emulator doesn't keep is an `emulator-gap` exception.
 
 For AI code review (Codex reads this section; CodeRabbit and the required
 `review-pr` check read the whole file). Report bugs, security regressions and
-contradictions with ADR 0001 or the docs; skip style the linters check, and
-never approve or request changes.
+contradictions with ADR 0001 or the docs. Skip style the linters check.
+Only CodeRabbit may submit approvals or request changes through its
+configured review process (ADR 0001, D10). Codex and `review-pr` comment only.
 
 - Flag anything that widens a security control (an exception, a trusted
   image, a Rego or Gatekeeper rule, workflow permissions, a public endpoint, a

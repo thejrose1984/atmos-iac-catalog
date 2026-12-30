@@ -46,9 +46,9 @@ cat >"$tmp/docker" <<'STUB'
 set -eu
 echo "$*" >>"$TEST_DIR/docker.log"
 case "$*" in
-  "save --platform linux/amd64 -o "*)
+  "save -o "*)
     touch "$TEST_DIR/images.tar"
-    shift 5
+    shift 3
     printf 'docker.io/%s\n' "$@" >"$TEST_DIR/preload" ;;
   *" ctr -n k8s.io images import --local --platform linux/amd64 -")
     [[ $CASE != import-failure ]] || exit 1

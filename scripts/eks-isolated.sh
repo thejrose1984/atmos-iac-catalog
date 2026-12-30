@@ -37,9 +37,9 @@ prepare() {
     docker tag "$ref" "$tag"
     if [[ $tag != rancher/k3s:* ]]; then preload+=("$tag"); fi
   done <"$images"
-  # Export only the hosted runner's platform. A multi-platform OCI index
-  # can reference manifests that the local Docker store never downloaded.
-  docker save --platform linux/amd64 -o "$archive" "${preload[@]}"
+  # Select the platform at import. Hosted Docker versions vary in their
+  # support for platform-specific exports.
+  docker save -o "$archive" "${preload[@]}"
 
   # All forwarded traffic on this job belongs to the test. This covers
   # Docker's default bridge and any VPC bridges Floci creates later.

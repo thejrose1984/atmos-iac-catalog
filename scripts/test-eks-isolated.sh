@@ -46,7 +46,20 @@ cat >"$tmp/docker" <<'STUB'
 set -eu
 echo "$*" >>"$TEST_DIR/docker.log"
 case "$*" in
-  "save "*) touch "$TEST_DIR/images.tar" ;;
+  "save --platform linux/amd64 -o "*)
+    touch "$TEST_DIR/images.tar"
+    shift 5
+    printf 'docker.io/%s\n' "$@" >"$TEST_DIR/preload" ;;
+  *" ctr -n k8s.io images import --local --platform linux/amd64 -")
+    [[ $CASE != import-failure ]] || exit 1
+    touch "$TEST_DIR/imported" ;;
+  *" ctr -n k8s.io images list -q")
+    [[ -e $TEST_DIR/imported ]] || exit 1
+    if [[ $CASE == missing-image ]]; then
+      tail -n +2 "$TEST_DIR/preload"
+    else
+      cat "$TEST_DIR/preload"
+    fi ;;
   "ps -q "*) echo abcdef123456 ;;
   "ps --filter "*) echo floci ;;
   *" run isolation-probe "*)
@@ -103,8 +116,8 @@ while read -r pin; do
   fi
 done <"$pins"
 grep -q 'kubectl apply --dry-run=server' "$tmp/docker.log"
-for scenario in private-failure public-success exec-failure unrelated missing-reject; do
-  rm -f "$tmp/sent"
+for scenario in import-failure missing-image private-failure public-success exec-failure unrelated missing-reject; do
+  rm -f "$tmp/sent" "$tmp/imported"
   if CASE=$scenario "$script" probe "$tmp" >"$tmp/log" 2>&1; then
     echo "probe accepted $scenario" >&2; exit 1
   fi

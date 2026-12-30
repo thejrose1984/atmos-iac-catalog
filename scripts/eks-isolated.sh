@@ -37,7 +37,9 @@ prepare() {
     docker tag "$ref" "$tag"
     if [[ $tag != rancher/k3s:* ]]; then preload+=("$tag"); fi
   done <"$images"
-  docker save -o "$archive" "${preload[@]}"
+  # Export only the hosted runner's platform. A multi-platform OCI index
+  # can reference manifests that the local Docker store never downloaded.
+  docker save --platform linux/amd64 -o "$archive" "${preload[@]}"
 
   # All forwarded traffic on this job belongs to the test. This covers
   # Docker's default bridge and any VPC bridges Floci creates later.
@@ -63,7 +65,27 @@ rejected() {
 
 # Use only the pinned node's bundled kubectl and kubeconfig. Never consult
 # the runner's current context, or expose the k3s credentials to the runner.
-kube() { docker exec "$node" kubectl --request-timeout=150s "$@"; }
+kube() {
+  docker exec "$node" kubectl --request-timeout=150s "$@" ||
+    fail "kubectl failed at script line ${BASH_LINENO[0]}"
+}
+
+import_images() {
+  local ref tag available
+  # Use ctr's local importer with the matching platform. Keep unpacking
+  # enabled. Verify all tags in the same namespace the kubelet uses.
+  if ! docker exec -i "$node" ctr -n k8s.io images import --local --platform linux/amd64 - \
+      <"$archive" 2>"$tmp/import.log"; then
+    cat "$tmp/import.log" >&2
+    fail "containerd import failed: $(tail -c 480 "$tmp/import.log" | tr -cd '[:alnum:] ._:/=-')"
+  fi
+  available=$(docker exec "$node" ctr -n k8s.io images list -q)
+  while read -r ref; do
+    tag=${ref%@*}
+    [[ $tag == rancher/k3s:* ]] && continue
+    grep -Fxq "docker.io/$tag" <<<"$available" || fail "missing preloaded image $tag"
+  done <"$images"
+}
 
 probe() {
   local k3s node busybox metrics before after floci old_probe old_reject new_probe new_reject
@@ -72,7 +94,7 @@ probe() {
   metrics=$(grep '^rancher/mirrored-metrics-server:' "$images")
   node=$(docker ps -q --filter "ancestor=$k3s")
   [[ $node =~ ^[a-f0-9]+$ ]] || fail "expected one running node from $k3s"
-  docker exec -i "$node" ctr -n k8s.io images import - <"$archive"
+  import_images
   kube wait --for=condition=Ready node --all --timeout=120s
   # k3s 1.36.8 ships a manifest for v0.9.1. Keep its deployment and
   # select the preloaded patch explicitly, without relabeling the image.

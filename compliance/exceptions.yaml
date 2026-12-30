@@ -74,6 +74,374 @@ exceptions:
       - floci/floci-gcp:0.16.0
     vulnerabilities:
       - CVE-2026-146838
+  # Isolated EKS only. Trivy 0.77.0, 2026-12-30. See docs/ci-emulators.md
+  # for the build evidence, package review and removal criteria (issue #56).
+  # https://github.com/advisories/GHSA-hfmw-7g3m-gj6q
+  - id: eks-ci-cve-2023-28452
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      False positive for TuDoor response forgery (#56). The binary reports
+      CoreDNS 1.15.0 (a6fde3f), past the 1.11.0 fix. Trivy reads a v0.0.0
+      pseudo-version. Remove on corrected detection or image change.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2023-28452]
+  # https://github.com/coredns/coredns/security/advisories/GHSA-cvx7-x8pj-x2gw
+  - id: eks-ci-cve-2025-47950
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      False positive for DoQ stream amplification (#56). The binary reports
+      CoreDNS 1.15.0 (a6fde3f), past the 1.12.2 fix. Trivy reads a v0.0.0
+      pseudo-version. Remove on corrected detection or image change.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2025-47950]
+  # https://github.com/coredns/coredns/security/advisories/GHSA-c9v3-4pv7-87pr
+  - id: eks-ci-cve-2026-26017
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      False positive for ACL bypass (#56). The binary reports CoreDNS 1.15.0
+      (a6fde3f), past the 1.14.2 fix. Trivy reads a v0.0.0 pseudo-version.
+      Remove on corrected detection or image change.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-26017]
+  # https://github.com/coredns/coredns/security/advisories/GHSA-h75p-j8xm-m278
+  - id: eks-ci-cve-2026-26018
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      False positive for loop plugin denial of service (#56). The binary
+      reports CoreDNS 1.15.0 (a6fde3f), past the 1.14.2 fix. Trivy reads a
+      v0.0.0 pseudo-version. Remove on corrected detection or image change.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-26018]
+  # https://github.com/coredns/coredns/security/advisories/GHSA-2wpx-qpw2-g5h5
+  - id: eks-ci-cve-2026-32934
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      False positive for DoQ stream backlog (#56). The binary reports CoreDNS
+      1.15.0 (a6fde3f), past the 1.14.3 fix. Trivy reads a v0.0.0
+      pseudo-version. Remove on corrected detection or image change.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-32934]
+  # https://github.com/coredns/coredns/security/advisories/GHSA-63cw-r7xf-jmwr
+  - id: eks-ci-cve-2026-32936
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      False positive for oversized DoH queries (#56). The binary reports
+      CoreDNS 1.15.0 (a6fde3f), past the 1.14.3 fix. Trivy reads a v0.0.0
+      pseudo-version. Remove on corrected detection or image change.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-32936]
+  # https://github.com/coredns/coredns/security/advisories/GHSA-qhmp-q7xh-99rh
+  - id: eks-ci-cve-2026-33190
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      False positive for TSIG verification on alternate transports (#56). The
+      binary reports CoreDNS 1.15.0 (a6fde3f), past the 1.14.3 fix. Trivy
+      reads a v0.0.0 pseudo-version. Remove on corrected detection or image
+      change.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-33190]
+  # https://github.com/coredns/coredns/security/advisories/GHSA-h8mm-c463-wjq3
+  - id: eks-ci-cve-2026-33489
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      False positive for transfer stanza selection (#56). The binary reports
+      CoreDNS 1.15.0 (a6fde3f), past the 1.14.3 fix. Trivy reads a v0.0.0
+      pseudo-version. Remove on corrected detection or image change.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-33489]
+  # https://github.com/coredns/coredns/security/advisories/GHSA-vp29-5652-4fw9
+  - id: eks-ci-cve-2026-35579
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      False positive for TSIG bypass on gRPC, QUIC and HTTP (#56). The binary
+      reports CoreDNS 1.15.0 (a6fde3f), past the 1.14.3 fix. Trivy reads a
+      v0.0.0 pseudo-version. Remove on corrected detection or image change.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-35579]
+  # https://github.com/coredns/coredns/security/advisories/GHSA-mrg3-qvqr-jw29
+  - id: eks-ci-cve-2026-82399
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      False positive for custom transport memory exhaustion (#56). The binary
+      reports CoreDNS 1.15.0 (a6fde3f), past the 1.14.7 fix. Trivy reads a
+      v0.0.0 pseudo-version. Remove on corrected detection or image change.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-82399]
+  # https://github.com/coredns/coredns/security/advisories/GHSA-9gm5-9rfh-m6vx
+  - id: eks-ci-cve-2026-86003
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      False positive for UPDATE rejection on alternate transports (#56). The
+      binary reports CoreDNS 1.15.0 (a6fde3f), past the 1.14.7 fix. Trivy
+      reads a v0.0.0 pseudo-version. Remove on corrected detection or image
+      change.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-86003]
+  # https://github.com/klauspost/compress/security/advisories/GHSA-fpmh-frq8-7rj8
+  - id: eks-ci-cve-2026-116591
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      klauspost/compress v1.19.1 (#56). A malformed zstd frame can panic the
+      decoder. The DNS fixture does not ingest external zstd archives. Remove
+      each image when rebuilt with klauspost/compress 1.20.2 or later.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-116591]
+  # https://go.dev/issue/79562
+  - id: eks-ci-cve-2026-39828
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      SSH certificate restrictions in x/crypto v0.47.0 (#56). The isolated k3s
+      job uses local kubectl and no SSH sessions. Remove with x/crypto 0.52.0
+      or later.
+    images: ["rancher/k3s:v1.36.8-k3s1"]
+    vulnerabilities: [CVE-2026-39828]
+  # https://go.dev/issue/79565
+  - id: eks-ci-cve-2026-39829
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      SSH expensive RSA or DSA parameter handling in x/crypto v0.47.0 (#56).
+      The isolated k3s job uses local kubectl and no SSH sessions. Remove with
+      x/crypto 0.52.0 or later.
+    images: ["rancher/k3s:v1.36.8-k3s1"]
+    vulnerabilities: [CVE-2026-39829]
+  # https://go.dev/issue/79564
+  - id: eks-ci-cve-2026-39830
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      SSH unexpected response deadlocks in x/crypto v0.47.0 (#56). The
+      isolated k3s job uses local kubectl and no SSH sessions. Remove with
+      x/crypto 0.52.0 or later.
+    images: ["rancher/k3s:v1.36.8-k3s1"]
+    vulnerabilities: [CVE-2026-39830]
+  # https://go.dev/issue/79566
+  - id: eks-ci-cve-2026-39831
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      SSH security key presence checks in x/crypto v0.47.0 (#56). The isolated
+      k3s job uses local kubectl and no SSH sessions. Remove with x/crypto
+      0.52.0 or later.
+    images: ["rancher/k3s:v1.36.8-k3s1"]
+    vulnerabilities: [CVE-2026-39831]
+  # https://go.dev/issue/79435
+  - id: eks-ci-cve-2026-39832
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      SSH agent constraints in x/crypto v0.47.0 (#56). The isolated k3s job
+      uses local kubectl and no SSH sessions. Remove with x/crypto 0.52.0 or
+      later.
+    images: ["rancher/k3s:v1.36.8-k3s1"]
+    vulnerabilities: [CVE-2026-39832]
+  # https://go.dev/issue/79563
+  - id: eks-ci-cve-2026-39835
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      SSH certificate parsing panics in x/crypto v0.47.0 (#56). The isolated
+      k3s job uses local kubectl and no SSH sessions. Remove with x/crypto
+      0.52.0 or later.
+    images: ["rancher/k3s:v1.36.8-k3s1"]
+    vulnerabilities: [CVE-2026-39835]
+  # https://go.dev/issue/79568
+  - id: eks-ci-cve-2026-42508
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      SSH revoked host keys in x/crypto v0.47.0 (#56). The isolated k3s job
+      uses local kubectl and no SSH sessions. Remove with x/crypto 0.52.0 or
+      later.
+    images: ["rancher/k3s:v1.36.8-k3s1"]
+    vulnerabilities: [CVE-2026-42508]
+  # https://go.dev/issue/79570
+  - id: eks-ci-cve-2026-46595
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      SSH public key callback permissions in x/crypto v0.47.0 (#56). The
+      isolated k3s job uses local kubectl and no SSH sessions. Remove with
+      x/crypto 0.52.0 or later.
+    images: ["rancher/k3s:v1.36.8-k3s1"]
+    vulnerabilities: [CVE-2026-46595]
+  # https://go.dev/issue/79561
+  - id: eks-ci-cve-2026-46597
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      SSH malformed packet handling in x/crypto v0.47.0 (#56). The isolated
+      k3s job uses local kubectl and no SSH sessions. Remove with x/crypto
+      0.52.0 or later.
+    images: ["rancher/k3s:v1.36.8-k3s1"]
+    vulnerabilities: [CVE-2026-46597]
+  # https://go.dev/issue/80213
+  - id: eks-ci-cve-2026-56854
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      SSH source address enforcement in x/crypto v0.47.0 (#56). The isolated
+      k3s job uses local kubectl and no SSH sessions. Remove with x/crypto
+      0.55.0 or later.
+    images: ["rancher/k3s:v1.36.8-k3s1"]
+    vulnerabilities: [CVE-2026-56854]
+  # https://go.dev/issue/82224
+  - id: eks-ci-cve-2026-78661
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      x/net v0.60.0 (#56). HTML parsing can exhaust CPU. Neither the node nor
+      the DNS test accepts HTML documents from external clients. Remove each
+      image when rebuilt with x/net 0.62.0 or later.
+    images: ["rancher/k3s:v1.36.8-k3s1", "rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-78661]
+  # https://go.dev/issue/82374
+  - id: eks-ci-cve-2026-97044
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      x/net v0.60.0 (#56). IDNA conversion can exhaust CPU. The isolated test
+      uses fixed service names and numeric IPs. CoreDNS also needs a Go 1.27.5
+      rebuild. Remove each image when rebuilt with x/net 0.64.0 or later.
+    images: ["rancher/k3s:v1.36.8-k3s1", "rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-97044]
+  # https://go.dev/issue/83243
+  - id: eks-ci-cve-2026-97048
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      Go v1.27.3 (#56). Media type parsing can allocate excessive memory. The
+      job exposes no public HTTP upload service. Remove each image when
+      rebuilt with Go 1.27.5 or later.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-97048]
+  # https://go.dev/issue/83244
+  - id: eks-ci-cve-2026-97049
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      Go v1.27.3 (#56). Multipart headers can retain large buffers. The DNS
+      fixture accepts no multipart uploads. Remove each image when rebuilt
+      with Go 1.27.5 or later.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-97049]
+  # https://go.dev/issue/83251
+  - id: eks-ci-cve-2026-97050
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      Go v1.27.3 (#56). Legacy JSON error reporting can exhaust memory. The
+      test supplies only local configuration and no external JSON input.
+      Remove each image when rebuilt with Go 1.27.5 or later.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-97050]
+  # https://go.dev/issue/83349
+  - id: eks-ci-cve-2026-97053
+    kind: vulnerability
+    owner: "@thejrose1984"
+    controls: [vulnerability-management]
+    created: 2026-12-30
+    expires: 2027-01-27
+    reason: >-
+      Go v1.27.3 (#56). HTTPS proxy connection reuse can expose requests. This
+      DNS fixture configures no HTTPS proxy. Remove each image when rebuilt
+      with Go 1.27.5 or later.
+    images: ["rancher/mirrored-coredns-coredns:1.15.0"]
+    vulnerabilities: [CVE-2026-97053]
   - id: floci-kms-rotation-period
     kind: emulator-gap
     owner: "@thejrose1984"

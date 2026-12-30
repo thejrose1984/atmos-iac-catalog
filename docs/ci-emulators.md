@@ -28,9 +28,12 @@ workstation or self-hosted runner.
 
 1. Before starting Floci, the job checks the exception and pulls the pinned
    emulator and [k3s images](../stacks/ci/eks-images.txt) by digest. The
-   local tags match Floci's EKS version mapping and k3s's system manifests.
-   When changing the EKS minor or Floci, verify that mapping, refresh the
-   system image list and digests together and run the image scan.
+   overlay uses the requested EKS minor in Floci's k3s image template
+   and selects the Auto Mode storage provisioner explicitly. The k3s
+   manifest requests metrics-server v0.9.1. The isolated job updates that
+   deployment to the preloaded v0.9.2 before waiting for its rollout.
+   On a version bump, check the mapping, refresh all the system image
+   tags and digests together and run the image scan.
 2. The job installs the IPv4 filter in `DOCKER-USER` and rejects forwarded
    IPv6. It keeps both filters until GitHub discards the runner, including
    on failure. The ordinary smoke and the isolated job share the same state
@@ -38,13 +41,42 @@ workstation or self-hosted runner.
 3. The job finds the node by its pinned image, imports the tarball into
    containerd and waits for the node, CoreDNS and metrics server. The
    node's bundled kubectl uses the local k3s context. A preloaded BusyBox
-   pod must reach Floci's readiness endpoint. Its request to `1.1.1.1:80`
+   pod tolerates the control plane's `NoSchedule` taint so it can run
+   before any NodePool exists. It must reach Floci's readiness endpoint. Its request to `1.1.1.1:80`
    must fail and increment both the probe and reject counters on the runner.
 4. Helmfile renders the first Auto Mode release from EKS state. OPA checks
    the disk key and the Kubernetes API checks the same file with a server-side
    dry run. This does not provision worker nodes or verify AWS scheduling,
    disk encryption, controller reconciliation or snapshots. See the
    [first deployment checks](../components/helmfile/k8s/eks-auto-mode/README.md#first-deployment-checks).
+
+### EKS image review on 2026-12-30
+
+[Issue #56](https://github.com/thejrose1984/atmos-iac-catalog/issues/56)
+tracks the image scan. On Linux amd64, Trivy 0.77.0 reported 35 fixable
+HIGH package findings across 28 CVEs on the revised pins, with no CRITICAL
+findings. The [exceptions](../compliance/exceptions.yaml) link each advisory
+and expire on 2027-01-27. None of the 28 IDs appeared in the
+[CISA KEV catalog](https://github.com/cisagov/kev-data/blob/develop/known_exploited_vulnerabilities.csv)
+at review time.
+
+- **CoreDNS** reported 19 findings. Eleven target the main module. Running
+  `-version` on the exact image digest with networking disabled returned
+  `CoreDNS-1.15.0`, Go 1.27.3 and revision `a6fde3f`. Trivy reads
+  `v0.0.0-20261021021732-a6fde3fe339c` for the same revision. All eleven
+  fixes shipped by 1.14.7. The remaining eight findings concern zstd,
+  x/net and the Go runtime. CVE-2026-97044 occurs in both x/net and Go.
+- **k3s** reported 16 findings. Ten concern SSH in x/crypto. Two x/net
+  advisories occur in each of k3s, runc and the containerd shim, and
+  both also apply to CoreDNS. The job uses no SSH sessions. Only the
+  preloaded fixtures run in this disposable cluster. The dependency
+  exceptions acknowledge residual risk until rebuilt images are available.
+- **Metrics server and provisioner** had no matching findings. Trivy
+  returned no scan targets for pause or BusyBox, so coverage is limited.
+
+Recheck the tags against the current database before expiry and remove
+each exception as soon as the corrected image or detection is available.
+Do not carry exceptions to new tags.
 
 ## Floci image findings
 

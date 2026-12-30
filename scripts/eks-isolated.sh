@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # D7. The VM is the isolation boundary. Keep the firewall in place until
 # GitHub discards it, including if an apply or emulator teardown fails.
-set -euo pipefail
+set -Eeuo pipefail
+# Keep the failing line visible in check annotations even without the job log.
+trap 'echo "::error file=scripts/eks-isolated.sh,line=$LINENO::EKS isolation failed at line $LINENO" >&2' ERR
 
-fail() { echo "EKS isolation: $*" >&2; exit 1; }
+fail() { echo "::error::EKS isolation: $*" >&2; exit 1; }
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted &&
    ${RUNNER_OS:-} == Linux && ${ATMOS_STACKS_INCLUDED_PATHS:-} == ci/eks-isolated.yaml ]] ||
   fail "requires the isolated stack on a disposable GitHub-hosted Linux runner"
@@ -64,13 +66,17 @@ rejected() {
 kube() { docker exec "$node" kubectl --request-timeout=150s "$@"; }
 
 probe() {
-  local k3s node busybox before after floci old_probe old_reject new_probe new_reject
+  local k3s node busybox metrics before after floci old_probe old_reject new_probe new_reject
   k3s=$(grep '^rancher/k3s:' "$images")
   busybox=$(grep '^rancher/mirrored-library-busybox:' "$images")
+  metrics=$(grep '^rancher/mirrored-metrics-server:' "$images")
   node=$(docker ps -q --filter "ancestor=$k3s")
   [[ $node =~ ^[a-f0-9]+$ ]] || fail "expected one running node from $k3s"
   docker exec -i "$node" ctr -n k8s.io images import - <"$archive"
   kube wait --for=condition=Ready node --all --timeout=120s
+  # k3s 1.36.8 ships a manifest for v0.9.1. Keep its deployment and
+  # select the preloaded patch explicitly, without relabeling the image.
+  kube -n kube-system set image deployment/metrics-server "metrics-server=${metrics%@*}"
   kube -n kube-system rollout status deployment/coredns --timeout=120s
   kube -n kube-system rollout status deployment/metrics-server --timeout=120s
   kube -n kube-system get pods -o wide
@@ -78,7 +84,11 @@ probe() {
   # Require a working pod and a successful private HTTP request first.
   floci=$(docker ps --filter label=tools.atmos.instance=ci-use1-floci/emulator/aws --format '{{.Names}}')
   [[ $floci =~ ^[a-zA-Z0-9_.-]+$ ]] || fail "expected one Floci container"
-  kube run isolation-probe --restart=Never --image="${busybox%@*}" --image-pull-policy=Never --command -- sleep 300
+  # Auto Mode taints the control plane before any NodePool exists. Only
+  # this test pod needs to run there. Leave the node's taints intact.
+  kube run isolation-probe --restart=Never --image="${busybox%@*}" --image-pull-policy=Never \
+    --overrides='{"spec":{"tolerations":[{"key":"node-role.kubernetes.io/control-plane","operator":"Exists","effect":"NoSchedule"}]}}' \
+    --command -- sleep 300
   kube wait --for=condition=Ready pod/isolation-probe --timeout=120s
   kube exec isolation-probe -- wget -T 5 -qO- "http://$floci:4566/_floci/init" | jq -e '.ready == true'
 

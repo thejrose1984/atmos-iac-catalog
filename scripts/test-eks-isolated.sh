@@ -14,7 +14,15 @@ container() {
 }
 container | jq -e '.env.FLOCI_SERVICES_EKS_MOCK == "true" and (.mounts // []) == []'
 ATMOS_STACKS_INCLUDED_PATHS=$overlay atmos validate stacks
-ATMOS_STACKS_INCLUDED_PATHS=$overlay container | jq -e '
+pins=stacks/ci/eks-images.txt
+minor=$(awk '$1 == "kubernetes_version:" {gsub(/"/,"",$2); print $2}' stacks/catalog/k8s/baseline.yaml)
+ATMOS_STACKS_INCLUDED_PATHS=$overlay container | jq -e --arg minor "$minor" --rawfile pins "$pins" '
+  ($pins | split("\n") | map(split("@")[0])) as $tags |
+  (.env.FLOCI_SERVICES_EKS_IMAGE_TEMPLATE | sub("%s"; $minor)) as $node |
+  (.env.FLOCI_SERVICES_EKS_BLOCK_STORAGE_PROVISIONER_IMAGE) as $provisioner |
+  ($node | startswith("rancher/k3s:v"+$minor+".")) and
+  ($provisioner | startswith("rancher/local-path-provisioner:")) and
+  ($tags | index($node) != null and index($provisioner) != null) and
   .env.FLOCI_SERVICES_EKS_MOCK == "false" and
   .mounts == [{type:"bind", source:"/var/run/docker.sock", target:"/var/run/docker.sock"}]'
 awk -F '[:@]' 'seen[$1]++ {exit 1} END {if (NR < 2) exit 1}' stacks/ci/eks-images.txt
@@ -41,6 +49,12 @@ case "$*" in
   "save "*) touch "$TEST_DIR/images.tar" ;;
   "ps -q "*) echo abcdef123456 ;;
   "ps --filter "*) echo floci ;;
+  *" run isolation-probe "*)
+    for arg in "$@"; do
+      if [[ $arg == --overrides=* ]]; then
+        printf '%s\n' "${arg#--overrides=}" >"$TEST_DIR/overrides"
+      fi
+    done ;;
   *" exec isolation-probe -- wget "*) [[ $CASE != private-failure ]] && echo '{"ready":true}' ;;
   *" exec isolation-probe -- sh "*)
     [[ $CASE != exec-failure ]] || exit 1
@@ -78,6 +92,16 @@ grep -Fxq -- '-n iptables -w -I DOCKER-USER 1 -j CATALOG-EKS' "$tmp/firewall"
 grep -Fxq -- '-n iptables -w -A CATALOG-EKS -j REJECT' "$tmp/firewall"
 grep -Fxq -- '-n ip6tables -w -I FORWARD 1 -j REJECT' "$tmp/firewall"
 CASE=blocked "$script" probe "$tmp"
+jq -e '.spec.tolerations == [{key:"node-role.kubernetes.io/control-plane",operator:"Exists",effect:"NoSchedule"}]' "$tmp/overrides"
+metrics=$(grep '^rancher/mirrored-metrics-server:' "$pins")
+grep -Fq "set image deployment/metrics-server metrics-server=${metrics%@*}" "$tmp/docker.log"
+while read -r pin; do
+  grep -Fxq "pull $pin" "$tmp/docker.log"
+  grep -Fxq "tag $pin ${pin%@*}" "$tmp/docker.log"
+  if [[ $pin != rancher/k3s:* ]]; then
+    grep '^save ' "$tmp/docker.log" | grep -Fqw -- "${pin%@*}"
+  fi
+done <"$pins"
 grep -q 'kubectl apply --dry-run=server' "$tmp/docker.log"
 for scenario in private-failure public-success exec-failure unrelated missing-reject; do
   rm -f "$tmp/sent"

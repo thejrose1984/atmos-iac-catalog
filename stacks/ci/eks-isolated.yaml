@@ -1,0 +1,15 @@
+# Select explicitly only on a disposable GitHub-hosted runner (ADR 0001 D7).
+import:
+  - deploy/aws/floci
+
+components:
+  emulator:
+    aws:
+      container:
+        env:
+          FLOCI_SERVICES_EKS_MOCK: "false"
+          FLOCI_SERVICES_EKS_CONTROL_PLANE_RUNS_PODS_WITHOUT_NODES: "true"
+        mounts:
+          - type: bind
+            source: /var/run/docker.sock
+            target: /var/run/docker.sock

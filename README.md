@@ -31,7 +31,7 @@ at the latest stable releases and checked in CI — see
 ```
 .
 ├── atmos.yaml                       # Atmos config for developing/validating THIS catalog
-├── .atmos.d/commands.yaml           # `atmos catalog <task>`: validate, lint, policy, matrix, test, smoke, scan, drift
+├── .atmos.d/commands.yaml           # `atmos catalog <task>`: validate, lint, policy, matrix, test, smoke, eks-isolated, scan, drift
 ├── components/
 │   ├── helmfile/k8s/eks-auto-mode/  # compute, network policy and storage
 │   └── terraform/
@@ -118,6 +118,11 @@ CI runs the same commands, and each writes its results to the GitHub job
 summary: `validate` (validate, lint, and test + smoke on both engines and on
 Atmos's `use` and floor) on every PR,
 `scan`, and the weekly `upstream-drift` check.
+
+The [isolated EKS job](docs/ci-emulators.md#isolated-eks-on-floci) runs
+separately on both engines. It needs a disposable GitHub-hosted runner
+because it mounts the Docker socket and changes the runner firewall.
+Local smoke tests use Floci's socket-free EKS mock.
 
 ## License
 

@@ -64,7 +64,9 @@ default-deny policies belong to ADR 0001 step 6.
 
 ## First deployment checks
 
-The Floci EKS mock has no Kubernetes API. Render only on the fixture.
+The default Floci EKS mock has no Kubernetes API. The separate
+[isolated job](../../../../docs/ci-emulators.md#isolated-eks-on-floci) checks
+the first release with a server-side dry run against Floci's k3s cluster.
 In an adopter cluster, check both NodePools and the NodeClass report Ready,
 schedule a workload, and verify its node's subnet, security group and EBS
 key. Confirm a deny policy blocks a test client, an explicit allow restores

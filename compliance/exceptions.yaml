@@ -17,6 +17,20 @@
 #                      upstream `issue`. Only the drift check reads it.
 # kind: gap            any other accepted gap.
 exceptions:
+  - id: floci-eks-isolated-docker-socket
+    kind: gap
+    owner: "@thejrose1984"
+    controls: [change-control]
+    created: 2026-12-30
+    expires: 2027-03-30
+    reason: >-
+      Only validate.yml's eks-isolated job mounts /var/run/docker.sock into
+      digest-pinned Floci to start the k3s node (D7). This grants runner root
+      access, including the ability to bypass network rules. Use a fresh
+      GitHub-hosted VM per engine with no cloud credentials, no persisted
+      checkout token and no shared caches. Discard the VM after each job.
+      Remove when Floci can run k3s without the socket. The default smoke
+      and local stack remain socket-free.
   - id: emulator-base-image-cves-2026-12
     kind: vulnerability
     owner: "@thejrose1984"
@@ -50,7 +64,8 @@ exceptions:
       stable Floci images (catalog issue #56). Red Hat identifies yi_US
       (CP1255) as the affected locale. Neither the images nor our emulator
       settings select it. The emulators run only in ephemeral local and CI
-      tests on loopback, without a Docker socket, real credentials or data.
+      tests on loopback without real credentials or data. Only the isolated
+      EKS job mounts the socket (floci-eks-isolated-docker-socket).
       Remove each tag when the first stable image with the RHEL 9 fix
       (glibc 2.34-290.el9_9.3 or later) passes a fresh scan.
     images:

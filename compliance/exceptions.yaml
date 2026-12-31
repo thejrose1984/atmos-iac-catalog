@@ -80,7 +80,6 @@ exceptions:
       Remove each tag when the first stable image with the RHEL 9 fix
       (glibc 2.34-290.el9_9.3 or later) passes a fresh scan.
     images:
-      - floci/floci:2.7.0
       - floci/floci-az:0.20.0
       - floci/floci-gcp:0.16.0
     vulnerabilities:

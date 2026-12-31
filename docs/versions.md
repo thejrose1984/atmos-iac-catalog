@@ -68,8 +68,8 @@ adopters resolve their own.
    an ephemeral value written through a write-only attribute, D17), then
    `atmos catalog smoke` (the AWS components applied in the Floci stack on the
    pinned emulator). Each writes its results to the job summary. The
-   ruleset on `main` requires `engines-passed`, which fails unless every leg
-   passed.
+   ruleset on `main` requires `engines-passed`, which requires all four engine/version
+   combinations and both [isolated EKS probes](ci-emulators.md#isolated-eks-on-floci).
 
 ## Upgrading
 

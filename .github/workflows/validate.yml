@@ -12,7 +12,7 @@ name: validate
 #   (`atmos terraform test` and `lint`, and the plan policy), then the
 #   components applied on the pinned Floci emulator. No cloud account or
 #   credentials.
-# - engines-passed: fails unless every test-engines leg passed. The ruleset on
+# - engines-passed: requires test-engines and both isolated EKS legs. The ruleset on
 #   main requires this one name, not the legs', which carry the Atmos version
 #   and so change with every Atmos bump (D10).
 on:
@@ -91,11 +91,15 @@ jobs:
         if: success() || failure()
         run: atmos catalog smoke
 
-  # D7: independent of engines-passed until both legs are stable. Failures
-  # stay visible. Only this disposable runner gives Floci the Docker socket.
+  # D7: only these disposable runners give Floci the Docker socket.
   eks-isolated:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    # Matrix outputs merge by key. Each leg writes only its own key after
+    # the real probe, so a skipped leg cannot hide behind its sibling.
+    outputs:
+      terraform: ${{ steps.probe.outputs.terraform }}
+      opentofu: ${{ steps.probe.outputs.opentofu }}
     strategy:
       fail-fast: false
       matrix:
@@ -116,23 +120,31 @@ jobs:
           mapfile -t tools < <(awk '$1 ~ /^(terraform|opentofu|helm|helmfile|jq|opa)$/ {print $1 "@" $2}' .tool-versions)
           atmos toolchain install "${tools[@]}"
       - name: atmos catalog eks-isolated
-        run: atmos catalog eks-isolated
+        id: probe
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          atmos catalog eks-isolated && echo "$ENGINE=success" >> "$GITHUB_OUTPUT"
 
   # A required check, so keep the name. `always()` because a skipped job would
   # pass a required check: without it, a failed leg would let a PR merge.
   engines-passed:
-    needs: test-engines
+    needs: [test-engines, eks-isolated]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Fail unless every test-engines leg passed
+      - name: Require both matrices and each isolated probe
         env:
-          RESULT: ${{ needs.test-engines.result }}
+          TESTS: ${{ needs.test-engines.result }}
+          EKS: ${{ needs.eks-isolated.result }}
+          TERRAFORM: ${{ needs.eks-isolated.outputs.terraform }}
+          OPENTOFU: ${{ needs.eks-isolated.outputs.opentofu }}
         run: |
-          echo "test-engines: $RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "$RESULT" = success ]
+          echo "test-engines: $TESTS, eks-isolated: $EKS" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "EKS probes: terraform=${TERRAFORM:-missing}, opentofu=${OPENTOFU:-missing}" | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$TESTS" == success && "$EKS" == success && "$TERRAFORM" == success && "$OPENTOFU" == success ]]
 
   # Exercise the same offline pilot at the floor and on use, outside the gates.
   checkov:

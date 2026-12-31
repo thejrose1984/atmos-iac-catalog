@@ -49,6 +49,8 @@ commands:
             interpreter: starlark
             script: |
               load("scripts/atmos/report.star", "POLICY_CHECKS", "run_checks")
+              load("scripts/atmos/test-engines-gate.star", "test_engines_gate")
+              test_engines_gate()
               run_checks("Lint", [
                   {"name": "version policy (check-versions.sh)", "argv": ["./scripts/check-versions.sh"]},
                   {"name": "version policy tests", "argv": ["./scripts/test-check-versions.sh"]},

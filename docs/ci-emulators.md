@@ -34,8 +34,9 @@ workstation or self-hosted runner.
    deployment to the preloaded v0.9.2 before waiting for its rollout.
    On a version bump, check the mapping, refresh all the system image
    tags and digests together and run the image scan. For each workload
-   image, the job checks the Linux amd64 config against the pinned image
-   ID and verifies every config and layer digest. It archives just the
+   image, Docker Buildx reads the pinned index and its Linux amd64
+   manifest. The job verifies both digests, pulls the child by digest
+   and checks the exported config and every layer. It archives just the
    Docker manifest and its referenced blobs so containerd cannot select
    a different manifest from a parallel OCI index.
 2. The job installs the IPv4 filter in `DOCKER-USER` and rejects forwarded

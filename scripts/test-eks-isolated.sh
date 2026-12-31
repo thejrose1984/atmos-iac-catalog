@@ -46,8 +46,13 @@ cat >"$tmp/docker" <<'STUB'
 set -eu
 echo "$*" >>"$TEST_DIR/docker.log"
 case "$*" in
-  "image inspect "*)
-    echo "sha256:$(sha256sum "$TEST_DIR/config" | cut -d' ' -f1)" ;;
+  "buildx imagetools inspect --raw "*)
+    if [[ $5 == *@$CHILD ]]; then
+      cat "$TEST_DIR/child"
+    else
+      cat "$TEST_DIR/index"
+      if [[ ${CASE:-} == corrupt-index ]]; then echo changed; fi
+    fi ;;
   "save "*)
     [[ $# == 2 ]]
     dir=$(mktemp -d "$TEST_DIR/export.XXXXXX")
@@ -105,7 +110,7 @@ case "$*" in
   "helmfile template "*) jq .vars "$TEST_DIR/fixture" |
     jq -c -f components/helmfile/k8s/eks-auto-mode/objects.jq | jq -c '.[]' ;;
   "describe component k8s/eks-auto-mode "*) cat "$TEST_DIR/fixture" ;;
-  *) exec "$REAL_ATMOS" "$@" ;;
+  *) cd "$CATALOG_ROOT"; exec "$REAL_ATMOS" "$@" ;;
 esac
 STUB
 chmod +x "$tmp"/{docker,sudo,wget,atmos}
@@ -117,12 +122,26 @@ if RUNNER_ENVIRONMENT=self-hosted "$script" prepare "$tmp" 2>/dev/null; then
 fi
 [[ ! -e $tmp/docker.log && ! -e $tmp/firewall ]]
 printf '{"os":"linux","architecture":"amd64"}' >"$tmp/config"
-for scenario in missing-config corrupt-layer; do
+# The fixture index and child have distinct digests, just like the real pins.
+digest() { sha256sum "$1" | cut -d' ' -f1; }
+printf '{"config":{"digest":"sha256:%s"}}' "$(digest "$tmp/config")" >"$tmp/child"
+export CHILD=sha256:$(digest "$tmp/child") CATALOG_ROOT=$PWD
+printf '{"manifests":[{"platform":{"os":"linux","architecture":"amd64"},"digest":"%s"}]}' "$CHILD" >"$tmp/index"
+mkdir -p "$tmp/stacks/ci"
+ln -s "$PWD"/{components,scripts,compliance} "$tmp/"
+ln -s "$PWD/stacks/schemas" "$tmp/stacks/"
+sed "/^rancher\/k3s:/!s/@sha256:.*/@sha256:$(digest "$tmp/index")/" "$pins" >"$tmp/$pins"
+cd "$tmp"
+for scenario in corrupt-index missing-config corrupt-layer; do
   mkdir "$tmp/$scenario"
   if CASE=$scenario "$script" prepare "$tmp/$scenario" >"$tmp/log" 2>&1; then
     echo "prepare accepted $scenario" >&2; exit 1
   fi
-  grep -q 'incomplete image export for rancher/mirrored-coredns-coredns' "$tmp/log"
+  if [[ $scenario == corrupt-index ]]; then
+    grep -q 'manifest digest mismatch' "$tmp/log"
+  else
+    grep -q 'incomplete image export for rancher/mirrored-coredns-coredns' "$tmp/log"
+  fi
   [[ ! -e $tmp/firewall ]]
 done
 "$script" prepare "$tmp"
@@ -134,10 +153,14 @@ jq -e '.spec.tolerations == [{key:"node-role.kubernetes.io/control-plane",operat
 metrics=$(grep '^rancher/mirrored-metrics-server:' "$pins")
 grep -Fq "set image deployment/metrics-server metrics-server=${metrics%@*}" "$tmp/docker.log"
 while read -r pin; do
-  grep -Fxq "pull $pin" "$tmp/docker.log"
-  grep -Fxq "tag $pin ${pin%@*}" "$tmp/docker.log"
-  if [[ $pin != rancher/k3s:* ]]; then
-    tag=${pin%@*}
+  tag=${pin%@*}
+  if [[ $pin == rancher/k3s:* ]]; then
+    grep -Fxq "pull $pin" "$tmp/docker.log"
+    grep -Fxq "tag $pin $tag" "$tmp/docker.log"
+  else
+    grep -Fxq "buildx imagetools inspect --raw $pin" "$tmp/docker.log"
+    grep -Fxq "pull ${tag%:*}@$CHILD" "$tmp/docker.log"
+    grep -Fxq "tag ${tag%:*}@$CHILD $tag" "$tmp/docker.log"
     grep -Fxq "save $tag" "$tmp/docker.log"
     archive="$tmp/${tag##*/}.tar"
     # Only the Docker manifest and the blobs it names should reach ctr.

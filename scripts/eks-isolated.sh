@@ -15,18 +15,35 @@ images=stacks/ci/eks-images.txt
 chain=CATALOG-EKS
 firewall() { sudo -n iptables -w "$@"; }
 
+# Docker's image ID may identify the whole index or a single config.
+# Follow and verify the pinned index -> amd64 manifest -> config instead.
+manifest() {
+  local ref=$1 file=$2
+  docker buildx imagetools inspect --raw "$ref" >"$file"
+  echo "${ref##*@sha256:}  $file" | sha256sum --quiet -c - ||
+    fail "manifest digest mismatch for $ref"
+}
+
 # Use Docker's single-platform manifest and only its referenced blobs.
 # A separate OCI index can point ctr at content missing from the export.
 save_image() {
-  local ref=$1 tag=${1%@*} dir id config
+  local ref=$1 tag=${1%@*} dir child id config
   dir=$tmp/${tag##*/}
   mkdir "$dir"
-  id=$(docker image inspect --format '{{.Id}}' "$ref")
+  manifest "$ref" "$dir/index"
+  child=$(jq -er '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64")] |
+    select(length == 1) | .[0].digest | select(test("^sha256:[0-9a-f]{64}$"))' "$dir/index") ||
+    fail "expected one linux/amd64 manifest for $tag"
+  ref=${tag%:*}@$child
+  manifest "$ref" "$dir/child"
+  id=$(jq -er '.config.digest | select(test("^sha256:[0-9a-f]{64}$"))' "$dir/child")
+  docker pull "$ref"
+  docker tag "$ref" "$tag"
   config=blobs/sha256/${id#sha256:}
   docker save "$tag" | tar -xf - -C "$dir" manifest.json blobs/sha256
   jq -er --arg tag "$tag" --arg config "$config" '
     select(length == 1) | .[0] |
-    select(.RepoTags == [$tag] and .Config == $config and (.Layers | length > 0)) |
+    select((.RepoTags == [$tag] or .RepoTags == ["docker.io/" + $tag]) and .Config == $config and (.Layers | length > 0)) |
     [.Config, .Layers[]] | select(all(test("^blobs/sha256/[0-9a-f]{64}$"))) | .[]
   ' "$dir/manifest.json" >"$dir/files" || fail "unexpected Docker manifest for $tag ($id)"
   (
@@ -55,9 +72,12 @@ prepare() {
     [[ $ref =~ ^rancher/[a-z0-9-]+:[a-zA-Z0-9.-]+@sha256:[a-f0-9]{64}$ ]] ||
       fail "bad image pin: $ref"
     tag=${ref%@*}
-    docker pull "$ref"
-    docker tag "$ref" "$tag"
-    if [[ $tag != rancher/k3s:* ]]; then save_image "$ref"; fi
+    if [[ $tag == rancher/k3s:* ]]; then
+      docker pull "$ref"
+      docker tag "$ref" "$tag"
+    else
+      save_image "$ref"
+    fi
   done <"$images"
 
   # All forwarded traffic on this job belongs to the test. This covers

@@ -15,7 +15,16 @@ on a fresh GitHub-hosted Linux runner for each engine. It stays outside
 `engines-passed` until both legs are stable. Keep using `atmos catalog smoke`
 for local work. The default EKS mock has no Kubernetes API or Docker socket.
 Run `atmos catalog lint` to test the isolation script offline with stubbed
-Docker and firewall commands.
+registry, Docker and firewall commands.
+
+ADR 0001 assigns the isolated tests for `k8s/eks-auto-mode` to step 3d.3.
+This is the first step that needs Floci to start a Kubernetes node. Its
+[dedicated PR](https://github.com/thejrose1984/atmos-iac-catalog/pull/62)
+adds the socket mount and its exception together, as D7 requires. D7 also
+places emulator wiring in stack configuration, so the CI overlay limits
+the mount to that test of the component. The new `eks-isolated` command
+extends the [Atmos task list](../.atmos.d/commands.yaml) using D7's
+existing command model. Neither change requires a new decision.
 
 The [CI overlay](../stacks/ci/eks-isolated.yaml) imports the normal Floci
 stack. Only the isolated command selects it via `ATMOS_STACKS_INCLUDED_PATHS`.

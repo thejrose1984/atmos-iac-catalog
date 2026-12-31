@@ -169,6 +169,18 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          # Only Release Please acting on its own release PR. The action
+          # normalizes [bot] and checks the actor separately from the author.
+          # Keep an empty list otherwise so unexpected bots fail review.
+          allowed_bots: >-
+            ${{ github.repository == 'thejrose1984/atmos-iac-catalog' &&
+                github.base_ref == 'main' &&
+                github.head_ref == 'release-please--branches--main--components--atmos-iac-catalog' &&
+                github.actor == 'atmos-iac-catalog[bot]' && github.actor_id == '370139437' &&
+                github.event.pull_request.user.login == github.actor &&
+                github.event.pull_request.user.id == 370139437 &&
+                'atmos-iac-catalog[bot]' || '' }}
+          restrict_untrusted_prs: "true"
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}

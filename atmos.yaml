@@ -44,6 +44,7 @@ toolchain:
     tflint: terraform-linters/tflint
     opa: open-policy-agent/opa
     trivy: aquasecurity/trivy
+    zizmor: zizmorcore/zizmor
     kubectl: kubernetes/kubectl
     helm: helm/helm
     helmfile: helmfile/helmfile

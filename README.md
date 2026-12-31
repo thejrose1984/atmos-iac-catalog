@@ -105,6 +105,7 @@ atmos catalog lint       # version-policy and interface lints, OPA policy and it
 atmos catalog test       # mocked component tests and fixtures on both engines, plan policy, offline
 atmos catalog smoke      # start Floci, bootstrap aws/tfstate-backend, apply the other components, stop it
 atmos catalog scan       # Trivy: pinned images and the components' HCL
+atmos catalog zizmor     # advisory offline scan of .github
 atmos catalog drift      # report whether any pin is behind latest
 
 # Single-account plan against your own AWS account (see docs/sandbox.md):
@@ -118,6 +119,8 @@ CI runs the same commands, and each writes its results to the GitHub job
 summary: `validate` (validate, lint, and test + smoke on both engines and on
 Atmos's `use` and floor) on every PR,
 `scan`, and the weekly `upstream-drift` check.
+See the [workflow security review guide](docs/workflow-security.md) for the
+advisory zizmor baseline and when to request a focused review.
 
 The [isolated EKS job](docs/ci-emulators.md#isolated-eks-on-floci) runs
 separately on both engines. It needs a disposable GitHub-hosted runner

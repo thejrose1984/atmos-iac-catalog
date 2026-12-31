@@ -46,12 +46,28 @@ cat >"$tmp/docker" <<'STUB'
 set -eu
 echo "$*" >>"$TEST_DIR/docker.log"
 case "$*" in
-  "save -o "*)
-    touch "$TEST_DIR/images.tar"
-    shift 3
-    printf 'docker.io/%s\n' "$@" >"$TEST_DIR/preload" ;;
+  "image inspect "*)
+    echo "sha256:$(sha256sum "$TEST_DIR/config" | cut -d' ' -f1)" ;;
+  "save "*)
+    [[ $# == 2 ]]
+    dir=$(mktemp -d "$TEST_DIR/export.XXXXXX")
+    mkdir -p "$dir/blobs/sha256"
+    config=blobs/sha256/$(sha256sum "$TEST_DIR/config" | cut -d' ' -f1)
+    layer=blobs/sha256/$(printf layer | sha256sum | cut -d' ' -f1)
+    cp "$TEST_DIR/config" "$dir/$config"
+    printf layer >"$dir/$layer"
+    if [[ $2 == rancher/mirrored-coredns-coredns:* ]]; then
+      case ${CASE:-} in
+        missing-config) rm "$dir/$config" ;;
+        corrupt-layer) printf changed >"$dir/$layer" ;;
+      esac
+    fi
+    printf '[{"Config":"%s","RepoTags":["%s"],"Layers":["%s"]}]' "$config" "$2" "$layer" >"$dir/manifest.json"
+    touch "$dir/index.json" "$dir/oci-layout"
+    tar -C "$dir" -cf - manifest.json blobs index.json oci-layout ;;
   *" ctr -n k8s.io images import --local --platform linux/amd64 -")
     [[ $CASE != import-failure ]] || exit 1
+    tar -xOf - manifest.json | jq -er '.[0].RepoTags[] | "docker.io/" + .' >>"$TEST_DIR/preload"
     touch "$TEST_DIR/imported" ;;
   *" ctr -n k8s.io images list -q")
     [[ -e $TEST_DIR/imported ]] || exit 1
@@ -100,6 +116,15 @@ if RUNNER_ENVIRONMENT=self-hosted "$script" prepare "$tmp" 2>/dev/null; then
   echo "self-hosted runner accepted" >&2; exit 1
 fi
 [[ ! -e $tmp/docker.log && ! -e $tmp/firewall ]]
+printf '{"os":"linux","architecture":"amd64"}' >"$tmp/config"
+for scenario in missing-config corrupt-layer; do
+  mkdir "$tmp/$scenario"
+  if CASE=$scenario "$script" prepare "$tmp/$scenario" >"$tmp/log" 2>&1; then
+    echo "prepare accepted $scenario" >&2; exit 1
+  fi
+  grep -q 'incomplete image export for rancher/mirrored-coredns-coredns' "$tmp/log"
+  [[ ! -e $tmp/firewall ]]
+done
 "$script" prepare "$tmp"
 grep -Fxq -- '-n iptables -w -I DOCKER-USER 1 -j CATALOG-EKS' "$tmp/firewall"
 grep -Fxq -- '-n iptables -w -A CATALOG-EKS -j REJECT' "$tmp/firewall"
@@ -112,12 +137,17 @@ while read -r pin; do
   grep -Fxq "pull $pin" "$tmp/docker.log"
   grep -Fxq "tag $pin ${pin%@*}" "$tmp/docker.log"
   if [[ $pin != rancher/k3s:* ]]; then
-    grep '^save ' "$tmp/docker.log" | grep -Fqw -- "${pin%@*}"
+    tag=${pin%@*}
+    grep -Fxq "save $tag" "$tmp/docker.log"
+    archive="$tmp/${tag##*/}.tar"
+    # Only the Docker manifest and the blobs it names should reach ctr.
+    tar -xOf "$archive" manifest.json | jq -r '"manifest.json", .[0].Config, .[0].Layers[]' >"$tmp/expected"
+    tar -tf "$archive" | diff -u "$tmp/expected" -
   fi
 done <"$pins"
 grep -q 'kubectl apply --dry-run=server' "$tmp/docker.log"
 for scenario in import-failure missing-image private-failure public-success exec-failure unrelated missing-reject; do
-  rm -f "$tmp/sent" "$tmp/imported"
+  rm -f "$tmp/sent" "$tmp/imported" "$tmp/preload"
   if CASE=$scenario "$script" probe "$tmp" >"$tmp/log" 2>&1; then
     echo "probe accepted $scenario" >&2; exit 1
   fi

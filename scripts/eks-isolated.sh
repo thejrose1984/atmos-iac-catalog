@@ -11,10 +11,33 @@ fail() { echo "::error::EKS isolation: $*" >&2; exit 1; }
   fail "requires the isolated stack on a disposable GitHub-hosted Linux runner"
 
 tmp=${2:?missing smoke directory}
-archive=$tmp/images.tar
 images=stacks/ci/eks-images.txt
 chain=CATALOG-EKS
 firewall() { sudo -n iptables -w "$@"; }
+
+# Use Docker's single-platform manifest and only its referenced blobs.
+# A separate OCI index can point ctr at content missing from the export.
+save_image() {
+  local ref=$1 tag=${1%@*} dir id config
+  dir=$tmp/${tag##*/}
+  mkdir "$dir"
+  id=$(docker image inspect --format '{{.Id}}' "$ref")
+  config=blobs/sha256/${id#sha256:}
+  docker save "$tag" | tar -xf - -C "$dir" manifest.json blobs/sha256
+  jq -er --arg tag "$tag" --arg config "$config" '
+    select(length == 1) | .[0] |
+    select(.RepoTags == [$tag] and .Config == $config and (.Layers | length > 0)) |
+    [.Config, .Layers[]] | select(all(test("^blobs/sha256/[0-9a-f]{64}$"))) | .[]
+  ' "$dir/manifest.json" >"$dir/files" || fail "unexpected Docker manifest for $tag ($id)"
+  (
+    cd "$dir"
+    awk -F/ '{print $3 "  " $0}' files | sha256sum --quiet -c - ||
+      fail "incomplete image export for $tag ($id)"
+    jq -e '.os == "linux" and .architecture == "amd64"' "$config" >/dev/null ||
+      fail "wrong image platform for $tag"
+    tar -cf "$dir.tar" manifest.json -T files
+  )
+}
 
 prepare() {
   ./scripts/policy.sh exceptions
@@ -22,7 +45,6 @@ prepare() {
   opa eval --fail --data compliance/exceptions.yaml \
     'data.exceptions[_].id == "floci-eks-isolated-docker-socket"' >/dev/null
   local floci ref tag
-  local -a preload=()
   floci=$(atmos describe stacks -s ci-use1-floci --components aws --format=json |
     jq -er '."ci-use1-floci".components.emulator.aws.container.image')
   [[ $floci =~ @sha256:[a-f0-9]{64}$ ]] || fail "unpinned Floci"
@@ -35,11 +57,8 @@ prepare() {
     tag=${ref%@*}
     docker pull "$ref"
     docker tag "$ref" "$tag"
-    if [[ $tag != rancher/k3s:* ]]; then preload+=("$tag"); fi
+    if [[ $tag != rancher/k3s:* ]]; then save_image "$ref"; fi
   done <"$images"
-  # Select the platform at import. Hosted Docker versions vary in their
-  # support for platform-specific exports.
-  docker save -o "$archive" "${preload[@]}"
 
   # All forwarded traffic on this job belongs to the test. This covers
   # Docker's default bridge and any VPC bridges Floci creates later.
@@ -72,13 +91,16 @@ kube() {
 
 import_images() {
   local ref tag available
-  # Use ctr's local importer with the matching platform. Keep unpacking
-  # enabled. Verify all tags in the same namespace the kubelet uses.
-  if ! docker exec -i "$node" ctr -n k8s.io images import --local --platform linux/amd64 - \
-      <"$archive" 2>"$tmp/import.log"; then
-    cat "$tmp/import.log" >&2
-    fail "containerd import failed: $(tail -c 480 "$tmp/import.log" | tr -cd '[:alnum:] ._:/=-')"
-  fi
+  # Unpack each verified archive in the kubelet's namespace.
+  while read -r ref; do
+    tag=${ref%@*}
+    [[ $tag == rancher/k3s:* ]] && continue
+    if ! docker exec -i "$node" ctr -n k8s.io images import --local --platform linux/amd64 - \
+        <"$tmp/${tag##*/}.tar" 2>"$tmp/import.log"; then
+      cat "$tmp/import.log" >&2
+      fail "containerd import failed for $tag: $(tail -c 480 "$tmp/import.log" | tr -cd '[:alnum:] ._:/=-')"
+    fi
+  done <"$images"
   available=$(docker exec "$node" ctr -n k8s.io images list -q)
   while read -r ref; do
     tag=${ref%@*}

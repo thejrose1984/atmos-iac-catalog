@@ -33,12 +33,16 @@ workstation or self-hosted runner.
    manifest requests metrics-server v0.9.1. The isolated job updates that
    deployment to the preloaded v0.9.2 before waiting for its rollout.
    On a version bump, check the mapping, refresh all the system image
-   tags and digests together and run the image scan.
+   tags and digests together and run the image scan. For each workload
+   image, the job checks the Linux amd64 config against the pinned image
+   ID and verifies every config and layer digest. It archives just the
+   Docker manifest and its referenced blobs so containerd cannot select
+   a different manifest from a parallel OCI index.
 2. The job installs the IPv4 filter in `DOCKER-USER` and rejects forwarded
    IPv6. It keeps both filters until GitHub discards the runner, including
    on failure. The ordinary smoke and the isolated job share the same state
    bootstrap, checked plan files, applies and second-plan checks.
-3. The job finds the node by its pinned image, imports the tarball into
+3. The job finds the node by its pinned image, imports each archive into
    containerd and waits for the node, CoreDNS and metrics server. The
    node's bundled kubectl uses the local k3s context. A preloaded BusyBox
    pod tolerates the control plane's `NoSchedule` taint so it can run
@@ -237,10 +241,10 @@ never in the stacks adopters deploy or in components:
     else; Velero under the production label is a first-deployment check.
   - **The clusters have no internet access.** The job first pulls every image it
     pins (the emulators, k3s, the k3s system images for each pinned k3s release,
-    and the test workloads), saves them to one tarball, and adds a `DOCKER-USER`
+    and the test workloads), saves the workload images to tarballs, and adds a `DOCKER-USER`
     rule on the runner that rejects container traffic to anything outside the
     private address ranges. Then it starts the emulators and, as each cluster
-    comes up, imports the tarball into its node (`ctr -n k8s.io images import`);
+    comes up, imports the tarballs into its node (`ctr -n k8s.io images import`);
     k3s retries the system pods by itself once their images are there. So a
     wiring mistake fails instead of reaching a real cloud, and an image the
     stacks forgot to pin fails to pull. The rule, not a Docker `--internal`

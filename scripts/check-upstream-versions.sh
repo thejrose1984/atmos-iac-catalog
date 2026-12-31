@@ -54,6 +54,7 @@ tool_repo() {
     tflint) echo terraform-linters/tflint ;;
     opa) echo open-policy-agent/opa ;;
     trivy) echo aquasecurity/trivy ;;
+    zizmor) echo zizmorcore/zizmor ;;
     kubectl) echo kubernetes/kubernetes ;;
     helm) echo helm/helm ;;
     helmfile) echo helmfile/helmfile ;;

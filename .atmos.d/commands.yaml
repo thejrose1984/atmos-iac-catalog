@@ -12,7 +12,7 @@
 #   engine with ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu.
 commands:
   - name: catalog
-    description: Catalog tasks (validate, lint, policy, matrix, test, smoke, eks-isolated, scan, drift)
+    description: Catalog tasks (validate, lint, policy, matrix, test, smoke, eks-isolated, scan, zizmor, drift)
     commands:
       - name: validate
         description: Validate stacks, workflows (actionlint) and committed HCL formatting on both engines (offline)
@@ -183,6 +183,20 @@ commands:
                   {"name": "pinned images (CVEs)", "argv": ["./scripts/scan.sh", "images"]},
                   {"name": "catalog-owned HCL (misconfiguration)", "argv": ["./scripts/scan.sh", "config"]},
               ])
+
+      - name: zizmor
+        description: Report advisory GitHub Actions and Dependabot findings offline
+        dependencies:
+          tools:
+            zizmor: "1.34.0"
+            jq: "1.8.2"
+        steps:
+          - name: zizmor
+            type: script
+            interpreter: starlark
+            script: |
+              load("scripts/atmos/report.star", "report")
+              report("zizmor (advisory)", {"name": "Offline scan", "argv": ["./scripts/zizmor.sh"]})
 
       - name: drift
         description: Report whether any pinned upstream version is behind latest (network); exits non-zero on drift

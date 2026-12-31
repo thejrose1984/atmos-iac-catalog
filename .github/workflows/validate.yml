@@ -133,3 +133,25 @@ jobs:
         run: |
           echo "test-engines: $RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$RESULT" = success ]
+
+  # Independent pilot. No required job depends on the scan or its installer.
+  zizmor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-atmos
+      - name: Install pinned tools and verify release attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t tools < <(awk '$1 == "zizmor" || $1 == "jq" {print $1 "@" $2}' .tool-versions)
+          atmos toolchain install "${tools[@]}"
+      - name: atmos catalog zizmor
+        run: atmos catalog zizmor
+      - name: Report an incomplete advisory scan
+        if: failure()
+        run: echo "::warning::The advisory zizmor scan did not finish. Check the job log."

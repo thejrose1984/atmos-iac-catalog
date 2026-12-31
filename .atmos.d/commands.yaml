@@ -12,7 +12,7 @@
 #   engine with ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu.
 commands:
   - name: catalog
-    description: Catalog tasks (validate, lint, policy, matrix, test, smoke, scan, drift)
+    description: Catalog tasks (validate, lint, policy, matrix, test, smoke, eks-isolated, scan, drift)
     commands:
       - name: validate
         description: Validate stacks, workflows (actionlint) and committed HCL formatting on both engines (offline)
@@ -54,6 +54,7 @@ commands:
                   {"name": "version policy tests", "argv": ["./scripts/test-check-versions.sh"]},
                   {"name": "cluster interface (check-interface.sh)", "argv": ["./scripts/check-interface.sh"]},
                   {"name": "cluster interface tests", "argv": ["./scripts/test-check-interface.sh"]},
+                  {"name": "EKS emulator isolation", "argv": ["./scripts/test-eks-isolated.sh"]},
                   {"name": "EKS Auto Mode manifests", "argv": ["./scripts/test-eks-auto-mode.sh", "--render"]},
               ] + POLICY_CHECKS)
 
@@ -147,76 +148,24 @@ commands:
             type: script
             interpreter: starlark
             script: |
-              stack = "ci-use1-floci"
-              backend = "aws/tfstate-backend"
-              # The other components, in deploy order, and the
-              # fixture with the roles aws/eks gives access to.
-              owned = ["aws/network", "test-adopter-roles"]
-              tmp = exec.run(["mktemp", "-d"], output = "capture").stdout.strip()
+              load("scripts/atmos/smoke.star", "smoke")
+              smoke()
 
-              # Atmos writes a backend only when told to (atmos.yaml); the state
-              # backend's own first plan and apply have nowhere else to keep state.
-              s3 = ["env", "ATMOS_COMPONENTS_TERRAFORM_AUTO_GENERATE_BACKEND_FILE=true"]
-
-              def planfile(component, name):
-                  return ["atmos", "terraform", "generate", "planfile", component, "-s", stack,
-                          "--format", "json", "--file", tmp + "/" + name + ".json"]
-
-              # Keep the binary in the private smoke directory. Only show reads
-              # it for policy, and only a successful check reaches apply.
-              def checked_apply(component, prefix, name, args):
-                  binary = tmp + "/" + name + ".tfplan"
-                  document = tmp + "/" + name + ".json"
-                  scope = [component, "-s", stack]
-                  return [
-                      ("plan " + name, prefix + ["atmos", "terraform", "plan"] + scope + ["-out=" + binary, "--", "-input=false"] + args),
-                      ("export " + name, prefix + ["bash", "-c", 'exec atmos terraform show "$1" -s "$2" -- -json "$3" > "$4"',
-                                                  "show", component, stack, binary, document]),
-                      ("check " + name, ["./scripts/policy.sh", "plan", component, document]),
-                      ("apply " + name, prefix + ["atmos", "terraform", "apply"] + scope + ["--planfile", binary, "--", "-input=false"]),
-                  ]
-
-              def deploy(component):
-                  return checked_apply(component, s3, component.replace("/", "-"), []) + [
-                      ("second plan " + component, s3 + planfile(component, "replan")),
-                      ("second plan has no changes " + component, ["./scripts/policy.sh", "replan", component, tmp + "/replan.json"]),
-                  ]
-
-              # The bootstrap (D2, docs/bootstrap.md), then every other component
-              # keeps its state in the bucket (D7). Each step needs the one before.
-              # Floci starts empty, so first clear what an earlier run generated.
-              bootstrap = [
-                  ("clear an earlier run " + backend,
-                   ["rm", "-rf", "components/terraform/aws/tfstate-backend/backend.tf.json",
-                    "components/terraform/aws/tfstate-backend/.terraform",
-                    "components/terraform/aws/tfstate-backend/terraform.tfstate.d"]),
-              ] + checked_apply(backend, [], "backend", []) + [
-                  # -reconfigure (atmos.yaml) would drop the local state instead of moving it.
-                  ("move state into the bucket " + backend,
-                   s3 + ["ATMOS_COMPONENTS_TERRAFORM_INIT_RUN_RECONFIGURE=false", "atmos", "terraform", "init", backend, "-s", stack,
-                         "--", "-migrate-state", "-force-copy", "-input=false"]),
-                  ("second plan " + backend, s3 + planfile(backend, "replan")),
-                  ("second plan has no changes " + backend, ["./scripts/policy.sh", "replan", backend, tmp + "/replan.json"]),
-              ]
-              before_eks = bootstrap + [step for c in owned for step in deploy(c)]
-              # Only on empty Floci state. Resolve the issuer before planning
-              # any namespace role, then check the full untargeted plan.
-              oidc = "-target=aws_iam_openid_connect_provider.cluster"
-              steps = before_eks + checked_apply("aws/eks", s3, "issuer", [oidc]) + deploy("aws/eks")
-              up = exec.run(["atmos", "emulator", "up", "aws", "-s", stack], check = False)
-              failed = []
-              if up.exit_code != 0:
-                  failed.append("emulator up")
-              else:
-                  for label, cmd in steps:
-                      if exec.run(cmd, check = False).exit_code != 0:
-                          failed.append(label)
-                          break
-              # Always stop the emulator, pass or fail.
-              exec.run(["atmos", "emulator", "down", "aws", "-s", stack], check = False)
-              exec.run(["rm", "-rf", "--", tmp])
-              if failed:
-                  fail("smoke failed: " + ", ".join(failed))
+      - name: eks-isolated
+        description: "GitHub-hosted runners only: apply on Floci with k3s and verify pod isolation (D7)"
+        dependencies:
+          tools:
+            opa: "1.23.3"
+            jq: "1.8.2"
+            helm: "4.3.3"
+            helmfile: "1.9.0"
+        steps:
+          - name: eks-isolated
+            type: script
+            interpreter: starlark
+            script: |
+              load("scripts/atmos/smoke.star", "smoke")
+              smoke(isolated = True)
 
       - name: scan
         description: "Trivy: fixable HIGH/CRITICAL CVEs in pinned images, misconfiguration in catalog-owned HCL (network)"

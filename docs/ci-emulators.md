@@ -8,6 +8,90 @@ the release gate. This note keeps the reasoning and the per-emulator
 detail. It can change as the components are built, but a change that
 contradicts D7 needs a new ADR.
 
+## Isolated EKS on Floci
+
+The `eks-isolated` job in `validate.yml` runs `atmos catalog eks-isolated`
+on a fresh GitHub-hosted Linux runner for each engine. It stays outside
+`engines-passed` until both legs are stable. Keep using `atmos catalog smoke`
+for local work. The default EKS mock has no Kubernetes API or Docker socket.
+Run `atmos catalog lint` to test the isolation script offline with stubbed
+registry, Docker and firewall commands.
+
+ADR 0001 assigns the isolated tests for `k8s/eks-auto-mode` to step 3d.3.
+This is the first step that needs Floci to start a Kubernetes node. Its
+[dedicated PR](https://github.com/thejrose1984/atmos-iac-catalog/pull/62)
+adds the socket mount and its exception together, as D7 requires. D7 also
+places emulator wiring in stack configuration, so the CI overlay limits
+the mount to that test of the component. The new `eks-isolated` command
+extends the [Atmos task list](../.atmos.d/commands.yaml) using D7's
+existing command model. Neither change requires a new decision.
+
+The [CI overlay](../stacks/ci/eks-isolated.yaml) imports the normal Floci
+stack. Only the isolated command selects it via `ATMOS_STACKS_INCLUDED_PATHS`.
+It enables k3s and binds the runner's Docker socket to Floci. Socket access
+grants root-equivalent control of the runner, including its firewall.
+The [exception](../compliance/exceptions.yaml) covers this job alone.
+Use a disposable VM with read-only checkout, no persisted checkout token,
+no shared cache and no cloud credentials. Never run the overlay on a
+workstation or self-hosted runner.
+
+1. Before starting Floci, the job checks the exception and pulls the pinned
+   emulator and [k3s images](../stacks/ci/eks-images.txt) by digest. The
+   overlay uses the requested EKS minor in Floci's k3s image template
+   and selects the Auto Mode storage provisioner explicitly. The k3s
+   manifest requests metrics-server v0.9.1. The isolated job updates that
+   deployment to the preloaded v0.9.2 before waiting for its rollout.
+   On a version bump, check the mapping, refresh all the system image
+   tags and digests together and run the image scan. For each workload
+   image, Docker Buildx reads the pinned index and its Linux amd64
+   manifest. The job verifies both digests, fetches the config and layers
+   from Docker Hub with anonymous read access and verifies every blob
+   before building a single-platform OCI archive. This avoids incomplete
+   exports from the runner's Docker image store.
+2. The job installs the IPv4 filter in `DOCKER-USER` and rejects forwarded
+   IPv6. It keeps both filters until GitHub discards the runner, including
+   on failure. The ordinary smoke and the isolated job share the same state
+   bootstrap, checked plan files, applies and second-plan checks.
+3. The job finds the node by its pinned image, imports each archive into
+   containerd and waits for the node, CoreDNS and metrics server. The
+   node's bundled kubectl uses the local k3s context. A preloaded BusyBox
+   pod tolerates the control plane's `NoSchedule` taint so it can run
+   before any NodePool exists. It must reach Floci's readiness endpoint. Its request to `1.1.1.1:80`
+   must fail and increment both the probe and reject counters on the runner.
+4. Helmfile renders the first Auto Mode release from EKS state. OPA checks
+   the disk key and the Kubernetes API checks the same file with a server-side
+   dry run. This does not provision worker nodes or verify AWS scheduling,
+   disk encryption, controller reconciliation or snapshots. See the
+   [first deployment checks](../components/helmfile/k8s/eks-auto-mode/README.md#first-deployment-checks).
+
+### EKS image review on 2026-12-30
+
+[Issue #56](https://github.com/thejrose1984/atmos-iac-catalog/issues/56)
+tracks the image scan. On Linux amd64, Trivy 0.77.0 reported 35 fixable
+HIGH package findings across 28 CVEs on the revised pins, with no CRITICAL
+findings. The [exceptions](../compliance/exceptions.yaml) link each advisory
+and expire on 2027-01-27. None of the 28 IDs appeared in the
+[CISA KEV catalog](https://github.com/cisagov/kev-data/blob/develop/known_exploited_vulnerabilities.csv)
+at review time.
+
+- **CoreDNS** reported 19 findings. Eleven target the main module. Running
+  `-version` on the exact image digest with networking disabled returned
+  `CoreDNS-1.15.0`, Go 1.27.3 and revision `a6fde3f`. Trivy reads
+  `v0.0.0-20261021021732-a6fde3fe339c` for the same revision. All eleven
+  fixes shipped by 1.14.7. The remaining eight findings concern zstd,
+  x/net and the Go runtime. CVE-2026-97044 occurs in both x/net and Go.
+- **k3s** reported 16 findings. Ten concern SSH in x/crypto. Two x/net
+  advisories occur in each of k3s, runc and the containerd shim, and
+  both also apply to CoreDNS. The job uses no SSH sessions. Only the
+  preloaded fixtures run in this disposable cluster. The dependency
+  exceptions acknowledge residual risk until rebuilt images are available.
+- **Metrics server and provisioner** had no matching findings. Trivy
+  returned no scan targets for pause or BusyBox, so coverage is limited.
+
+Recheck the tags against the current database before expiry and remove
+each exception as soon as the corrected image or detection is available.
+Do not carry exceptions to new tags.
+
 ## Floci image findings
 
 For a failed image scan, check the exact digest, affected package and fixed
@@ -167,10 +251,10 @@ never in the stacks adopters deploy or in components:
     else; Velero under the production label is a first-deployment check.
   - **The clusters have no internet access.** The job first pulls every image it
     pins (the emulators, k3s, the k3s system images for each pinned k3s release,
-    and the test workloads), saves them to one tarball, and adds a `DOCKER-USER`
+    and the test workloads), saves the workload images to tarballs, and adds a `DOCKER-USER`
     rule on the runner that rejects container traffic to anything outside the
     private address ranges. Then it starts the emulators and, as each cluster
-    comes up, imports the tarball into its node (`ctr -n k8s.io images import`);
+    comes up, imports the tarballs into its node (`ctr -n k8s.io images import`);
     k3s retries the system pods by itself once their images are there. So a
     wiring mistake fails instead of reaching a real cloud, and an image the
     stacks forgot to pin fails to pull. The rule, not a Docker `--internal`
@@ -182,11 +266,10 @@ never in the stacks adopters deploy or in components:
     the engine on the runner itself, not in a container (the azapi check ran
     it in one only on Docker Desktop); an engine in a container would need
     its `init` done before the rule goes in. The rule is a second layer
-    behind the main control, CI holding no cloud credentials. It has run
-    only on Docker Desktop so far: PR 3 confirms it on a GitHub-hosted
-    runner, where it needs `sudo` and the runner's iptables, and every
-    emulator job then checks from a pod that a public address is
-    unreachable, so the job fails if the rule stops working. Each emulator's
+    behind the main control, CI holding no cloud credentials. The isolated
+    EKS job tests the rule on GitHub-hosted runners with `sudo` and the
+    runner's iptables. A pod must demonstrate that the filter rejected its
+    public request on every run. Each emulator's
     pods reach it by IP; Floci's also by container name. The image list per
     k3s release is part of the pinned set, so a k3s bump that needs a new
     system image fails the job until the list is updated. Checked on all
@@ -207,11 +290,9 @@ never in the stacks adopters deploy or in components:
   `stacks/catalog/emulator/` (drivers `floci/aws`, `floci/az`,
   `floci/gcp`), started with `atmos emulator up <name> -s <stack>`, which
   waits until it is healthy, and stopped with `atmos emulator down`. Ports
-  are bound to 127.0.0.1 only, every `up` starts from empty state, and no
-  emulator gets the Docker socket: code execution in an emulator image would
-  otherwise be root on the runner. A component whose emulated service needs
-  containers (EKS as k3s, Lambda runtimes) adds the mount in its own PR, with
-  an exceptions entry.
+  are bound to 127.0.0.1 only and every `up` starts from empty state.
+  Only the [isolated EKS job](#isolated-eks-on-floci) mounts the Docker
+  socket. Any further mount needs its own reviewed exception.
 - **Emulator versions are pinned** by digest, with the release tag, like
   every image the catalog runs (ADR D16), and bumped in their own PRs.
   `upstream-drift` reports newer releases, since Dependabot can't see these

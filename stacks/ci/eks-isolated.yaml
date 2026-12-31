@@ -1,0 +1,18 @@
+# Select explicitly only on a disposable GitHub-hosted runner (ADR 0001 D7).
+import:
+  - deploy/aws/floci
+
+components:
+  emulator:
+    aws:
+      container:
+        env:
+          FLOCI_SERVICES_EKS_MOCK: "false"
+          # Floci substitutes the requested EKS minor for %s.
+          FLOCI_SERVICES_EKS_IMAGE_TEMPLATE: "rancher/k3s:v%s.8-k3s1"
+          FLOCI_SERVICES_EKS_DEFAULT_STORAGE_CLASS: "false"
+          FLOCI_SERVICES_EKS_BLOCK_STORAGE_PROVISIONER_IMAGE: "rancher/local-path-provisioner:v0.0.39"
+        mounts:
+          - type: bind
+            source: /var/run/docker.sock
+            target: /var/run/docker.sock

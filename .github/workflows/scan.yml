@@ -4,8 +4,8 @@ name: scan
 # security updates has no Terraform, Docker or Helm, so this is what notices
 # that an image or the catalog's HCL needs a fix:
 # - every image the catalog pins, for CVEs: today the emulators in
-#   stacks/catalog/emulator/; Gatekeeper, Ratify, Velero and External Secrets
-#   Operator join as their components land;
+#   stacks/catalog/emulator/ and the pins in stacks/ci/eks-images.txt.
+#   Gatekeeper, Ratify, Velero and External Secrets Operator join later.
 # - catalog-owned HCL (components/terraform/{aws,azure,gcp}), for
 #   misconfiguration.
 # A HIGH or CRITICAL CVE with a fixed version available fails the job. On the

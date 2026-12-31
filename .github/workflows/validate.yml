@@ -91,6 +91,33 @@ jobs:
         if: success() || failure()
         run: atmos catalog smoke
 
+  # D7: independent of engines-passed until both legs are stable. Failures
+  # stay visible. Only this disposable runner gives Floci the Docker socket.
+  eks-isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [terraform, opentofu]
+    env:
+      ATMOS_COMPONENTS_TERRAFORM_COMMAND: ${{ matrix.engine == 'opentofu' && 'tofu' || 'terraform' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-atmos
+      # Verify tool attestations before granting Floci access to Docker.
+      # Only this install step receives the read-only GitHub token.
+      - name: Install the pinned tools for isolated EKS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t tools < <(awk '$1 ~ /^(terraform|opentofu|helm|helmfile|jq|opa)$/ {print $1 "@" $2}' .tool-versions)
+          atmos toolchain install "${tools[@]}"
+      - name: atmos catalog eks-isolated
+        run: atmos catalog eks-isolated
+
   # A required check, so keep the name. `always()` because a skipped job would
   # pass a required check: without it, a failed leg would let a PR merge.
   engines-passed:

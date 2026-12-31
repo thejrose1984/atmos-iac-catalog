@@ -158,7 +158,8 @@ probe() {
     --overrides='{"spec":{"tolerations":[{"key":"node-role.kubernetes.io/control-plane","operator":"Exists","effect":"NoSchedule"}]}}' \
     --command -- sleep 300
   kube wait --for=condition=Ready pod/isolation-probe --timeout=120s
-  kube exec isolation-probe -- wget -T 5 -qO- "http://$floci:4566/_floci/init" | jq -e '.ready == true'
+  kube exec isolation-probe -- wget -T 5 -qO- "http://$floci:4566/_floci/init" |
+    jq -e '.completed.ready == true' || fail "pod could not confirm Floci readiness"
 
   # Check the failure *inside* the pod. A broken exec, missing binary or
   # unreachable internet upstream of the runner cannot satisfy both checks.

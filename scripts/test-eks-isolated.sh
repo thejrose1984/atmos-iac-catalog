@@ -72,7 +72,13 @@ case "$*" in
         printf '%s\n' "${arg#--overrides=}" >"$TEST_DIR/overrides"
       fi
     done ;;
-  *" exec isolation-probe -- wget "*) [[ $CASE != private-failure ]] && echo '{"ready":true}' ;;
+  *" exec isolation-probe -- wget "*)
+    [[ $CASE != private-failure ]] || exit 1
+    if [[ $CASE == not-ready ]]; then
+      echo '{"completed":{"ready":false},"scripts":{"ready":[]},"ready":true}'
+    else
+      echo '{"completed":{"boot":true,"start":true,"ready":true,"shutdown":false},"scripts":{"ready":[]}}'
+    fi ;;
   *" exec isolation-probe -- sh "*)
     [[ $CASE != exec-failure ]] || exit 1
     touch "$TEST_DIR/sent"
@@ -173,10 +179,13 @@ while read -r pin; do
   fi
 done <"$pins"
 grep -q 'kubectl apply --dry-run=server' "$tmp/docker.log"
-for scenario in import-failure missing-image private-failure public-success exec-failure unrelated missing-reject; do
+for scenario in import-failure missing-image private-failure not-ready public-success exec-failure unrelated missing-reject; do
   rm -f "$tmp/sent" "$tmp/imported" "$tmp/preload"
   if CASE=$scenario "$script" probe "$tmp" >"$tmp/log" 2>&1; then
     echo "probe accepted $scenario" >&2; exit 1
+  fi
+  if [[ $scenario == private-failure || $scenario == not-ready ]]; then
+    [[ ! -e $tmp/sent ]]
   fi
 done
 echo "EKS isolation tests passed"

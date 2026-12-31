@@ -5,12 +5,15 @@ Run `atmos catalog zizmor` from the repository root. The independent
 pull requests and pushes to main. Atmos installs pinned tools online.
 Only the installation step gets the read-only token for attestation checks.
 The audit runs offline against `.github` with online rules disabled.
-It reads no zizmor configuration or ignore directives.
+It collects all supported inputs under that directory, even when matched
+by a nested `.gitignore`, and ignores zizmor configuration and suppressions.
 
 The job summary and log show the count, severity, confidence, rule and
-primary location. A successful scan can have findings. A collection,
-installation or tool failure means **no usable result** and emits a job
-warning. Neither outcome blocks required checks. No SARIF is uploaded.
+primary location. A successful scan can have findings. Check that
+`atmos catalog zizmor` completed and produced a report, even if the job
+shows no warning. A failed step triggers a warning, but a timeout or
+cancellation can prevent that step from running. A missing report means
+**no usable result**. The pilot never gates merging or uploads SARIF.
 Claude's required `review-pr`, advisory CodeRabbit and human approval
 remain unchanged.
 

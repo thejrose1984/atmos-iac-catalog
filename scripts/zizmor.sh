@@ -5,7 +5,8 @@ set -euo pipefail
 # The Atmos report goes to both the runner log and a Markdown summary.
 # Never copy source excerpts, comments or raw parser diagnostics into CI.
 # Encode PR-controlled paths to keep workflow commands and Markdown inert.
-if ! zizmor --offline --format json --no-exit-codes --strict-collection --no-config --no-ignores .github 2>/dev/null |
+if ! zizmor --offline --format json --no-exit-codes --collect=all \
+  --strict-collection --no-config --no-ignores .github 2>/dev/null |
   jq -ers '
     if length != 1 or (.[0] | type) != "array" then error("invalid zizmor report") else .[0] end |
     "Advisory findings: \(length)",
@@ -15,6 +16,6 @@ if ! zizmor --offline --format json --no-exit-codes --strict-collection --no-con
       ($loc.symbolic.key.Local.verbatim_path | split("/") | map(@uri) | join("/")) as $path |
       "\($d.severity) (\($d.confidence) confidence) \(.ident)  \($path):\($loc.concrete.location.start_point.row + 1)")
   '; then
-  echo "Incomplete scan. For diagnostics run zizmor --offline --strict-collection --no-config --no-ignores .github locally." >&2
+  echo "Incomplete scan. For diagnostics run zizmor --offline --collect=all --strict-collection --no-config --no-ignores .github locally." >&2
   exit 1
 fi

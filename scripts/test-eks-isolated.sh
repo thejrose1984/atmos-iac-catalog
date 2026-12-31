@@ -53,26 +53,9 @@ case "$*" in
       cat "$TEST_DIR/index"
       if [[ ${CASE:-} == corrupt-index ]]; then echo changed; fi
     fi ;;
-  "save "*)
-    [[ $# == 2 ]]
-    dir=$(mktemp -d "$TEST_DIR/export.XXXXXX")
-    mkdir -p "$dir/blobs/sha256"
-    config=blobs/sha256/$(sha256sum "$TEST_DIR/config" | cut -d' ' -f1)
-    layer=blobs/sha256/$(printf layer | sha256sum | cut -d' ' -f1)
-    cp "$TEST_DIR/config" "$dir/$config"
-    printf layer >"$dir/$layer"
-    if [[ $2 == rancher/mirrored-coredns-coredns:* ]]; then
-      case ${CASE:-} in
-        missing-config) rm "$dir/$config" ;;
-        corrupt-layer) printf changed >"$dir/$layer" ;;
-      esac
-    fi
-    printf '[{"Config":"%s","RepoTags":["%s"],"Layers":["%s"]}]' "$config" "$2" "$layer" >"$dir/manifest.json"
-    touch "$dir/index.json" "$dir/oci-layout"
-    tar -C "$dir" -cf - manifest.json blobs index.json oci-layout ;;
   *" ctr -n k8s.io images import --local --platform linux/amd64 -")
     [[ $CASE != import-failure ]] || exit 1
-    tar -xOf - manifest.json | jq -er '.[0].RepoTags[] | "docker.io/" + .' >>"$TEST_DIR/preload"
+    tar -xOf - index.json | jq -er '.manifests[].annotations["io.containerd.image.name"]' >>"$TEST_DIR/preload"
     touch "$TEST_DIR/imported" ;;
   *" ctr -n k8s.io images list -q")
     [[ -e $TEST_DIR/imported ]] || exit 1
@@ -97,6 +80,26 @@ case "$*" in
     exec "$@" ;;
 esac
 STUB
+cat >"$tmp/curl" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+case "${!#}" in
+  https://auth.docker.io/*) echo '{"token":"fixture"}' ;;
+  https://registry-1.docker.io/*)
+    read -r header
+    [[ $header == 'Authorization: Bearer fixture' ]] || exit 1
+    case "${!#}" in
+      *mirrored-coredns-coredns*/blobs/"$CONFIG") [[ ${CASE:-} != missing-config ]] || exit 22 ;;
+      *mirrored-coredns-coredns*/blobs/"$LAYER") if [[ ${CASE:-} == corrupt-layer ]]; then echo changed; exit; fi ;;
+    esac
+    case "${!#}" in
+      */"$CONFIG") cat "$TEST_DIR/config" ;;
+      */"$LAYER") cat "$TEST_DIR/layer" ;;
+      *) exit 1 ;;
+    esac ;;
+  *) exit 1 ;;
+esac
+STUB
 cat >"$tmp/wget" <<'STUB'
 #!/usr/bin/env bash
 [[ $CASE == public-success ]]
@@ -113,7 +116,7 @@ case "$*" in
   *) cd "$CATALOG_ROOT"; exec "$REAL_ATMOS" "$@" ;;
 esac
 STUB
-chmod +x "$tmp"/{docker,sudo,wget,atmos}
+chmod +x "$tmp"/{docker,sudo,wget,atmos,curl}
 export PATH="$tmp:$PATH" ATMOS_STACKS_INCLUDED_PATHS=$overlay
 export GITHUB_ACTIONS=true RUNNER_OS=Linux RUNNER_ENVIRONMENT=github-hosted
 export OPA="$(command -v opa)"
@@ -124,7 +127,9 @@ fi
 printf '{"os":"linux","architecture":"amd64"}' >"$tmp/config"
 # The fixture index and child have distinct digests, just like the real pins.
 digest() { sha256sum "$1" | cut -d' ' -f1; }
-printf '{"config":{"digest":"sha256:%s"}}' "$(digest "$tmp/config")" >"$tmp/child"
+printf layer >"$tmp/layer"
+export CONFIG=sha256:$(digest "$tmp/config") LAYER=sha256:$(digest "$tmp/layer")
+printf '{"config":{"digest":"%s"},"layers":[{"digest":"%s"}]}' "$CONFIG" "$LAYER" >"$tmp/child"
 export CHILD=sha256:$(digest "$tmp/child") CATALOG_ROOT=$PWD
 printf '{"manifests":[{"platform":{"os":"linux","architecture":"amd64"},"digest":"%s"}]}' "$CHILD" >"$tmp/index"
 mkdir -p "$tmp/stacks/ci"
@@ -140,7 +145,7 @@ for scenario in corrupt-index missing-config corrupt-layer; do
   if [[ $scenario == corrupt-index ]]; then
     grep -q 'manifest digest mismatch' "$tmp/log"
   else
-    grep -q 'incomplete image export for rancher/mirrored-coredns-coredns' "$tmp/log"
+    grep -q 'blob for rancher/mirrored-coredns-coredns' "$tmp/log"
   fi
   [[ ! -e $tmp/firewall ]]
 done
@@ -159,13 +164,12 @@ while read -r pin; do
     grep -Fxq "tag $pin $tag" "$tmp/docker.log"
   else
     grep -Fxq "buildx imagetools inspect --raw $pin" "$tmp/docker.log"
-    grep -Fxq "pull ${tag%:*}@$CHILD" "$tmp/docker.log"
-    grep -Fxq "tag ${tag%:*}@$CHILD $tag" "$tmp/docker.log"
-    grep -Fxq "save $tag" "$tmp/docker.log"
+    grep -Fxq "buildx imagetools inspect --raw ${tag%:*}@$CHILD" "$tmp/docker.log"
     archive="$tmp/${tag##*/}.tar"
-    # Only the Docker manifest and the blobs it names should reach ctr.
-    tar -xOf "$archive" manifest.json | jq -r '"manifest.json", .[0].Config, .[0].Layers[]' >"$tmp/expected"
-    tar -tf "$archive" | diff -u "$tmp/expected" -
+    tar -xOf "$archive" oci-layout | jq -e '.imageLayoutVersion == "1.0.0"' >/dev/null
+    for blob in child config layer; do
+      tar -xOf "$archive" "blobs/sha256/$(digest "$tmp/$blob")" | cmp - "$tmp/$blob"
+    done
   fi
 done <"$pins"
 grep -q 'kubectl apply --dry-run=server' "$tmp/docker.log"

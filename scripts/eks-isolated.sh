@@ -24,36 +24,41 @@ manifest() {
     fail "manifest digest mismatch for $ref"
 }
 
-# Use Docker's single-platform manifest and only its referenced blobs.
-# A separate OCI index can point ctr at content missing from the export.
+# Build a complete, single-platform OCI layout before isolation. Docker
+# save on the hosted runner omitted content needed to unpack CoreDNS.
 save_image() {
-  local ref=$1 tag=${1%@*} dir child id config
+  local ref=$1 tag=${1%@*} name dir child file digest token
+  name=${tag%:*}
   dir=$tmp/${tag##*/}
-  mkdir "$dir"
+  mkdir -p "$dir/blobs/sha256"
   manifest "$ref" "$dir/index"
-  child=$(jq -er '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64")] |
-    select(length == 1) | .[0].digest | select(test("^sha256:[0-9a-f]{64}$"))' "$dir/index") ||
-    fail "expected one linux/amd64 manifest for $tag"
-  ref=${tag%:*}@$child
-  manifest "$ref" "$dir/child"
-  id=$(jq -er '.config.digest | select(test("^sha256:[0-9a-f]{64}$"))' "$dir/child")
-  docker pull "$ref"
-  docker tag "$ref" "$tag"
-  config=blobs/sha256/${id#sha256:}
-  docker save "$tag" | tar -xf - -C "$dir" manifest.json blobs/sha256
-  jq -er --arg tag "$tag" --arg config "$config" '
-    select(length == 1) | .[0] |
-    select((.RepoTags == [$tag] or .RepoTags == ["docker.io/" + $tag]) and .Config == $config and (.Layers | length > 0)) |
-    [.Config, .Layers[]] | select(all(test("^blobs/sha256/[0-9a-f]{64}$"))) | .[]
-  ' "$dir/manifest.json" >"$dir/files" || fail "unexpected Docker manifest for $tag ($id)"
-  (
-    cd "$dir"
-    awk -F/ '{print $3 "  " $0}' files | sha256sum --quiet -c - ||
-      fail "incomplete image export for $tag ($id)"
-    jq -e '.os == "linux" and .architecture == "amd64"' "$config" >/dev/null ||
-      fail "wrong image platform for $tag"
-    tar -cf "$dir.tar" manifest.json -T files
-  )
+  jq -e --arg tag "docker.io/$tag" '
+    [.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64")] |
+    select(length == 1) | .[0].annotations = {"io.containerd.image.name":$tag} |
+    {schemaVersion:2, manifests:.}
+  ' "$dir/index" >"$dir/index.json" || fail "expected one linux/amd64 manifest for $tag"
+  child=$(jq -er '.manifests[0].digest | select(test("^sha256:[0-9a-f]{64}$"))' "$dir/index.json")
+  file=$dir/blobs/sha256/${child#sha256:}
+  manifest "$name@$child" "$file"
+  jq -er 'select(.layers | length > 0) | .config.digest, .layers[].digest' "$file" >"$dir/digests"
+
+  # Anonymous pull scope for this public repository only. Keep the bearer
+  # header off the command line and out of the archive.
+  token=$(curl -fsS --retry 3 "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$name:pull" |
+    jq -er '.token | select(length > 0)')
+  while read -r digest; do
+    [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail "bad blob digest for $tag"
+    file=$dir/blobs/sha256/${digest#sha256:}
+    printf 'Authorization: Bearer %s\n' "$token" |
+      curl -fsSL --proto '=https' --retry 3 -H @- "https://registry-1.docker.io/v2/$name/blobs/$digest" >"$file" ||
+      fail "missing blob for $tag ($digest)"
+    echo "${digest#sha256:}  $file" | sha256sum --quiet -c - || fail "corrupt blob for $tag ($digest)"
+  done <"$dir/digests"
+  read -r digest <"$dir/digests"
+  jq -e '.os == "linux" and .architecture == "amd64"' "$dir/blobs/sha256/${digest#sha256:}" >/dev/null ||
+    fail "wrong image platform for $tag"
+  echo '{"imageLayoutVersion":"1.0.0"}' >"$dir/oci-layout"
+  tar -C "$dir" -cf "$dir.tar" oci-layout index.json blobs
 }
 
 prepare() {
@@ -66,8 +71,7 @@ prepare() {
     jq -er '."ci-use1-floci".components.emulator.aws.container.image')
   [[ $floci =~ @sha256:[a-f0-9]{64}$ ]] || fail "unpinned Floci"
   docker pull "$floci"
-  # Floci selects a k3s tag from the EKS minor. k3s manifests also use
-  # tags. Give each tag only the content pulled by its reviewed digest.
+  # Floci needs the k3s tag in Docker. Only its workloads go into containerd.
   while read -r ref; do
     [[ $ref =~ ^rancher/[a-z0-9-]+:[a-zA-Z0-9.-]+@sha256:[a-f0-9]{64}$ ]] ||
       fail "bad image pin: $ref"

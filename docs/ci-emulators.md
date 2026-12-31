@@ -35,10 +35,10 @@ workstation or self-hosted runner.
    On a version bump, check the mapping, refresh all the system image
    tags and digests together and run the image scan. For each workload
    image, Docker Buildx reads the pinned index and its Linux amd64
-   manifest. The job verifies both digests, pulls the child by digest
-   and checks the exported config and every layer. It archives just the
-   Docker manifest and its referenced blobs so containerd cannot select
-   a different manifest from a parallel OCI index.
+   manifest. The job verifies both digests, fetches the config and layers
+   from Docker Hub with anonymous read access and verifies every blob
+   before building a single-platform OCI archive. This avoids incomplete
+   exports from the runner's Docker image store.
 2. The job installs the IPv4 filter in `DOCKER-USER` and rejects forwarded
    IPv6. It keeps both filters until GitHub discards the runner, including
    on failure. The ordinary smoke and the isolated job share the same state

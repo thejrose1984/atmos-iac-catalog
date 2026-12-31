@@ -50,3 +50,5 @@ def test_engines_gate():
             if (result.exit_code == 0) != (value == "success"):
                 fail("incorrect engines-passed result for " + key + "=" + value)
     print("Engine gate tests passed")
+
+test_engines_gate()

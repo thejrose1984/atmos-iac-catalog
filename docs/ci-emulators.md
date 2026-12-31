@@ -94,6 +94,26 @@ Do not carry exceptions to new tags.
 
 ## Floci image findings
 
+### AWS Floci 2.8.0 verification on 2026-12-31
+
+The [2.8.0 release](https://github.com/floci-io/floci/blob/2.8.0/CHANGELOG.md)
+changes EKS endpoint resolution, access entries and Auto Mode storage.
+Keep testing both the socket-free mock and the isolated server-side dry run.
+The [AWS pin](../stacks/catalog/emulator/aws.yaml) uses the Docker Hub
+index for Linux amd64 and arm64. Its amd64 manifest is
+`sha256:71841dba637baf42ef2caaeff23d7466f3243e7bd292c7a11ffe493a5693458a`.
+
+Trivy 0.77.0 (database updated 07:08 UTC) scanned the amd64 digest and
+its saved image with `--scanners vuln --pkg-types os,library --ignorefile /dev/null`
+at all severities, including unfixed findings. Both scans reported 15 LOW
+and 17 MEDIUM package findings across 14 CVEs, zero HIGH or CRITICAL.
+Trivy detected no language-specific files, so this gives no assurance
+about embedded libraries. The image contains glibc `2.34-290.el9_9.3`.
+CVE-2026-146838 no longer appeared. Only Azure and GCP remain in that
+exception. No arm64 scan is claimed.
+
+### Reviewing new findings
+
 For a failed image scan, check the exact digest, affected package and fixed
 version in the Trivy output. Prefer a patched stable release. If the latest
 stable image still ships the vulnerable package, follow this review process

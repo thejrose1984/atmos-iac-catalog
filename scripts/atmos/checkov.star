@@ -32,7 +32,7 @@ def _scan(tmp, env, name, text, count):
     path = tmp + "/" + name + ".yaml"
     fs.write_file(path, text)
     scan = exec.run(env + [
-        "checkov", "-f", path, "--framework", "kubernetes", "-o", "json",
+        tmp + "/venv/bin/checkov", "-f", path, "--framework", "kubernetes", "-o", "json",
         "--skip-download", "--skip-results-upload", "--download-external-modules", "false",
     ], working_directory = tmp, check = False, output = "capture")
     if scan.exit_code not in [0, 1]:
@@ -61,11 +61,22 @@ def _scan(tmp, env, name, text, count):
     return sorted(ids[:len(passed)]), sorted(ids[len(passed):])
 
 def pilot():
-    for tool in ["helm", "helmfile", "jq", "checkov"]:
+    for tool in ["helm", "helmfile", "jq", "uv"]:
         if not exec.which(tool):
             _incomplete("missing " + tool)
     tmp = fs.mkdtemp()
     defer(fs.remove, tmp, recursive = True)
+    # The Aqua archive for 3.4.20 returns 404. No source builds or unpinned
+    # wheels. Complete setup before rendering anything into this directory.
+    uv = ["uv", "--no-config", "--no-python-downloads"]
+    if exec.run(uv + ["venv", "--python", "3.12", tmp + "/venv"], check = False, output = "capture").exit_code:
+        _incomplete("could not create a Python 3.12 environment")
+    install = exec.run(uv + [
+        "pip", "install", "--python", tmp + "/venv/bin/python", "--only-binary", ":all:",
+        "--require-hashes", "-r", "scripts/atmos/checkov.txt",
+    ], check = False, output = "capture")
+    if install.exit_code or not fs.exists(tmp + "/venv/bin/checkov"):
+        _incomplete("locked Checkov wheel installation failed")
     # Isolate the generated Atmos varfile, Helm caches and scanner config.
     env = ["env", "-i", "PATH=" + os.getenv("PATH"), "HOME=" + tmp, "TMPDIR=" + tmp]
     exec.run(["cp", "-R", "components/helmfile/k8s", tmp + "/k8s"], output = "capture")

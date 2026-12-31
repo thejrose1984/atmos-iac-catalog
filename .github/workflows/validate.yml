@@ -137,7 +137,7 @@ jobs:
   # Exercise the same offline pilot at the floor and on use, outside the gates.
   checkov:
     name: checkov (atmos ${{ matrix.atmos }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # CPython 3.12 for the locked Linux wheels
     timeout-minutes: 10
     continue-on-error: true
     strategy:
@@ -158,15 +158,12 @@ jobs:
         with:
           image: ${{ matrix.image }}
       # ci-use1-test also declares both engines. Only installation gets the token.
-      - name: Install pinned fixture tools
+      - name: Install pinned fixture tools and uv
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mapfile -t tools < <(awk '$1 ~ /^(terraform|opentofu|helm|helmfile|jq)$/ {print $1 "@" $2}' .tool-versions)
+          mapfile -t tools < <(awk '$1 ~ /^(terraform|opentofu|helm|helmfile|jq|uv)$/ {print $1 "@" $2}' .tool-versions)
           atmos toolchain install "${tools[@]}"
-      # Install separately so a missing scanner archive is diagnosed by name.
-      - name: Install pinned Checkov
-        run: atmos toolchain install "checkov@$(awk '$1 == "checkov" {print $2}' .tool-versions)"
       - name: atmos catalog checkov
         run: atmos catalog checkov
       - name: Report an incomplete advisory scan

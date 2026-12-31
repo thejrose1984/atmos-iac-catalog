@@ -17,6 +17,17 @@
 #                      upstream `issue`. Only the drift check reads it.
 # kind: gap            any other accepted gap.
 exceptions:
+  - id: checkov-wheel-install
+    kind: gap
+    owner: "@thejrose1984"
+    controls: [change-control]
+    created: 2026-12-31
+    expires: 2027-01-29
+    reason: >-
+      Both Atmos pins receive HTTP 404 for the Aqua Checkov 3.4.20 archive.
+      For the advisory render pilot only, use Atmos-managed uv to install
+      exact SHA-256-pinned PyPI wheels into a disposable environment (D5).
+      Remove this fallback when both pins install and run the upstream binary.
   - id: floci-eks-isolated-docker-socket
     kind: gap
     owner: "@thejrose1984"

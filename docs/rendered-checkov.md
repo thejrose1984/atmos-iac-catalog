@@ -1,8 +1,8 @@
 # Advisory checks on rendered Kubernetes objects
 
 Run `atmos catalog checkov` from the repository root. Both pinned Atmos
-versions run it independently in validate CI. The install step needs
-network access for pinned tools. The offline fixture needs no cloud
+versions run it independently in validate CI. Tool and wheel installation need
+network access before the scan. The offline fixture needs no cloud
 account, cluster, Helm repository, or Prisma credentials.
 
 The typed Starlark step captures stdout from one
@@ -12,6 +12,25 @@ means both releases. Helmfile evaluates the fixture values through
 one-line JSON objects in the YAML stream and gives the original stream
 to Checkov with only the Kubernetes framework enabled. The existing
 render lint independently checks the values against the stack.
+
+## Pinned scanner distribution
+
+The [floor](https://github.com/thejrose1984/atmos-iac-catalog/actions/runs/52986639224/job/164058674321)
+and [use](https://github.com/thejrose1984/atmos-iac-catalog/actions/runs/52986639224/job/164058674403)
+runners both received HTTP 404 installing the Aqua package for 3.4.20
+(`checkov_linux_X86_64.zip`). Under the proposed D5 exception
+`checkov-wheel-install` (expires 2027-01-29), Atmos installs pinned uv.
+Before rendering, uv uses local CPython 3.12 on Linux x86_64 to install
+only hash-verified wheels into the temporary directory. The toolchain
+watches uv and the drift job compares the scanner pin with PyPI.
+Return to the direct Aqua dependency once its archive works on both pins.
+
+To update [the lock](../scripts/atmos/checkov.txt), resolve the exact
+Checkov version with `uv pip compile --generate-hashes --only-binary :all:`
+on the runner platform. Retain the SHA-256 for each selected wheel, including
+dependencies. Review package and hash changes and verify a fresh install
+through this command on both pins. Other Python ABIs and platforms are
+outside the pilot and may fail installation.
 
 ## Why a typed step
 

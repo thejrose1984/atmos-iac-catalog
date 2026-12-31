@@ -11,7 +11,8 @@ release, and both Terraform and OpenTofu are tested.
 | AWS provider | `~> 6.75` | `versions.tf` of the AWS components |
 | azurerm | `~> 5.16` | `versions.tf` of the Azure components |
 | google, google-beta | `~> 8.12` | `versions.tf` of the GCP components |
-| Every other CLI (tflint, OPA, Trivy, zizmor, jq, kubectl, Helm, helmfile, Velero, promtool, gator, cosign, notation) | one exact version each | `.tool-versions`, with an alias to its Aqua package in `atmos.yaml`; the same version in each `atmos catalog` command's `dependencies.tools` (`.atmos.d/commands.yaml`) |
+| Every other CLI (tflint, OPA, Trivy, zizmor, uv, jq, kubectl, Helm, helmfile, Velero, promtool, gator, cosign, notation) | one exact version each | `.tool-versions`, with an alias to its Aqua package in `atmos.yaml`; the same version in each `atmos catalog` command's `dependencies.tools` (`.atmos.d/commands.yaml`) |
+| [Checkov pilot](rendered-checkov.md) | 3.4.20, Linux x86_64 on CPython 3.12 | `scripts/atmos/checkov.txt` hashes every wheel. See `checkov-wheel-install` in the exception catalog. |
 | Atmos | `use` is the version developed against; `require` is the floor (`>= 1.235.0`) | `atmos.yaml`; the image CI installs (`.github/actions/setup-atmos`, `ghcr.io/cloudposse/atmos` pinned by digest); `validate.yml`'s test-engines matrix |
 
 Floors sit at the latest stable minor and ceilings at the next major. A new

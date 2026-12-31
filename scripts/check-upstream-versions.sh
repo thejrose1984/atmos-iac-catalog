@@ -54,7 +54,7 @@ tool_repo() {
     tflint) echo terraform-linters/tflint ;;
     opa) echo open-policy-agent/opa ;;
     trivy) echo aquasecurity/trivy ;;
-    checkov) echo bridgecrewio/checkov ;;
+    uv) echo astral-sh/uv ;;
     zizmor) echo zizmorcore/zizmor ;;
     kubectl) echo kubernetes/kubernetes ;;
     helm) echo helm/helm ;;
@@ -81,6 +81,10 @@ while read -r tool pinned _; do
   prefix=""; [[ "$tool" == jq ]] && prefix="jq-"   # jq tags releases jq-X.Y.Z
   row "$tool" "$pinned" "$(latest_tag "https://github.com/$repo.git" "$prefix")"
 done <.tool-versions
+
+# Checkov's Aqua archive returns 404. Watch the pinned wheel until restored.
+checkov=$(sed -nE 's/^checkov==([0-9.]+) .*/\1/p' scripts/atmos/checkov.txt)
+row "checkov (PyPI)" "$checkov" "$(curl -fsS https://pypi.org/pypi/checkov/json | jq -r '.info.version // empty')"
 
 echo
 echo "== Atmos"

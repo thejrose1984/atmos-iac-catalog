@@ -134,6 +134,42 @@ jobs:
           echo "test-engines: $RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$RESULT" = success ]
 
+  # Exercise the same offline pilot at the floor and on use, outside the gates.
+  checkov:
+    name: checkov (atmos ${{ matrix.atmos }})
+    runs-on: ubuntu-24.04 # CPython 3.12 for the locked Linux wheels
+    timeout-minutes: 10
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - atmos: "1.235.1"
+            image: ghcr.io/cloudposse/atmos:1.235.1@sha256:f82c87a1bb7662f6976a2a5575a5a3a013778734cf4d2177c89cd7226b04fcaa
+          - atmos: "1.235.0"
+            image: ghcr.io/cloudposse/atmos:1.235.0@sha256:311387b7d57ac4a353228438d59cff20dc36db057aa7c17c0d8950278d7d6985
+    env:
+      ATMOS_VERSION_USE: ${{ matrix.atmos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-atmos
+        with:
+          image: ${{ matrix.image }}
+      # ci-use1-test also declares both engines. Only installation gets the token.
+      - name: Install pinned fixture tools and uv
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t tools < <(awk '$1 ~ /^(terraform|opentofu|helm|helmfile|jq|uv)$/ {print $1 "@" $2}' .tool-versions)
+          atmos toolchain install "${tools[@]}"
+      - name: atmos catalog checkov
+        run: atmos catalog checkov
+      - name: Report an incomplete advisory scan
+        if: failure()
+        run: echo "::warning::Checkov pilot incomplete. See the failed install or scan step."
+
   # Independent pilot. No required job depends on the scan or its installer.
   zizmor:
     runs-on: ubuntu-latest

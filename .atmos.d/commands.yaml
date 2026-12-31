@@ -12,7 +12,7 @@
 #   engine with ATMOS_COMPONENTS_TERRAFORM_COMMAND=tofu.
 commands:
   - name: catalog
-    description: Catalog tasks (validate, lint, policy, matrix, test, smoke, eks-isolated, scan, zizmor, drift)
+    description: Catalog tasks (validate, lint, policy, matrix, test, smoke, eks-isolated, scan, checkov, zizmor, drift)
     commands:
       - name: validate
         description: Validate stacks, workflows (actionlint) and committed HCL formatting on both engines (offline)
@@ -183,6 +183,22 @@ commands:
                   {"name": "pinned images (CVEs)", "argv": ["./scripts/scan.sh", "images"]},
                   {"name": "catalog-owned HCL (misconfiguration)", "argv": ["./scripts/scan.sh", "config"]},
               ])
+
+      - name: checkov
+        description: Advisory Kubernetes checks on the offline EKS Auto Mode Helmfile render
+        dependencies:
+          tools:
+            helm: "4.3.3"
+            helmfile: "1.9.0"
+            jq: "1.8.2"
+            uv: "0.14.0"
+        steps:
+          - name: rendered-kubernetes
+            type: script
+            interpreter: starlark
+            script: |
+              load("scripts/atmos/checkov.star", "pilot")
+              pilot()
 
       - name: zizmor
         description: Report advisory GitHub Actions and Dependabot findings offline

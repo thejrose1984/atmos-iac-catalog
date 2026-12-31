@@ -158,12 +158,15 @@ jobs:
         with:
           image: ${{ matrix.image }}
       # ci-use1-test also declares both engines. Only installation gets the token.
-      - name: Install pinned render and scan tools
+      - name: Install pinned fixture tools
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mapfile -t tools < <(awk '$1 ~ /^(terraform|opentofu|helm|helmfile|jq|checkov)$/ {print $1 "@" $2}' .tool-versions)
+          mapfile -t tools < <(awk '$1 ~ /^(terraform|opentofu|helm|helmfile|jq)$/ {print $1 "@" $2}' .tool-versions)
           atmos toolchain install "${tools[@]}"
+      # Install separately so a missing scanner archive is diagnosed by name.
+      - name: Install pinned Checkov
+        run: atmos toolchain install "checkov@$(awk '$1 == "checkov" {print $2}' .tool-versions)"
       - name: atmos catalog checkov
         run: atmos catalog checkov
       - name: Report an incomplete advisory scan

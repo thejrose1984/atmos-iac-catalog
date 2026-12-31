@@ -54,6 +54,7 @@ commands:
                   {"name": "version policy tests", "argv": ["./scripts/test-check-versions.sh"]},
                   {"name": "cluster interface (check-interface.sh)", "argv": ["./scripts/check-interface.sh"]},
                   {"name": "cluster interface tests", "argv": ["./scripts/test-check-interface.sh"]},
+                  {"name": "Required engine gate", "argv": ["atmos", "scripts/atmos/test-engines-gate.star"]},
                   {"name": "EKS emulator isolation", "argv": ["./scripts/test-eks-isolated.sh"]},
                   {"name": "EKS Auto Mode manifests", "argv": ["./scripts/test-eks-auto-mode.sh", "--render"]},
               ] + POLICY_CHECKS)

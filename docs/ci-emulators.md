@@ -11,10 +11,15 @@ contradicts D7 needs a new ADR.
 ## Isolated EKS on Floci
 
 The `eks-isolated` job in `validate.yml` runs `atmos catalog eks-isolated`
-on a fresh GitHub-hosted Linux runner for each engine. It stays outside
-`engines-passed` until both legs are stable. Keep using `atmos catalog smoke`
-for local work. The default EKS mock has no Kubernetes API or Docker socket.
-Run `atmos catalog lint` to test the isolation script offline with stubbed
+on a fresh GitHub-hosted Linux runner for each engine. The required
+`engines-passed` job runs even after a dependency fails or is skipped. It
+requires success from both matrices and a distinct completion output from
+each isolated probe. A failed, cancelled or skipped job or a missing probe
+output cannot satisfy the gate. Checkov and zizmor stay advisory.
+
+Keep using `atmos catalog smoke` for local work. The default EKS mock has
+no Kubernetes API or Docker socket. Run `atmos catalog lint` to exercise
+the probe markers and aggregate offline and to test isolation with stubbed
 registry, Docker and firewall commands.
 
 ADR 0001 assigns the isolated tests for `k8s/eks-auto-mode` to step 3d.3.
@@ -63,6 +68,24 @@ workstation or self-hosted runner.
    dry run. This does not provision worker nodes or verify AWS scheduling,
    disk encryption, controller reconciliation or snapshots. See the
    [first deployment checks](../components/helmfile/k8s/eks-auto-mode/README.md#first-deployment-checks).
+
+### Isolation stability evidence
+
+For [#64](https://github.com/thejrose1984/atmos-iac-catalog/issues/64),
+both Terraform and OpenTofu completed the isolated Atmos step and job
+on attempt 1 in seven consecutive hosted validate runs after #62.
+These are distinct heads. This evidence covers isolation only, not release
+approval or the other checks on any PR.
+
+| Source | Head | Validate run |
+|---|---|---|
+| main after #62 | `b16f969` | [52905804708](https://github.com/thejrose1984/atmos-iac-catalog/actions/runs/52905804708) |
+| #65 initial | `8378a4b` | [52907546348](https://github.com/thejrose1984/atmos-iac-catalog/actions/runs/52907546348) |
+| #65 final | `ba64b70` | [52908470665](https://github.com/thejrose1984/atmos-iac-catalog/actions/runs/52908470665) |
+| #66 | `3a31d66` | [52917267154](https://github.com/thejrose1984/atmos-iac-catalog/actions/runs/52917267154) |
+| main after #65 | `3f5ee10` | [52972006062](https://github.com/thejrose1984/atmos-iac-catalog/actions/runs/52972006062) |
+| #67 | `bb142b2` | [52973823376](https://github.com/thejrose1984/atmos-iac-catalog/actions/runs/52973823376) |
+| main after #67 | `08e1bfb` | [52982677482](https://github.com/thejrose1984/atmos-iac-catalog/actions/runs/52982677482) |
 
 ### EKS image review on 2026-12-30
 

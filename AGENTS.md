@@ -90,7 +90,7 @@ terraform plan` falls back to a bare `$PATH` lookup). Those versions must
 equal `.tool-versions`; `check-versions.sh` asserts it. Atmos's toolchain
 names OpenTofu `opentofu` (`atmos toolchain exec opentofu -- …`), not `tofu`.
 
-**Atmos version.** `atmos.yaml` pins `version.use` (1.235.1) and a floor,
+**Atmos version.** `atmos.yaml` pins `version.use` (1.236.0) and a floor,
 `version.constraint.require` (>= 1.235.0). An installed atmos older than the
 floor stops ("requires Atmos >= 1.235.0") instead of switching to `use`, so
 upgrade it. CI installs Atmos from `ghcr.io/cloudposse/atmos` pinned by digest

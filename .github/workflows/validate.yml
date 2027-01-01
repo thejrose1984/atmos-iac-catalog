@@ -55,10 +55,10 @@ jobs:
         # Keep equal to atmos.yaml's version.use and version.constraint.require
         # (scripts/check-versions.sh asserts it, and that each image's tag and
         # digest match the setup-atmos action's).
-        atmos: ["1.235.1", "1.235.0"]
+        atmos: ["1.236.0", "1.235.0"]
         include:
-          - atmos: "1.235.1"
-            image: ghcr.io/cloudposse/atmos:1.235.1@sha256:f82c87a1bb7662f6976a2a5575a5a3a013778734cf4d2177c89cd7226b04fcaa
+          - atmos: "1.236.0"
+            image: ghcr.io/cloudposse/atmos:1.236.0@sha256:ded823437cd73c9a4d6601cd91b7657e6e48938ebc8f4c6254aafde62e848e9d
           - atmos: "1.235.0"
             image: ghcr.io/cloudposse/atmos:1.235.0@sha256:311387b7d57ac4a353228438d59cff20dc36db057aa7c17c0d8950278d7d6985
     name: test-engines (${{ matrix.engine }}, atmos ${{ matrix.atmos }})
@@ -156,8 +156,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - atmos: "1.235.1"
-            image: ghcr.io/cloudposse/atmos:1.235.1@sha256:f82c87a1bb7662f6976a2a5575a5a3a013778734cf4d2177c89cd7226b04fcaa
+          - atmos: "1.236.0"
+            image: ghcr.io/cloudposse/atmos:1.236.0@sha256:ded823437cd73c9a4d6601cd91b7657e6e48938ebc8f4c6254aafde62e848e9d
           - atmos: "1.235.0"
             image: ghcr.io/cloudposse/atmos:1.235.0@sha256:311387b7d57ac4a353228438d59cff20dc36db057aa7c17c0d8950278d7d6985
     env:

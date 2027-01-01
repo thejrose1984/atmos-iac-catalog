@@ -7,7 +7,7 @@ release, and both Terraform and OpenTofu are tested.
 | | Pinned to | Where |
 |---|---|---|
 | Terraform | `1.17.3` exactly; components require `~> 1.17.0` | `.tool-versions`; `versions.tf` |
-| OpenTofu | `1.13.12` exactly; components require `~> 1.13.0` | `.tool-versions`; `opentofu.tofu` |
+| OpenTofu | `1.13.14` exactly; components require `~> 1.13.0` | `.tool-versions`; `opentofu.tofu` |
 | AWS provider | `~> 6.75` | `versions.tf` of the AWS components |
 | azurerm | `~> 5.16` | `versions.tf` of the Azure components |
 | google, google-beta | `~> 8.12` | `versions.tf` of the GCP components |

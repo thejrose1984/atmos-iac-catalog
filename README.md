@@ -53,7 +53,7 @@ at the latest stable releases and checked in CI — see
 │       └── test.yaml                # CI: the offline test fixtures (ci-use1-test)
 ├── compliance/                      # controls.yaml (SOC 2 control catalog), exceptions.yaml (accepted gaps, each expiring), cis/schema.json (CIS mapping format)
 ├── scripts/                         # version lint, workflow rule, scans and drift checks (run by atmos catalog)
-├── .tool-versions                   # every CLI pinned: terraform 1.17.3, opentofu 1.13.12, tflint, opa, trivy, …
+├── .tool-versions                   # every CLI pinned: terraform 1.17.3, opentofu 1.13.14, tflint, opa, trivy, …
 ├── examples/consumer/vendor.yaml    # how your repo vendors components from this catalog
 ├── docs/                            # bootstrap.md, sandbox.md, versions.md, vendoring.md, floci-local.md, disaster-recovery.md, cis-level1.md, networking.md, monitoring-and-evidence.md, supply-chain.md, policy-and-tenancy.md, compliance.md (generated), ci-emulators.md
 ├── .github/actions/setup-atmos/     # atmos from the official image, pinned by digest

@@ -8,13 +8,70 @@ the release gate. This note keeps the reasoning and the per-emulator
 detail. It can change as the components are built, but a change that
 contradicts D7 needs a new ADR.
 
+## Staging separate validation and integration checks
+
+[Issue #87](https://github.com/thejrose1984/atmos-iac-catalog/issues/87)
+splits the work in stages. During comparison, a pull request (including
+a Release Please PR) or a push to main starts one `validate` run.
+
+| Check | Evidence | During staging |
+|---|---|---|
+| `engines-passed` | Four `test-engines` jobs each run fixture tests **and** smoke. Both isolated EKS probes also run. | Required, same name and dependencies |
+| `floci-smoke` | Calls [smoke.yml](../.github/workflows/smoke.yml) at the caller commit. Four fresh runners execute socket-free `atmos catalog smoke` independently of the fixtures. | Comparison only |
+| `integration-passed` | Requires the called workflow's successful `smoke-passed` output and both original EKS probes. | Candidate check, no ruleset change |
+
+This temporarily costs four extra smoke runs. No extra job gets the socket.
+Both matrices cover Terraform and OpenTofu at the setup action's pinned
+default (`version.use`) and the pinned floor. Each job has its original
+timeout. The reusable workflow has only `workflow_call`, reads contents,
+and receives no forwarded secrets. Its two conditional setup steps and
+the local workflow call add three low-severity, high-confidence
+`self-repository` locations to the advisory audit. Review them as code
+from the same commit. Neither Checkov nor zizmor feeds either gate.
+
+`needs` is local to a workflow. The caller depends on the call job,
+which receives a single SHA only after the called workflow has checked
+four distinct matrix outputs. Each producer records the actual checkout
+from `git rev-parse HEAD` after its commands succeed. Compare against
+`GITHUB_SHA` (the tested merge commit on a PR, the pushed commit on
+main). For review, also match the run's head SHA to the current PR head.
+No lookup by branch, latest run, cache, artifact or PR number is involved.
+The gates run with `always()`, no token permissions, and reject a missing
+marker, wrong checkout or non-success result. Run
+`atmos scripts/atmos/test-engines-gate.star` to exercise the actual steps.
+
+### Cutover and rollback
+
+1. Keep all current requirements. Verify both aggregates and all underlying
+   steps on the exact staging PR, then main and a normal Release Please
+   PR. Compare the four smoke results, second plans and both EKS probes.
+   Check the exact check names and GitHub Actions source. A skipped,
+   absent or stale check is insufficient. Wait for normal release traffic.
+2. Only after independent review and separate owner authorization, require
+   `integration-passed` **alongside** `engines-passed`, lint, review-pr,
+   run-trivy, signatures and all other existing controls. Confirm both are
+   enforced on a fresh head before removing any duplicate work.
+3. In a separate signed PR move `test-engines` to fixture-only execution.
+   Keep its four completion markers. Make `engines-passed` require these,
+   both EKS results and `integration-passed` before removing the original
+   smoke steps. Validate the combined checks again. The orchestration stays
+   in validate so the exception's two EKS runners stay in their approved
+   job. Moving that job requires a separate socket-scope review. Future
+   cloud coverage belongs to #82.
+4. Before migration, revert the staging change if needed. After migration,
+   restore the combined test-and-smoke jobs first in a reviewed PR while
+   both checks still exist. Verify the restored gate, then obtain separate
+   owner authorization before removing the extra requirement. Retire the
+   staged workflow only after it is no longer required. If a check is
+   broken, repair it in place and keep merges blocked until it passes.
+
 ## Isolated EKS on Floci
 
 The `eks-isolated` job in `validate.yml` runs `atmos catalog eks-isolated`
 on a fresh GitHub-hosted Linux runner for each engine. The required
 `engines-passed` job runs even after a dependency fails or is skipped. It
 requires success from both matrices and a distinct completion output from
-each isolated probe. A failed, cancelled or skipped job or a missing probe
+each of the four combined jobs and each isolated probe. A failed, cancelled or skipped job or a missing probe
 output cannot satisfy the gate. Checkov and zizmor stay advisory.
 
 Keep using `atmos catalog smoke` for local work. The default EKS mock has

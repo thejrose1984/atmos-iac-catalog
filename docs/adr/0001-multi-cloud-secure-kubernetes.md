@@ -732,6 +732,13 @@ Atmos-managed, so a local run is the CI run:
   results table with the output of each failure
   (`scripts/atmos/report.star`, through Atmos's `ci` module).
 
+During the [D7 smoke workflow comparison](../ci-emulators.md#staging-separate-validation-and-integration-checks),
+the existing combined jobs continue to run. A same-commit reusable workflow
+also exercises all four socket-free smoke combinations. Both matrices and
+the two isolated probes report the tested checkout. Only the existing
+`validate.yml` job `eks-isolated` may use the socket under its scoped,
+expiring exception.
+
 Literal dummy credentials that emulators expect are allowed. The rule has
 its own tests, and the exceptions file can't waive it. A fork that deploys
 lists its deploy workflows in `.github/live-deploy-workflows.yaml` (empty in
@@ -910,9 +917,11 @@ nothing merges automatically:
 - Branch protection on `main` is two repository rulesets. The first
   requires the D7 checks and the AI review check (below), blocks force
   pushes and deletion, and nothing bypasses it. It names `engines-passed`,
-  which fails unless every `test-engines` leg passed, rather than the legs:
-  their names carry the Atmos version, so an Atmos bump would rename a
-  required check that then never reports. The second requires **one approving review** for every PR,
+  which requires all four combined engine jobs and both isolated EKS
+  probes on the same checkout. The stable name survives Atmos bumps.
+  The staged `integration-passed` check is additional evidence. Requiring
+  it needs separately authorized, additive ruleset migration before any
+  duplicate smoke coverage can be retired. The second requires **one approving review** for every PR,
   Dependabot's included, and code-owner review, and allows only squash
   merges. Repository auto-merge
   stays disabled, and no workflow merges PRs (the D7 workflow rule

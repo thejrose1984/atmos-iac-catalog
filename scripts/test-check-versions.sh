@@ -43,14 +43,27 @@ jobs:
   lint:
     steps:
       - uses: ./.github/actions/setup-atmos
-  engines:
+  test-engines:
     strategy:
       matrix:
+        engine: [terraform, opentofu]
         atmos: ["1.235.1", "1.235.0"]
         include:
           - atmos: "1.235.1"
             image: ghcr.io/cloudposse/atmos:1.235.1@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           - atmos: "1.235.0"
+            image: ghcr.io/cloudposse/atmos:1.235.0@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+EOF
+  cat >"$t/.github/workflows/smoke.yml" <<'EOF'
+jobs:
+  smoke:
+    strategy:
+      matrix:
+        engine: [terraform, opentofu]
+        track: [use, floor]
+        include:
+          - track: floor
+            atmos: "1.235.0"
             image: ghcr.io/cloudposse/atmos:1.235.0@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 EOF
   cat >"$t/.atmos.d/commands.yaml" <<'EOF'
@@ -110,6 +123,12 @@ expect fail action-atmos-differs  'sed -i.bak "s/atmos:1.235.1@/atmos:1.221.1@/"
 expect fail action-no-digest      'sed -i.bak "s/@sha256:a*$//" .github/actions/setup-atmos/action.yml'
 expect fail workflow-other-atmos  'printf "      - with:\n          image: ghcr.io/cloudposse/atmos:1.230.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n" >> .github/workflows/validate.yml'
 expect fail atmos-two-digests     'printf "      - with:\n          image: ghcr.io/cloudposse/atmos:1.235.1@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n" >> .github/workflows/validate.yml'
+expect fail smoke-missing-engine  'sed -i.bak "s/, opentofu//" .github/workflows/smoke.yml'
+expect fail smoke-missing-use     'sed -i.bak "s/use, //" .github/workflows/smoke.yml'
+expect fail smoke-missing-image   'sed -i.bak "/image:/d" .github/workflows/smoke.yml'
+expect fail smoke-wrong-floor     'sed -i.bak "/atmos: /s/1.235.0/1.235.1/" .github/workflows/smoke.yml'
+expect fail fixture-no-tofu       'sed -i.bak "s/, opentofu//" .github/workflows/validate.yml'
+expect fail fixture-wrong-job     'sed -i.bak "s/test-engines:/checkov:/" .github/workflows/validate.yml'
 expect fail matrix-misses-image   'sed -i.bak "/atmos:1.235.0@/d" .github/workflows/validate.yml'
 expect fail command-tool-differs  'sed -i.bak "s/opa: \"1.23.3\"/opa: \"1.23.2\"/" .atmos.d/commands.yaml'
 expect fail command-tool-unpinned 'sed -i.bak "s/opa: \"1.23.3\"/opa: \"1.23.3\"\n        yq: \"4.0.0\"/" .atmos.d/commands.yaml'

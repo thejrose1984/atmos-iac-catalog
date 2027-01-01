@@ -1,0 +1,86 @@
+name: smoke
+
+# Only the same-commit call from validate. No workflow_run, dispatch or secrets.
+on:
+  workflow_call:
+    outputs:
+      tested_sha:
+        description: Checkout verified by all four socket-free smoke jobs
+        value: ${{ jobs.smoke-passed.outputs.tested_sha }}
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: smoke (${{ matrix.engine }}, atmos ${{ matrix.track }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [terraform, opentofu]
+        track: [use, floor]
+        include:
+          - track: floor
+            atmos: "1.235.0"
+            image: ghcr.io/cloudposse/atmos:1.235.0@sha256:311387b7d57ac4a353228438d59cff20dc36db057aa7c17c0d8950278d7d6985
+    outputs:
+      leg_0: ${{ steps.complete.outputs.leg_0 }}
+      leg_1: ${{ steps.complete.outputs.leg_1 }}
+      leg_2: ${{ steps.complete.outputs.leg_2 }}
+      leg_3: ${{ steps.complete.outputs.leg_3 }}
+    env:
+      ATMOS_COMPONENTS_TERRAFORM_COMMAND: ${{ matrix.engine == 'opentofu' && 'tofu' || 'terraform' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Use the pinned action default for version.use. Only the floor
+      # overrides Atmos version switching.
+      - uses: ./.github/actions/setup-atmos
+        if: matrix.track == 'use'
+      - uses: ./.github/actions/setup-atmos
+        if: matrix.track == 'floor'
+        with:
+          image: ${{ matrix.image }}
+        env:
+          ATMOS_VERSION_USE: ${{ matrix.atmos }}
+
+      - name: atmos catalog smoke
+        id: smoke
+        env:
+          ATMOS_VERSION_USE: ${{ matrix.atmos }}
+          GH_TOKEN: ${{ github.token }}
+        run: atmos catalog smoke
+
+      - id: complete
+        if: steps.smoke.outcome == 'success'
+        env:
+          INDEX: ${{ strategy.job-index }}
+        run: echo "leg_${INDEX}=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  smoke-passed:
+    needs: [smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      tested_sha: ${{ steps.gate.outputs.tested_sha }}
+    steps:
+      - id: gate
+        name: Require four smoke results on this checkout
+        env:
+          SMOKE: ${{ needs.smoke.result }}
+          LEG_0: ${{ needs.smoke.outputs.leg_0 }}
+          LEG_1: ${{ needs.smoke.outputs.leg_1 }}
+          LEG_2: ${{ needs.smoke.outputs.leg_2 }}
+          LEG_3: ${{ needs.smoke.outputs.leg_3 }}
+        run: |
+          [[ "$SMOKE" == success && -n "$GITHUB_SHA" ]]
+          for sha in "$LEG_0" "$LEG_1" "$LEG_2" "$LEG_3"; do
+            [[ "$sha" == "$GITHUB_SHA" ]]
+          done
+          echo "tested_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"

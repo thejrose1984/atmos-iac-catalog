@@ -15,6 +15,8 @@ name: validate
 # - engines-passed: requires test-engines and both isolated EKS legs. The ruleset on
 #   main requires this one name, not the legs', which carry the Atmos version
 #   and so change with every Atmos bump (D10).
+# - integration-passed: staged comparison only. Leave the original smoke
+#   and both isolated probes required until a separately approved cutover.
 on:
   pull_request:
   push:
@@ -46,6 +48,11 @@ jobs:
         run: atmos catalog lint
 
   test-engines:
+    outputs:
+      leg_0: ${{ steps.complete.outputs.leg_0 }}
+      leg_1: ${{ steps.complete.outputs.leg_1 }}
+      leg_2: ${{ steps.complete.outputs.leg_2 }}
+      leg_3: ${{ steps.complete.outputs.leg_3 }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -84,12 +91,24 @@ jobs:
       # D17 fixtures: atmos terraform test + lint, then the plan policy on
       # real plans (dummy credentials, no endpoint).
       - name: atmos catalog test
+        id: fixture
         run: atmos catalog test
 
       # Starts Floci, applies each component in ci-use1-floci, stops it.
       - name: atmos catalog smoke
+        id: smoke
         if: success() || failure()
         run: atmos catalog smoke
+
+      - id: complete
+        if: steps.fixture.outcome == 'success' && steps.smoke.outcome == 'success'
+        env:
+          INDEX: ${{ strategy.job-index }}
+        run: echo "leg_${INDEX}=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  # The local reusable workflow runs in this event, at this commit.
+  floci-smoke:
+    uses: ./.github/workflows/smoke.yml
 
   # D7: only these disposable runners give Floci the Docker socket.
   eks-isolated:
@@ -124,7 +143,7 @@ jobs:
         env:
           ENGINE: ${{ matrix.engine }}
         run: |
-          atmos catalog eks-isolated && echo "$ENGINE=success" >> "$GITHUB_OUTPUT"
+          atmos catalog eks-isolated && echo "$ENGINE=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   # A required check, so keep the name. `always()` because a skipped job would
   # pass a required check: without it, a failed leg would let a PR merge.
@@ -138,13 +157,39 @@ jobs:
       - name: Require both matrices and each isolated probe
         env:
           TESTS: ${{ needs.test-engines.result }}
+          LEG_0: ${{ needs.test-engines.outputs.leg_0 }}
+          LEG_1: ${{ needs.test-engines.outputs.leg_1 }}
+          LEG_2: ${{ needs.test-engines.outputs.leg_2 }}
+          LEG_3: ${{ needs.test-engines.outputs.leg_3 }}
           EKS: ${{ needs.eks-isolated.result }}
           TERRAFORM: ${{ needs.eks-isolated.outputs.terraform }}
           OPENTOFU: ${{ needs.eks-isolated.outputs.opentofu }}
         run: |
           echo "test-engines: $TESTS, eks-isolated: $EKS" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "EKS probes: terraform=${TERRAFORM:-missing}, opentofu=${OPENTOFU:-missing}" | tee -a "$GITHUB_STEP_SUMMARY"
-          [[ "$TESTS" == success && "$EKS" == success && "$TERRAFORM" == success && "$OPENTOFU" == success ]]
+          [[ "$TESTS" == success && "$EKS" == success && -n "$GITHUB_SHA" ]]
+          for sha in "$LEG_0" "$LEG_1" "$LEG_2" "$LEG_3" "$TERRAFORM" "$OPENTOFU"; do
+            [[ "$sha" == "$GITHUB_SHA" ]]
+          done
+
+  # Staged gate. The socket exception remains exclusive to eks-isolated here.
+  integration-passed:
+    needs: [floci-smoke, eks-isolated]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require the same event checkout for smoke and both EKS probes
+        env:
+          SMOKE: ${{ needs.floci-smoke.result }}
+          TESTED: ${{ needs.floci-smoke.outputs.tested_sha }}
+          EKS: ${{ needs.eks-isolated.result }}
+          TERRAFORM: ${{ needs.eks-isolated.outputs.terraform }}
+          OPENTOFU: ${{ needs.eks-isolated.outputs.opentofu }}
+        run: |
+          [[ "$SMOKE" == success && "$EKS" == success && -n "$GITHUB_SHA" ]]
+          [[ "$TESTED" == "$GITHUB_SHA" && "$TERRAFORM" == "$GITHUB_SHA" && "$OPENTOFU" == "$GITHUB_SHA" ]]
 
   # Exercise the same offline pilot at the floor and on use, outside the gates.
   checkov:

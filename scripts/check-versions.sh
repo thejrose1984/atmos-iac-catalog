@@ -162,16 +162,32 @@ else
   done <"$refs"
   dup=$(sed -nE 's#^ghcr\.io/cloudposse/atmos:([^@]+)@.*#\1#p' "$refs" | sort | uniq -d)
   [[ -z "$dup" ]] || bad ".github pins Atmos $dup to more than one digest; use one"
-  matrix=$(sed -nE 's/^[[:space:]]+atmos:[[:space:]]*\[(.*)\].*/\1/p' .github/workflows/validate.yml 2>/dev/null | tr -d '" ' | head -1)
+  # Scope to test-engines so a Checkov entry cannot mask a missing pin.
+  engines="$tmpd/test-engines"
+  awk '/^  test-engines:/{found=1; next} /^  [^ ]/{found=0} found' .github/workflows/validate.yml >"$engines"
+  matrix=$(sed -nE 's/^[[:space:]]+atmos:[[:space:]]*\[(.*)\].*/\1/p' "$engines" 2>/dev/null | tr -d '" ' | head -1)
   if [[ "$matrix" == "$use,$floor" ]]; then
     ok "validate.yml test-engines matrix runs Atmos $use and the floor $floor"
   else
     bad "validate.yml's test-engines matrix atmos must be [\"$use\", \"$floor\"] (has [${matrix}])"
   fi
   for v in $use $floor; do
-    grep -qE "image:[[:space:]]*ghcr\.io/cloudposse/atmos:${v//./\\.}@" .github/workflows/validate.yml 2>/dev/null \
+    grep -qE "image:[[:space:]]*ghcr\.io/cloudposse/atmos:${v//./\\.}@" "$engines" 2>/dev/null \
       && ok "validate.yml test-engines has an image for Atmos $v" \
       || bad "validate.yml's test-engines matrix needs an include with image ghcr.io/cloudposse/atmos:${v}@sha256:<digest>"
+  done
+  # Smoke inherits the pinned use image from setup-atmos. Its only
+  # override must be the same floor we exercise in validation.
+  smoke=.github/workflows/smoke.yml
+  if grep -Fxq '        track: [use, floor]' "$smoke" &&
+     grep -Fxq "            atmos: \"$floor\"" "$smoke" &&
+     grep -Fq "image: ghcr.io/cloudposse/atmos:$floor@sha256:" "$smoke"; then
+    ok "smoke.yml uses the default and Atmos floor $floor"
+  else
+    bad "smoke.yml must run use and floor with the pinned floor image"
+  fi
+  for file in "$engines" "$smoke"; do
+    grep -Fxq '        engine: [terraform, opentofu]' "$file" || bad "$file must test both engines"
   done
 fi
 

@@ -17,8 +17,8 @@ a Release Please PR) or a push to main starts one `validate` run.
 | Check | Evidence | During staging |
 |---|---|---|
 | `engines-passed` | Four `test-engines` jobs each run fixture tests **and** smoke. Both isolated EKS probes also run. | Required, same name and dependencies |
-| `floci-smoke` | Calls [smoke.yml](../.github/workflows/smoke.yml) at the caller commit. Four fresh runners execute socket-free `atmos catalog smoke` independently of the fixtures. | Comparison only |
-| `integration-passed` | Requires the called workflow's successful `smoke-passed` output and both original EKS probes. | Candidate check, no ruleset change |
+| `floci / <engine> / <track>` | Calls [smoke.yml](../.github/workflows/smoke.yml) at the caller commit. Four fresh runners execute socket-free `atmos catalog smoke` independently of the fixtures. | Comparison only |
+| `integration-passed` | Requires the checkout SHA from `floci / passed` and both original EKS probes. | Candidate check, no ruleset change |
 
 This temporarily costs four extra smoke runs. No extra job gets the socket.
 Both matrices cover Terraform and OpenTofu at the setup action's pinned

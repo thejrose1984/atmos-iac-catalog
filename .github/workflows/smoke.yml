@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   smoke:
-    name: smoke (${{ matrix.engine }}, atmos ${{ matrix.track }})
+    name: ${{ matrix.engine }} / ${{ matrix.track }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -62,6 +62,7 @@ jobs:
         run: echo "leg_${INDEX}=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   smoke-passed:
+    name: passed
     needs: [smoke]
     if: always()
     runs-on: ubuntu-latest

@@ -32,7 +32,7 @@ vars:
 dependencies:
   tools:
     terraform: "1.17.3"
-    opentofu: "1.13.12"
+    opentofu: "1.13.14"
 
 # Stack-level `auth:`, not `terraform: auth:`: Atmos 1.235.0 (the floor)
 # rejects `auth` under `terraform:` ("additionalProperties 'auth' not

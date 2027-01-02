@@ -59,7 +59,8 @@ After an independently approved publication, use a current GitHub CLI
 (`gh`) authenticated to github.com with read-only access to the upstream
 repository and its release attestations. Confirm that `gh release verify`
 is available. Run `node scripts/release/evidence.cjs vX.Y.Z APPROVED_MERGE_SHA`.
-This separate online check verifies immutability, resolves the exact tag
+The check targets github.com even when the shell sets `GH_HOST` to another
+host. It verifies immutability, resolves the exact tag
 ref to its commit and verifies GitHub's signed release attestation.
 Retain the output.
 If any check fails, stop adoption, notify the owner and investigate before

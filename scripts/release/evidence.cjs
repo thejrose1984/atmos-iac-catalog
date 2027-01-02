@@ -20,7 +20,11 @@ function tagCommit(tag, api) {
   return target.sha
 }
 
-function verify(tag, sha, gh = args => execFileSync('gh', args, { encoding: 'utf8' })) {
+function verify(tag, sha, run = execFileSync) {
+  const gh = args => run('gh', args, {
+    encoding: 'utf8',
+    env: { ...process.env, GH_HOST: 'github.com' },
+  })
   assert.match(tag, /^v\d+\.\d+\.\d+$/)
   assert.match(sha, /^[a-f0-9]{40}$/)
   const repo = 'thejrose1984/atmos-iac-catalog'

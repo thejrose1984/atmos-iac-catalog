@@ -118,7 +118,9 @@ const tagPath = `git/tags/${annotated.sha}`
 
 function evidence(routes = {}, valid = true) {
   const responses = { [`releases/tags/${tag}`]: published, [refPath]: ref, ...routes }
-  return verify(tag, approved.sha, args => {
+  return verify(tag, approved.sha, (command, args, options) => {
+    assert.equal(command, 'gh')
+    assert.equal(options.env.GH_HOST, 'github.com')
     if (args[0] === 'api') {
       const path = args[1].slice(`repos/${repo}/`.length)
       assert.deepEqual(args, ['api', `repos/${repo}/${path}`])
@@ -131,6 +133,20 @@ function evidence(routes = {}, valid = true) {
     return 'verified'
   })
 }
+
+test('verification pins github.com even with an enterprise GH_HOST', t => {
+  const previous = process.env.GH_HOST
+  t.after(() => {
+    if (previous === undefined) delete process.env.GH_HOST
+    else process.env.GH_HOST = previous
+  })
+  process.env.GH_HOST = 'enterprise.invalid'
+  assert.equal(evidence({
+    [refPath]: { ...ref, object: annotated },
+    [tagPath]: { sha: annotated.sha, object: approved },
+  }), 'verified')
+  assert.equal(process.env.GH_HOST, 'enterprise.invalid')
+})
 
 test('require immutable publication and successful gh attestation verification', () => {
   assert.equal(evidence(), 'verified') // lightweight tag

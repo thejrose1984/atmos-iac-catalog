@@ -1,5 +1,7 @@
 # Contributing
 
+Before merging, follow the [PR evidence checklist](docs/pr-evidence.md).
+
 ## Conventional commits (required for releases)
 
 Releases are automated with [release-please](https://github.com/googleapis/release-please),

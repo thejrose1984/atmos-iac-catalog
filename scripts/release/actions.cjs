@@ -1,0 +1,104 @@
+// Each invocation gets a clean process, a disposable RSA key and fake runner files.
+const assert = require('node:assert/strict')
+const { generateKeyPairSync, createHash } = require('node:crypto')
+const fs = require('node:fs')
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+const YAML = require('yaml')
+const [name, mode] = process.argv.slice(2)
+const step = require('./workflow.cjs')[name]
+const dir = path.join(process.env.HOME, name)
+const read = file => fs.readFileSync(path.join(dir, file), 'utf8')
+assert.equal(read('pin'), step.uses.split('@')[1])
+const { inputs, outputs, runs } = YAML.parse(read('action.yml'))
+assert.equal(runs.using, 'node24')
+for (const key of Object.keys(step.with)) assert.ok(Object.hasOwn(inputs, key), key)
+if (name === 'release') {
+  const lock = JSON.parse(read('package-lock.json'))
+  assert.equal(lock.packages['node_modules/release-please'].version, require('release-please').VERSION)
+  for (const key of ['releases_created', 'prs_created']) assert.ok(Object.hasOwn(outputs, key), key)
+} else {
+  for (const key of ['token', 'installation-id']) assert.ok(Object.hasOwn(outputs, key), key)
+}
+console.log(name, mode, runs.main, createHash('sha256').update(read(runs.main)).digest('hex'))
+
+const env = process.env
+Object.assign(env, {
+  GITHUB_REPOSITORY: 'example/catalog', GITHUB_REPOSITORY_OWNER: 'example',
+  GITHUB_REF: 'refs/heads/main', GITHUB_API_URL: 'https://api.github.com',
+  GITHUB_SERVER_URL: 'https://github.com', GITHUB_GRAPHQL_URL: 'https://api.github.com/graphql',
+})
+for (const key of ['GITHUB_OUTPUT', 'GITHUB_STATE']) {
+  env[key] = path.join(env.HOME, key)
+  fs.writeFileSync(env[key], '')
+}
+for (const [key, spec] of Object.entries(inputs)) {
+  const value = step.with[key] ?? spec.default
+  if (value != null && !String(value).includes('${{')) env['INPUT_' + key.toUpperCase()] = value
+}
+if (name === 'app') {
+  env['INPUT_CLIENT-ID'] = 'Iv1.0000000000000000'
+  if (mode !== 'missing') {
+    env['INPUT_PRIVATE-KEY'] = generateKeyPairSync('rsa', { modulusLength: 2048 })
+      .privateKey.export({ type: 'pkcs1', format: 'pem' })
+  }
+} else if (mode !== 'missing') {
+  env.INPUT_TOKEN = 'dummy-token'
+}
+
+const calls = []
+const installation = 'GET /repos/example/catalog/installation'
+const mint = 'POST /app/installations/42/access_tokens'
+global.fetch = async (input, init) => {
+  const request = new Request(input, init)
+  const url = new URL(request.url)
+  const route = request.method + ' ' + url.pathname
+  calls.push(route)
+  assert.equal(url.origin, 'https://api.github.com')
+  if (route === installation) return Response.json({ id: 42 })
+  if (route === mint) {
+    const body = await request.json()
+    assert.deepEqual(body.repositories, ['catalog'])
+    assert.deepEqual(body.permissions, { contents: 'write', pull_requests: 'write' })
+    if (mode === 'success') {
+      return Response.json({ token: 'dummy-token', expires_at: '2099-01-01T00:00:00Z' })
+    }
+  }
+  return Response.json({ message: 'Resource not accessible by integration' }, { status: 403 })
+}
+
+// Never forward runner commands (including add-mask) to a real Actions runner.
+let log = ''
+process.stdout.write = process.stderr.write = chunk => { log += chunk; return true }
+process.on('exit', code => {
+  const output = fs.readFileSync(env.GITHUB_OUTPUT, 'utf8')
+  try {
+    if (mode === 'success') {
+      assert.equal(code, 0)
+      assert.deepEqual(calls, [installation, mint])
+      assert.match(output, /^token<<[^\n]+\ndummy-token\n/m)
+      assert.match(output, /^installation-id<<[^\n]+\n42\n/m)
+    } else {
+      assert.notEqual(code, 0)
+      assert.equal(output, '')
+      if (mode === 'missing') {
+        assert.deepEqual(calls, [])
+        assert.match(log, name === 'app' ? /private-key/i : /token/i)
+      } else {
+        assert.match(log, /Resource not accessible by integration/)
+        assert.ok(calls.length)
+        if (name === 'app') {
+          assert.ok(calls.includes(mint))
+          assert.ok(calls.every(route => [installation, mint].includes(route)))
+        } else {
+          assert.ok(calls.every(route => route.startsWith('GET /repos/example/catalog')))
+        }
+      }
+    }
+    process.exitCode = 0
+  } catch (error) {
+    fs.writeSync(2, JSON.stringify({ name, mode, code, calls, error: error.message }) + '\n')
+    process.exitCode = 1
+  }
+})
+import(pathToFileURL(path.join(dir, runs.main)))

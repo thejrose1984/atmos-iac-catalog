@@ -14,6 +14,19 @@ commands:
   - name: catalog
     description: Catalog tasks (validate, lint, policy, matrix, test, smoke, eks-isolated, scan, checkov, zizmor, drift)
     commands:
+      - name: test-release
+        description: Test Release Please against offline GitHub fixtures
+        steps:
+          - name: release
+            type: script
+            interpreter: starlark
+            script: |
+              load("scripts/atmos/report.star", "run_checks")
+              run_checks("Release automation", [
+                  {"name": "Release Please scenarios", "argv": ["python3", "scripts/release/offline.py"]},
+                  {"name": "Pinned action bundles", "argv": ["python3", "scripts/release/offline.py", "bundles"]},
+              ])
+
       - name: validate
         description: Validate stacks, workflows (actionlint) and committed HCL formatting on both engines (offline)
         dependencies:

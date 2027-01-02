@@ -6,17 +6,25 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const YAML = require('yaml')
 const [name, mode] = process.argv.slice(2)
+function diagnostic(details) {
+  const message = JSON.stringify({ name, mode, node: process.version, ...details })
+  fs.writeSync(2, '::error::' + message.replaceAll('%', '%25') + '\n')
+}
+process.on('uncaughtExceptionMonitor', error => {
+  diagnostic({ failure: error.code, at: error.stack.split('\n').find(line => line.includes('actions.cjs:')) })
+})
 const step = require('./workflow.cjs')[name]
 const dir = path.join(process.env.HOME, name)
 const read = file => fs.readFileSync(path.join(dir, file), 'utf8')
 assert.equal(read('pin'), step.uses.split('@')[1])
-const { inputs, outputs, runs } = YAML.parse(read('action.yml'))
+const { inputs, outputs = {}, runs } = YAML.parse(read('action.yml'))
 assert.equal(runs.using, 'node24')
 for (const key of Object.keys(step.with)) assert.ok(Object.hasOwn(inputs, key), key)
 if (name === 'release') {
   const lock = JSON.parse(read('package-lock.json'))
   assert.equal(lock.packages['node_modules/release-please'].version, require('release-please').VERSION)
-  for (const key of ['releases_created', 'prs_created']) assert.ok(Object.hasOwn(outputs, key), key)
+  // Dynamic per-path outputs are not necessarily declared in metadata.
+  for (const key of ['releases_created', 'prs_created']) assert.ok(read(runs.main).includes(key), key)
 } else {
   for (const key of ['token', 'installation-id']) assert.ok(Object.hasOwn(outputs, key), key)
 }
@@ -97,7 +105,11 @@ process.on('exit', code => {
     }
     process.exitCode = 0
   } catch (error) {
-    fs.writeSync(2, JSON.stringify({ name, mode, code, calls, error: error.message }) + '\n')
+    // Report only known error categories. Never echo captured runner output.
+    const hints = ['private-key', 'token', '403', 'Resource not accessible', 'ERR_ACCESS_DENIED',
+      'fetch failed', 'required', 'invalid', 'ENOENT', 'client-id', 'Unexpected', 'TypeError']
+    diagnostic({ code, calls, output: output.length, hints: hints.filter(h => log.includes(h)),
+      at: error.stack.split('\n').find(line => line.includes('actions.cjs:')) })
     process.exitCode = 1
   }
 })

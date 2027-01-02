@@ -59,8 +59,10 @@ with tempfile.TemporaryDirectory() as tmp:
         cases = [["manifest.cjs"]]
     else:
         sys.exit("expected no arguments or bundles")
+    failed = False
     for script, *case in cases:
         result = subprocess.run([*args, root / script, *case], env={"HOME": tmp, "TMPDIR": tmp},
                                 stdin=subprocess.DEVNULL, preexec_fn=deny_network, timeout=90)
         if result.returncode:
-            sys.exit(result.returncode)
+            failed = True
+    sys.exit(int(failed))

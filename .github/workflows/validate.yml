@@ -108,6 +108,7 @@ jobs:
 
   # The local reusable workflow runs in this event, at this commit.
   floci-smoke:
+    name: floci
     uses: ./.github/workflows/smoke.yml
 
   # D7: only these disposable runners give Floci the Docker socket.

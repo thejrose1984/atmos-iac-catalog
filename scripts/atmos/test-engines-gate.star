@@ -55,7 +55,7 @@ def test_engines_gate():
     jobs = yaml.decode(fs.read_file(".github/workflows/validate.yml"))["jobs"]
     workflow = yaml.decode(fs.read_file(".github/workflows/smoke.yml"))
     smoke = workflow["jobs"]
-    if jobs["floci-smoke"] != {"uses": "./.github/workflows/smoke.yml"}:
+    if jobs["floci-smoke"] != {"name": "floci", "uses": "./.github/workflows/smoke.yml"}:
         fail("smoke must be a local same-commit call without forwarded secrets")
     if workflow["on"].keys() != ["workflow_call"] or workflow["permissions"] != {"contents": "read"}:
         fail("smoke must be a read-only reusable workflow")

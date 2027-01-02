@@ -42,20 +42,65 @@ def result(runs, sha, name, source):
                                   "cancelled", "timed_out"} else "incomplete"
 
 
+WORKFLOWS = {"lint": "validate", "engines-passed": "validate",
+             "run-trivy": "scan", "review-pr": "ai"}
+
+
+def action_result(runs, workflows, sha, job, number):
+    checks = [r for r in runs if r["head_sha"] == sha and r["name"] == job]
+    if any(r["app"]["slug"] != "github-actions" for r in checks):
+        return "untrusted", []
+    path = f".github/workflows/{WORKFLOWS[job]}.yml"
+    candidates = [w for w in workflows if w["path"] == path and w["head_sha"] == sha
+                  and w["event"] == "pull_request"]
+    repeated = len(candidates) > 1 or len(checks) > 1
+    if not candidates:
+        return "untrusted" if checks else "missing", []
+    if any(type(w["run_number"]) is not int or w["run_number"] < 1 for w in candidates):
+        return "ambiguous", []
+    if (len({w["workflow_id"] for w in candidates}) != 1
+            or len({w["run_number"] for w in candidates}) != len(candidates)
+            or len({w["check_suite_id"] for w in candidates}) != len(candidates)):
+        return "ambiguous", []
+    history = []
+    for w in sorted(candidates, key=lambda w: w["run_number"]):
+        prs = [pr["number"] for pr in w["pull_requests"]]
+        # GitHub can omit PR links for deleted branches. Never infer ordering
+        # across PRs when more than one suite needs disambiguation.
+        if (prs or repeated) and prs != [int(number)]:
+            return "ambiguous", history
+        suite = [r for r in checks if r["check_suite"]["id"] == w["check_suite_id"]]
+        if len(suite) > 1:
+            return "ambiguous", history
+        if suite:
+            checks.remove(suite[0])
+        outcome = result(suite, sha, job, "github-actions")
+        if w["status"] != "completed" and outcome in {"success", "skipped", "missing"}:
+            outcome = "pending"
+        history.append(f'  {job} run {int(w["id"])} {outcome}')
+    return ("untrusted" if checks else outcome), history
+
+
 def report(number, read=get):
     path = f"pulls/{number}"
     before = snapshot(read(path))
     sha, base, draft, state, repo, author = before
     checks = read(f"commits/{sha}/check-runs?per_page=100")
     runs = checks["check_runs"]
+    actions = read(f"actions/runs?head_sha={sha}&per_page=100")
+    workflows = actions["workflow_runs"]
+    if len(workflows) != actions["total_count"]:
+        raise ValueError
     if len(runs) != checks["total_count"] or snapshot(read(path)) != before:
         raise ValueError
     excluded = draft or repo != REPO or author == "dependabot[bot]"
     lines = [f"{REPO} #{number} {sha} (check signals only)", f"Base {base}"]
-    for job in ("lint", "engines-passed", "run-trivy", "review-pr"):
-        outcome = result(runs, sha, job, "github-actions")
+    for job in WORKFLOWS:
+        outcome, history = action_result(runs, workflows, sha, job, number)
         expected = "skipped" if job == "review-pr" and excluded else "success"
         lines.append(f"{job} {outcome}" + (" — HOLD" if outcome != expected else ""))
+        if len(history) > 1:
+            lines.extend(history)
     rabbit = result(runs, sha, "CodeRabbit", "coderabbitai")
     codeql = result(runs, sha, "CodeQL", "github-advanced-security")
     lines.extend([f"CodeRabbit {rabbit}", f"CodeQL {codeql}"])

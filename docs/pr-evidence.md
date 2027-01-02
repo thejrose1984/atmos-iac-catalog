@@ -1,8 +1,8 @@
 # PR evidence checklist (ADR 0001 D7 and D10)
 
 From a trusted catalog checkout, run `python3 scripts/review-evidence.py 58`
-with the PR number. The helper reads public upstream PR and check metadata
-with GitHub CLI GETs (pull requests and checks read only). It prints no
+with the PR number. The helper reads public upstream PR, workflow run and check metadata
+with GitHub CLI GETs (pull requests, Actions and checks read only). It prints no
 review bodies and never fetches or runs PR code. Keep the report private.
 Run `python3 scripts/test-review-evidence.py` offline to test the classifications.
 
@@ -57,3 +57,24 @@ Run `python3 scripts/test-review-evidence.py` offline to test the classification
    maintainer/code-owner approval on bot and fork PRs. Preserve D10's
    logged owner exception only for the maintainer's own work. Adopters
    retain their own two-person review (#83). Recheck before merge.
+
+## Repeated runs and release evidence
+
+For repeated Actions suites the helper shows run IDs oldest first and
+uses the highest run number within the same workflow, PR event, PR and
+head. Inspect the earlier results too. Missing PR links on repeated runs,
+conflicting suites or an incomplete listing require manual investigation.
+A single suite can lack a PR link (as on #58). Always confirm provenance
+in GitHub, including rerun attempts within one suite.
+
+**Hold the Release PR** until [D7](adr/0001-multi-cloud-secure-kubernetes.md)
+has full emulator end-to-end evidence on its exact head for Terraform and
+OpenTofu on every cloud selected from the deploy stacks. In
+[validate](../.github/workflows/validate.yml), required `engines-passed`
+combines four test and AWS Floci smoke legs with two isolated EKS probes.
+Staged `integration-passed` combines the separate four smoke legs with
+those same probes. Neither proves dynamic cloud completeness, runtime
+admission denial and backup/restore across that matrix. Record gaps and
+escalate to the release owner to verify the missing evidence and decide
+when to activate the complete gate under #82. Neither a green aggregate
+nor owner approval alone satisfies D7.

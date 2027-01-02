@@ -106,21 +106,65 @@ test('compare mutable PR override with opt-out in memory', async () => {
   }
 })
 
-test('require immutable publication, approved SHA and successful gh attestation verification', () => {
-  const verify = require('./evidence.cjs')
-  const tag = 'v0.7.0'
-  const sha = 'e'.repeat(40)
-  const published = { immutable: true, tag_name: tag, draft: false }
-  const fake = (release, commit, valid) => args => {
-    if (args[0] === 'api') return args[1].includes('/commits/') ? commit : JSON.stringify(release)
-    assert.deepEqual(args, ['release', 'verify', tag, '--repo', 'thejrose1984/atmos-iac-catalog'])
+const verify = require('./evidence.cjs')
+const repo = 'thejrose1984/atmos-iac-catalog'
+const tag = 'v0.7.0'
+const approved = { type: 'commit', sha: 'e'.repeat(40) }
+const annotated = { type: 'tag', sha: 'f'.repeat(40) }
+const published = { immutable: true, tag_name: tag, draft: false }
+const refPath = `git/ref/tags/${tag}`
+const ref = { ref: `refs/tags/${tag}`, object: approved }
+const tagPath = `git/tags/${annotated.sha}`
+
+function evidence(routes = {}, valid = true) {
+  const responses = { [`releases/tags/${tag}`]: published, [refPath]: ref, ...routes }
+  return verify(tag, approved.sha, args => {
+    if (args[0] === 'api') {
+      const path = args[1].slice(`repos/${repo}/`.length)
+      assert.deepEqual(args, ['api', `repos/${repo}/${path}`])
+      if (!Object.hasOwn(responses, path)) throw Error(`unexpected API call: ${path}`)
+      if (responses[path] === null) throw Error('404 missing ref')
+      return JSON.stringify(responses[path])
+    }
+    assert.deepEqual(args, ['release', 'verify', tag, '--repo', repo])
     if (!valid) throw Error('attestation failed')
     return 'verified'
-  }
-  assert.equal(verify(tag, sha, fake(published, sha, true)), 'verified')
+  })
+}
+
+test('require immutable publication and successful gh attestation verification', () => {
+  assert.equal(evidence(), 'verified') // lightweight tag
   for (const bad of [{ immutable: false }, { draft: true }, { tag_name: 'v0.7.1' }]) {
-    assert.throws(() => verify(tag, sha, fake({ ...published, ...bad }, sha, true)))
+    assert.throws(() => evidence({ [`releases/tags/${tag}`]: { ...published, ...bad } }))
   }
-  assert.throws(() => verify(tag, sha, fake(published, base.sha, true)))
-  assert.throws(() => verify(tag, sha, fake(published, sha, false)), /attestation failed/)
+  assert.throws(() => evidence({}, false), /attestation failed/)
+})
+
+test('peel annotated tags to the approved commit', () => {
+  const nested = { type: 'tag', sha: base.sha }
+  assert.equal(evidence({
+    [refPath]: { ...ref, object: annotated },
+    [tagPath]: { sha: annotated.sha, object: nested },
+    [`git/tags/${nested.sha}`]: { sha: nested.sha, object: approved },
+  }), 'verified')
+})
+
+test('a same-named branch cannot mask a tag on the wrong commit', () => {
+  assert.throws(() => evidence({
+    [`commits/${tag}`]: approved,
+    [`git/ref/heads/${tag}`]: { ref: `refs/heads/${tag}`, object: approved },
+    [refPath]: { ...ref, object: { type: 'commit', sha: base.sha } },
+  }), /tag differs from approved commit/)
+})
+
+test('reject absent, malformed, non-commit and cyclic refs', () => {
+  assert.throws(() => evidence({ [refPath]: null }), /404 missing ref/)
+  assert.throws(() => evidence({ [refPath]: { ...ref, ref: `refs/heads/${tag}` } }))
+  for (const object of [null, { type: 'tree', sha: approved.sha }, { type: 'tag', sha: '../' }]) {
+    assert.throws(() => evidence({ [refPath]: { ...ref, object } }), assert.AssertionError)
+  }
+  assert.throws(() => evidence({
+    [refPath]: { ...ref, object: annotated },
+    [tagPath]: { sha: annotated.sha, object: annotated },
+  }), /cyclic or excessive/)
 })

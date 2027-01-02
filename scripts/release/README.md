@@ -19,7 +19,10 @@ The action cases use a generated key, fake runner files and mocked fetch.
 They never run as workflow actions. Missing sources are a failure.
 
 On a bump, review both upstream diffs, including dist, metadata, lockfiles
-and runtime. Update the checkout refs, offline.py and workflow.cjs together.
+and runtime. In the same reviewed change update the production action SHAs
+in `.github/workflows/release-please.yml`, the checkout refs in
+`.github/workflows/test-release.yml` and the matching fixture pins in
+`scripts/release/offline.py` and `scripts/release/workflow.cjs`.
 Check the logged entry point SHA-256 against the reviewed tree. Git fsck and
 archive check the pinned objects independently of working files. This does
 not prove a reproducible upstream build. Match the release action lock's
@@ -52,10 +55,13 @@ can publish an already merged candidate. Require explicit owner clearance
 before rerunning. Never force a tag, bypass checks or manually publish to
 recover. These tests do not cover the emulator gates (#82 and #87).
 
-After an independently approved publication, with a current gh CLI,
-run `node scripts/release/evidence.cjs vX.Y.Z APPROVED_MERGE_SHA` against
-the upstream repository. This separate online read checks immutability,
-the resolved tag and GitHub's signed release attestation. Retain the output.
+After an independently approved publication, use a current GitHub CLI
+(`gh`) authenticated to github.com with read-only access to the upstream
+repository and its release attestations. Confirm that `gh release verify`
+is available. Run `node scripts/release/evidence.cjs vX.Y.Z APPROVED_MERGE_SHA`.
+This separate online check verifies immutability, resolves the exact tag
+ref to its commit and verifies GitHub's signed release attestation.
+Retain the output.
 If any check fails, stop adoption, notify the owner and investigate before
 a corrective release. Offline tests simulate gh results only. They cannot
 prove live rules, bot identity, App installation, signatures or attestations.

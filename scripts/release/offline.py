@@ -10,7 +10,8 @@ import tempfile
 
 root = Path(__file__).resolve().parent
 node = shutil.which("node")
-if not node:
+version = subprocess.check_output([node, "--version"], env={}).strip() if node else b""
+if not version.startswith(b"v24."):
     sys.exit("Node 24 required")
 
 
@@ -34,6 +35,18 @@ with tempfile.TemporaryDirectory() as tmp:
     for path in (root, "release-please-config.json", ".release-please-manifest.json",
                  ".github/workflows/release-please.yml"):
         args.append(f"--allow-fs-read={path}")
+    # Prove the sandbox is active before loading any third-party code.
+    probe = """
+      const assert = require('node:assert/strict')
+      assert.equal(process.permission.has('child'), false)
+      assert.equal(process.permission.has('fs.read', '/etc/passwd'), false)
+      assert.equal(process.permission.has('fs.write', process.cwd()), false)
+      const socket = require('node:dgram').createSocket('udp4')
+      socket.on('error', error => assert.equal(error.code, 'EPERM'))
+      socket.bind(0, '127.0.0.1', () => assert.fail('network available'))
+    """
+    subprocess.run([*args, "-e", probe], check=True, env={}, preexec_fn=deny_network,
+                   stdin=subprocess.DEVNULL, timeout=10)
     if sys.argv[1:] == ["bundles"]:
         # Verify object contents before materializing only the pinned trees.
         for name, pin in (

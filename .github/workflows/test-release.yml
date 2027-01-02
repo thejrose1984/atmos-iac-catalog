@@ -33,5 +33,9 @@ jobs:
           ref: 27f1e904f8f8f51ba798e71484ab92895a74d0dc
           path: .tools/release/release
           persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
       - run: npm ci --prefix scripts/release --ignore-scripts --no-audit --no-fund
       - run: atmos catalog test-release

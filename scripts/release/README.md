@@ -1,6 +1,6 @@
 # Release regression runbook (ADR 0001 D8 and D10)
 
-Use Linux, Python 3.12 with libseccomp2, Git, Node 24, npm and the
+Use Linux, Python 3.12 with libseccomp2, Git, Node 24 (CI pins 24.24.0), npm and the
 catalog's Atmos version. Prepare the inputs once with network access from
 the repository root. Use fresh directories for an upgrade.
 

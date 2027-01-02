@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { generateKeyPairSync, createHash } = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
-const { pathToFileURL } = require('node:url')
+const { runMain } = require('node:module')
 const YAML = require('yaml')
 const [name, mode] = process.argv.slice(2)
 function diagnostic(details) {
@@ -11,7 +11,7 @@ function diagnostic(details) {
   fs.writeSync(2, '::error::' + message.replaceAll('%', '%25') + '\n')
 }
 process.on('uncaughtExceptionMonitor', error => {
-  diagnostic({ failure: error.code, at: error.stack.split('\n').find(line => line.includes('actions.cjs:')) })
+  diagnostic({ failure: error.code, at: error.stack.match(/actions\.cjs:\d+:\d+/)?.[0] })
 })
 const step = require('./workflow.cjs')[name]
 const dir = path.join(process.env.HOME, name)
@@ -32,6 +32,7 @@ console.log(name, mode, runs.main, createHash('sha256').update(read(runs.main)).
 
 const env = process.env
 Object.assign(env, {
+  GITHUB_ACTIONS: 'true', GITHUB_ACTION: name, GITHUB_WORKSPACE: env.HOME,
   GITHUB_REPOSITORY: 'example/catalog', GITHUB_REPOSITORY_OWNER: 'example',
   GITHUB_REF: 'refs/heads/main', GITHUB_API_URL: 'https://api.github.com',
   GITHUB_SERVER_URL: 'https://github.com', GITHUB_GRAPHQL_URL: 'https://api.github.com/graphql',
@@ -41,7 +42,12 @@ for (const key of ['GITHUB_OUTPUT', 'GITHUB_STATE']) {
   fs.writeFileSync(env[key], '')
 }
 for (const [key, spec] of Object.entries(inputs)) {
-  const value = step.with[key] ?? spec.default
+  const defaults = {
+    'github-api-url': env.GITHUB_API_URL,
+    'github-graphql-url': env.GITHUB_GRAPHQL_URL,
+    'repo-url': env.GITHUB_REPOSITORY,
+  }
+  const value = step.with[key] ?? defaults[key] ?? spec.default
   if (value != null && !String(value).includes('${{')) env['INPUT_' + key.toUpperCase()] = value
 }
 if (name === 'app') {
@@ -58,14 +64,13 @@ const calls = []
 const installation = 'GET /repos/example/catalog/installation'
 const mint = 'POST /app/installations/42/access_tokens'
 global.fetch = async (input, init) => {
-  const request = new Request(input, init)
-  const url = new URL(request.url)
-  const route = request.method + ' ' + url.pathname
+  const url = new URL(input.url ?? input)
+  const route = (init?.method ?? input.method ?? 'GET') + ' ' + url.pathname
   calls.push(route)
   assert.equal(url.origin, 'https://api.github.com')
   if (route === installation) return Response.json({ id: 42 })
   if (route === mint) {
-    const body = await request.json()
+    const body = init?.body ? JSON.parse(init.body) : await input.json()
     assert.deepEqual(body.repositories, ['catalog'])
     assert.deepEqual(body.permissions, { contents: 'write', pull_requests: 'write' })
     if (mode === 'success') {
@@ -107,10 +112,12 @@ process.on('exit', code => {
   } catch (error) {
     // Report only known error categories. Never echo captured runner output.
     const hints = ['private-key', 'token', '403', 'Resource not accessible', 'ERR_ACCESS_DENIED',
-      'fetch failed', 'required', 'invalid', 'ENOENT', 'client-id', 'Unexpected', 'TypeError']
+      'fetch failed', 'required', 'invalid', 'ENOENT', 'client-id', 'Unexpected', 'TypeError', 'Invalid URL', 'Cannot', 'authentication', 'Bad credentials', 'not found', 'HttpError', 'GitHub', 'required parameter', 'not defined', 'undefined', 'Invalid key', 'repository', 'app-id']
     diagnostic({ code, calls, output: output.length, hints: hints.filter(h => log.includes(h)),
-      at: error.stack.split('\n').find(line => line.includes('actions.cjs:')) })
+      at: error.stack.match(/actions\.cjs:\d+:\d+/)?.[0] })
     process.exitCode = 1
   }
 })
-import(pathToFileURL(path.join(dir, runs.main)))
+// The release bundle guards execution with a main-module check.
+process.argv = [process.execPath, path.join(dir, runs.main)]
+runMain(process.argv[1])
